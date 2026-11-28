@@ -15,6 +15,10 @@ public final class ModConfig {
 
     public static final int MIN_FIREWORK_BPS = 5;
     public static final int MAX_FIREWORK_BPS = 100;
+    public static final int SAFE_MAX_FIREWORK_BPS = 33;
+
+    // Режим защиты от логов "moved wrongly" в консоли сервера
+    public static boolean antiMovedWronglyEnabled = false;
 
     // === Элитры (все по умолчанию ВЫКЛ) ===
     public static boolean lavaSpoofEnabled = false;
@@ -39,21 +43,21 @@ public final class ModConfig {
     public static boolean noJumpDelayEnabled = false;
     public static boolean safeWalkEnabled = false;
     public static boolean stepEnabled = false;
-    public static int stepHeightTenths = 10; // 10..20 (1.0..2.0 блока)
+    public static int stepHeightTenths = 10;
     public static boolean fastClimbEnabled = false;
     public static boolean airStrafeEnabled = false;
     public static boolean fastSneakEnabled = false;
     public static boolean spiderEnabled = false;
     public static boolean reverseStepEnabled = false;
     public static boolean highJumpEnabled = false;
-    public static int highJumpPercent = 140; // 100..250%
+    public static int highJumpPercent = 140;
     public static boolean parkourEnabled = false;
 
     // === Вода и лава (все по умолчанию ВЫКЛ) ===
     public static boolean autoFastSwimEnabled = false;
     public static boolean fastSinkEnabled = false;
     public static boolean fluidSpeedEnabled = false;
-    public static int fluidSpeedPercent = 180; // 100..300%
+    public static int fluidSpeedPercent = 180;
     public static boolean jesusEnabled = false;
     public static boolean noFluidPushEnabled = false;
 
@@ -62,14 +66,14 @@ public final class ModConfig {
     public static boolean noCollisionEnabled = false;
     public static boolean noFallEnabled = false;
     public static boolean antiVelocityEnabled = false;
-    public static int velocityPercent = 0; // 0..100%
+    public static int velocityPercent = 0;
     public static boolean noSlowEnabled = false;
     public static boolean noSlipEnabled = false;
     public static boolean antiAfkEnabled = false;
 
     // === Транспорт и HUD (все по умолчанию ВЫКЛ) ===
     public static boolean entitySpeedEnabled = false;
-    public static int entitySpeedPercent = 200; // 100..400%
+    public static int entitySpeedPercent = 200;
     public static boolean entityStepEnabled = false;
     public static boolean maxHorseJumpEnabled = false;
     public static boolean boatFlyEnabled = false;
@@ -88,6 +92,41 @@ public final class ModConfig {
             case 4 -> 5;
             default -> 2;
         };
+    }
+
+    /**
+     * Отключает все функции, вызывающие предупреждения "moved wrongly" / "moved too quickly"
+     * в консоли сервера, и ограничивает скорость фейерверков до 33 бл/с.
+     */
+    public static void enforceAntiMovedWrongly() {
+        lavaSpoofEnabled = false;
+        surfaceTakeoffEnabled = false;
+        groundTakeoffEnabled = false;
+        airBrakeEnabled = false;
+        elytraControlEnabled = false;
+
+        stepEnabled = false;
+        fastClimbEnabled = false;
+        airStrafeEnabled = false;
+        fastSneakEnabled = false;
+        spiderEnabled = false;
+        reverseStepEnabled = false;
+        highJumpEnabled = false;
+
+        fastSinkEnabled = false;
+        fluidSpeedEnabled = false;
+        jesusEnabled = false;
+        noFluidPushEnabled = false;
+
+        noSlowEnabled = false;
+
+        entitySpeedEnabled = false;
+        entityStepEnabled = false;
+        boatFlyEnabled = false;
+
+        if (maxFireworkSpeedBps <= 0 || maxFireworkSpeedBps > SAFE_MAX_FIREWORK_BPS) {
+            maxFireworkSpeedBps = SAFE_MAX_FIREWORK_BPS;
+        }
     }
 
     public static void disableAll() {
@@ -148,6 +187,7 @@ public final class ModConfig {
         fastClimbEnabled = true;
         uncapFireworkSpeed = true;
         maxFireworkSpeedBps = 15;
+        if (antiMovedWronglyEnabled) enforceAntiMovedWrongly();
     }
 
     public static void applyNetherPreset() {
@@ -163,6 +203,7 @@ public final class ModConfig {
         noJumpDelayEnabled = true;
         uncapFireworkSpeed = true;
         maxFireworkSpeedBps = 50;
+        if (antiMovedWronglyEnabled) enforceAntiMovedWrongly();
     }
 
     public static void applyTravelPreset() {
@@ -177,6 +218,7 @@ public final class ModConfig {
         uncapFireworkSpeed = true;
         maxFireworkSpeedBps = 50;
         hudEnabled = true;
+        if (antiMovedWronglyEnabled) enforceAntiMovedWrongly();
     }
 
     public static int countActiveFeatures() {
@@ -231,6 +273,8 @@ public final class ModConfig {
         Properties p = new Properties();
         try (InputStream in = Files.newInputStream(CONFIG_PATH)) {
             p.load(in);
+            antiMovedWronglyEnabled = getBool(p, "antiMovedWronglyEnabled");
+
             lavaSpoofEnabled = getBool(p, "lavaSpoofEnabled");
             surfaceTakeoffEnabled = getBool(p, "surfaceTakeoffEnabled");
             holdTicks = clamp(getInt(p, "holdTicks", 3), 2, 5);
@@ -285,12 +329,18 @@ public final class ModConfig {
             maxHorseJumpEnabled = getBool(p, "maxHorseJumpEnabled");
             boatFlyEnabled = getBool(p, "boatFlyEnabled");
             hudEnabled = getBool(p, "hudEnabled");
+
+            if (antiMovedWronglyEnabled) {
+                enforceAntiMovedWrongly();
+            }
         } catch (IOException ignored) {
         }
     }
 
     public static void save() {
         Properties p = new Properties();
+        setBool(p, "antiMovedWronglyEnabled", antiMovedWronglyEnabled);
+
         setBool(p, "lavaSpoofEnabled", lavaSpoofEnabled);
         setBool(p, "surfaceTakeoffEnabled", surfaceTakeoffEnabled);
         setInt(p, "holdTicks", holdTicks);
@@ -348,7 +398,7 @@ public final class ModConfig {
         try {
             Files.createDirectories(CONFIG_PATH.getParent());
             try (OutputStream out = Files.newOutputStream(CONFIG_PATH)) {
-                p.store(out, "Movement V 2.0 Config");
+                p.store(out, "Movement V 2.1 Config");
             }
         } catch (IOException ignored) {
         }
