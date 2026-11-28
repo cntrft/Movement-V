@@ -10,7 +10,9 @@
     "FireworkRocketEntityMixin",
     "LivingEntityMixin",
     "ClientCommonPacketListenerMixin",
-    "EntityMixin"
+    "ClientPacketListenerMixin",
+    "EntityMixin",
+    "BlockMixin"
   ],
   "server": []
 }
