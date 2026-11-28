@@ -7,6 +7,7 @@ import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.phys.Vec3;
 import org.lavaelytraunfix.LavaSpoofState;
+import org.lavaelytraunfix.ModConfig;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -22,12 +23,17 @@ public abstract class LocalPlayerMixin {
     private void handleLiquidElytra(CallbackInfo ci) {
         LocalPlayer player = (LocalPlayer) (Object) this;
 
-        // Отслеживаем свежее нажатие прыжка (без спама при удержании)
+        // Автосброс при смене мира или смерти
+        if (LavaSpoofState.isActive()
+                && (!player.isAlive() || LavaSpoofState.activeLevel != player.level())) {
+            LavaSpoofState.reset();
+        }
+
         boolean jumpDown = player.input != null && player.input.keyPresses.jump();
         boolean jumpPressed = jumpDown && !LavaSpoofState.wasJumping;
         LavaSpoofState.wasJumping = jumpDown;
 
-        // Запуск по одному нажатию пробела в воде или лаве
+        // Запуск по одному нажатию пробела
         if (!LavaSpoofState.isActive()) {
             if (!jumpPressed
                     || Minecraft.getInstance().gui.screen() != null
@@ -42,11 +48,11 @@ public abstract class LocalPlayerMixin {
                 return;
             }
 
-            // Взгляд вперёд или вверх (< 25° вниз) на поверхности воды или лавы -> лёгкий взлёт вверх
-            if (player.getXRot() < 25.0F) {
+            // Режим 1: Лёгкий взлёт с поверхности воды или лавы
+            if (ModConfig.surfaceTakeoffEnabled && player.getXRot() < 25.0F) {
                 Vec3 surfacePos = LavaSpoofState.findSurfaceTakeoffPos(player);
                 if (surfacePos != null) {
-                    LavaSpoofState.startSurfaceTakeoff(surfacePos);
+                    LavaSpoofState.startSurfaceTakeoff(player.level(), surfacePos);
                     holdPlayerAt(player, surfacePos);
                     sendPos(player, surfacePos);
                     ci.cancel();
@@ -54,20 +60,14 @@ public abstract class LocalPlayerMixin {
                 }
             }
 
-            // Глубоко в лаве, под потолком или взгляд вниз -> скрытый VClip-спуф внутри лавы
-            if (inLava) {
+            // Режим 2: Глубокая лава / под потолком / взгляд вниз -> VClip-спуф
+            if (ModConfig.lavaSpoofEnabled && inLava) {
                 List<Vec3> path = LavaSpoofState.findDeepEscapePath(player);
                 if (path != null && !path.isEmpty()) {
-                    LavaSpoofState.startDeepSpoof(player.position(), path);
+                    LavaSpoofState.startDeepSpoof(player.level(), player.position(), path);
                     ci.cancel();
                 }
             }
-            return;
-        }
-
-        // Если игрок умер — сбрасываем состояние
-        if (!player.isAlive()) {
-            LavaSpoofState.reset();
             return;
         }
 
@@ -82,12 +82,12 @@ public abstract class LocalPlayerMixin {
                     return;
                 }
 
-                // Сервер уже сбросил статус воды/лавы — раскрываем элитры и даём стартовый импульс
                 sendPos(player, LavaSpoofState.surfaceTakeoffPos);
                 player.connection.send(new ServerboundPlayerCommandPacket(
                         player,
                         ServerboundPlayerCommandPacket.Action.START_FALL_FLYING
                 ));
+                player.setOnGround(false);
                 player.startFallFlying();
 
                 Vec3 look = player.getLookAngle();
@@ -103,7 +103,6 @@ public abstract class LocalPlayerMixin {
             }
 
             case FIREWORK_WAIT -> {
-                // Через 1 тик после старта полёта запускаем 1 фейерверк, если он в руке
                 if (player.isFallFlying()) {
                     InteractionHand hand = LavaSpoofState.findFireworkHand(player);
                     Minecraft mc = Minecraft.getInstance();
@@ -112,10 +111,9 @@ public abstract class LocalPlayerMixin {
                     }
                 }
                 LavaSpoofState.reset();
-                // Не отменяем sendPosition — дальше игрок летит в обычном режиме
             }
 
-            // === РЕЖИМ 2: Подмена пакетов в глубине лавы / под потолком ===
+            // === РЕЖИМ 2: Подмена пакетов в глубине лавы ===
             case GOING_OUT -> {
                 if (player.isFallFlying()) {
                     LavaSpoofState.reset();
@@ -128,14 +126,14 @@ public abstract class LocalPlayerMixin {
                 }
 
                 Vec3 next = LavaSpoofState.path.get(LavaSpoofState.stepIndex);
-                int statusUsed = sendBurstMove(player, LavaSpoofState.lastSentPos, next);
+                boolean usedBurst = sendMoveStep(player, LavaSpoofState.lastSentPos, next);
                 LavaSpoofState.lastSentPos = next;
                 LavaSpoofState.stepIndex++;
 
                 if (LavaSpoofState.stepIndex >= LavaSpoofState.path.size()) {
                     LavaSpoofState.phase = LavaSpoofState.Phase.HOLDING;
-                    LavaSpoofState.waitTicks = LavaSpoofState.HOLD_TICKS;
-                } else if (statusUsed > 0) {
+                    LavaSpoofState.waitTicks = ModConfig.holdTicks;
+                } else if (usedBurst) {
                     LavaSpoofState.waitTicks = 1;
                 }
                 ci.cancel();
@@ -146,7 +144,6 @@ public abstract class LocalPlayerMixin {
                     LavaSpoofState.reset();
                     return;
                 }
-                // Каждый тик подтверждаем позицию в воздухе, чтобы сервер не терял состояние
                 sendPos(player, LavaSpoofState.lastSentPos);
                 if (LavaSpoofState.waitTicks > 0) {
                     LavaSpoofState.waitTicks--;
@@ -158,21 +155,22 @@ public abstract class LocalPlayerMixin {
                         player,
                         ServerboundPlayerCommandPacket.Action.START_FALL_FLYING
                 ));
-                player.startFallFlying();
+                forceClientGlide(player);
 
-                // Даём серверу 1 чистый тик в воздухе с включёнными элитрами перед возвратом
                 LavaSpoofState.phase = LavaSpoofState.Phase.POST_START_WAIT;
                 ci.cancel();
             }
 
             case POST_START_WAIT -> {
-                sendPos(player, LavaSpoofState.lastSentPos);
+                forceClientGlide(player);
                 LavaSpoofState.phase = LavaSpoofState.Phase.RETURNING;
                 LavaSpoofState.stepIndex = LavaSpoofState.path.size() - 2;
+                LavaSpoofState.waitTicks = 0;
                 ci.cancel();
             }
 
             case RETURNING -> {
+                forceClientGlide(player);
                 if (LavaSpoofState.waitTicks > 0) {
                     LavaSpoofState.waitTicks--;
                     ci.cancel();
@@ -183,20 +181,26 @@ public abstract class LocalPlayerMixin {
                         ? LavaSpoofState.path.get(LavaSpoofState.stepIndex)
                         : LavaSpoofState.startPos;
 
-                int statusUsed = sendBurstMove(player, LavaSpoofState.lastSentPos, target);
+                boolean usedBurst = sendMoveStep(player, LavaSpoofState.lastSentPos, target);
                 LavaSpoofState.lastSentPos = target;
                 LavaSpoofState.stepIndex--;
 
                 if (LavaSpoofState.stepIndex < -1) {
                     LavaSpoofState.phase = LavaSpoofState.Phase.FINAL_SYNC;
-                } else if (statusUsed > 0) {
+                    LavaSpoofState.waitTicks = usedBurst ? 1 : 0;
+                } else if (usedBurst) {
                     LavaSpoofState.waitTicks = 1;
                 }
                 ci.cancel();
             }
 
             case FINAL_SYNC -> {
-                // Синхронизируем сервер с актуальными координатами клиента в лаве
+                forceClientGlide(player);
+                if (LavaSpoofState.waitTicks > 0) {
+                    LavaSpoofState.waitTicks--;
+                    ci.cancel();
+                    return;
+                }
                 sendPos(player, player.position());
                 LavaSpoofState.reset();
                 ci.cancel();
@@ -207,8 +211,21 @@ public abstract class LocalPlayerMixin {
     }
 
     @Unique
+    private static void forceClientGlide(LocalPlayer player) {
+        if (player.onGround()) {
+            player.setOnGround(false);
+            Vec3 dm = player.getDeltaMovement();
+            player.setDeltaMovement(dm.x, Math.max(dm.y, 0.12), dm.z);
+        }
+        if (!player.isFallFlying()) {
+            player.startFallFlying();
+        }
+    }
+
+    @Unique
     private static void holdPlayerAt(LocalPlayer player, Vec3 pos) {
         player.setPos(pos.x, pos.y, pos.z);
+        player.setOnGround(false);
         player.setDeltaMovement(Vec3.ZERO);
         player.resetFallDistance();
     }
@@ -219,15 +236,16 @@ public abstract class LocalPlayerMixin {
     }
 
     @Unique
-    private static int sendBurstMove(LocalPlayer player, Vec3 from, Vec3 to) {
+    private static boolean sendMoveStep(LocalPlayer player, Vec3 from, Vec3 to) {
         double distSq = from.distanceToSqr(to);
-        int neededPackets = (int) Math.ceil(distSq / 85.0);
-        int statusPackets = Math.max(0, Math.min(4, neededPackets - 1));
-
-        for (int i = 0; i < statusPackets; i++) {
+        if (distSq <= 72.25) {
+            sendPos(player, to);
+            return false;
+        }
+        for (int i = 0; i < 4; i++) {
             player.connection.send(new ServerboundMovePlayerPacket.StatusOnly(false, false));
         }
         sendPos(player, to);
-        return statusPackets;
+        return true;
     }
 }
