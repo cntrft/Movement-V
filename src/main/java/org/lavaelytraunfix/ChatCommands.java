@@ -19,9 +19,6 @@ public final class ChatCommands {
 
     private ChatCommands() {}
 
-    /**
-     * Возвращает true, если сообщение было клиентской командой Movement V (не отправляется на сервер).
-     */
     public static boolean handle(String rawMessage) {
         if (rawMessage == null || !rawMessage.startsWith(".")) {
             return false;
@@ -42,6 +39,17 @@ public final class ChatCommands {
                 return true;
             }
 
+            case ".safe" -> {
+                ModConfig.antiMovedWronglyEnabled = !ModConfig.antiMovedWronglyEnabled;
+                if (ModConfig.antiMovedWronglyEnabled) {
+                    ModConfig.enforceAntiMovedWrongly();
+                    LavaSpoofState.reset();
+                }
+                ModConfig.save();
+                feedback("Режим «Без moved wrongly»: " + (ModConfig.antiMovedWronglyEnabled ? "§aВКЛ" : "§7ВЫКЛ"));
+                return true;
+            }
+
             case ".off" -> {
                 ModConfig.disableAll();
                 ModConfig.save();
@@ -52,6 +60,7 @@ public final class ChatCommands {
             case ".help" -> {
                 feedback("Команды Movement V:");
                 feedback("§e.mv §7— открыть меню настроек");
+                feedback("§e.safe §7— вкл/выкл режим «Без moved wrongly»");
                 feedback("§e.vclip <число | up | down> §7— телепорт по вертикали сквозь блоки");
                 feedback("§e.hclip <число> §7— рывок вперёд по взгляду (до 18 бл.)");
                 feedback("§e.speed <5-100 | max> §7— скорость фейерверков");
@@ -67,6 +76,13 @@ public final class ChatCommands {
                 }
                 String arg = parts[1].toLowerCase(Locale.ROOT);
                 if (arg.equals("max") || arg.equals("0") || arg.equals("unlimited")) {
+                    if (ModConfig.antiMovedWronglyEnabled) {
+                        ModConfig.maxFireworkSpeedBps = ModConfig.SAFE_MAX_FIREWORK_BPS;
+                        ModConfig.uncapFireworkSpeed = true;
+                        ModConfig.save();
+                        feedback("Режим «Без moved wrongly»: скорость ограничена до 33 бл/с.");
+                        return true;
+                    }
                     ModConfig.maxFireworkSpeedBps = 0;
                     ModConfig.uncapFireworkSpeed = true;
                     ModConfig.save();
@@ -75,7 +91,10 @@ public final class ChatCommands {
                 }
                 try {
                     int val = Integer.parseInt(arg);
-                    ModConfig.maxFireworkSpeedBps = ModConfig.clamp(val, ModConfig.MIN_FIREWORK_BPS, ModConfig.MAX_FIREWORK_BPS);
+                    int maxCap = ModConfig.antiMovedWronglyEnabled
+                            ? ModConfig.SAFE_MAX_FIREWORK_BPS
+                            : ModConfig.MAX_FIREWORK_BPS;
+                    ModConfig.maxFireworkSpeedBps = ModConfig.clamp(val, ModConfig.MIN_FIREWORK_BPS, maxCap);
                     ModConfig.uncapFireworkSpeed = true;
                     ModConfig.save();
                     feedback("Скорость ракет: " + ModConfig.maxFireworkSpeedBps + " бл/с (ВКЛ).");
@@ -105,6 +124,10 @@ public final class ChatCommands {
             }
 
             case ".vclip" -> {
+                if (ModConfig.antiMovedWronglyEnabled) {
+                    feedback("§cЗаблокировано режимом «Без moved wrongly».");
+                    return true;
+                }
                 if (parts.length < 2) {
                     feedback("Использование: .vclip <число | up | down>");
                     return true;
@@ -136,6 +159,10 @@ public final class ChatCommands {
             }
 
             case ".hclip", ".dash" -> {
+                if (ModConfig.antiMovedWronglyEnabled) {
+                    feedback("§cЗаблокировано режимом «Без moved wrongly».");
+                    return true;
+                }
                 if (parts.length < 2) {
                     feedback("Использование: .hclip <число до 18>");
                     return true;
@@ -200,7 +227,6 @@ public final class ChatCommands {
     private static Consumer<Component> resolveMessageSender(boolean overlay) {
         Minecraft mc = Minecraft.getInstance();
 
-        // 1. Методы на LocalPlayer (sendOverlayMessage / sendSystemMessage / displayClientMessage)
         LocalPlayer player = mc.player;
         if (player != null) {
             Class<?> pCls = player.getClass();
@@ -232,7 +258,6 @@ public final class ChatCommands {
             }
         }
 
-        // 2. Методы на Gui (overlay или ChatComponent)
         Object gui = mc.gui;
         if (gui != null) {
             Class<?> gCls = gui.getClass();
@@ -257,13 +282,7 @@ public final class ChatCommands {
             }
         }
 
-        // 3. ChatListener внутри Minecraft
-        Consumer<Component> viaListener = findChatListenerSender(mc.getClass(), overlay);
-        if (viaListener != null) {
-            return viaListener;
-        }
-
-        return null;
+        return findChatListenerSender(mc.getClass(), overlay);
     }
 
     private static Consumer<Component> findChatComponentSender(Class<?> guiClass) {
