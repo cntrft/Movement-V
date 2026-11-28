@@ -19,16 +19,13 @@ import java.util.List;
 import java.util.Map;
 
 public final class LavaSpoofState {
-    // Безопасный предел 1 прыжка при 4 пакетах (3 StatusOnly + 1 Pos): 18^2 = 324 < 400
     private static final double MAX_VCLIP_HOP = 18.0;
     private static final int MAX_VCLIP_HALF_HOP = 36;
 
     public enum Phase {
         IDLE,
-        // Режим 1: лёгкий взлёт с поверхности воды/лавы
         SURFACE_HOLD,
         FIREWORK_WAIT,
-        // Режим 2: скрытая подмена позиции в глубине лавы / под потолком
         GOING_OUT,
         HOLDING,
         POST_START_WAIT,
@@ -39,6 +36,14 @@ public final class LavaSpoofState {
     public static Phase phase = Phase.IDLE;
     public static boolean wasJumping = false;
     public static Level activeLevel = null;
+    public static Level lastLevel = null;
+
+    // Состояние для безопасного NoHunger (защита закрытия элитр и сброса падения)
+    public static int elytraLandGraceTicks = 0;
+    public static boolean wasOnGround = true;
+    public static double spoofedFallAccum = 0.0;
+    public static double lastTrackedY = Double.NaN;
+    public static boolean sendingInternalPacket = false;
 
     public static Vec3 startPos = Vec3.ZERO;
     public static Vec3 lastSentPos = Vec3.ZERO;
@@ -67,7 +72,6 @@ public final class LavaSpoofState {
         lastSentPos = start;
         path = waypoints;
         stepIndex = 0;
-        // Перед длинным прыжком (>8.5 бл.) ждём 1 тихий тик, чтобы на сервере точно обнулился счётчик пакетов
         waitTicks = start.distanceToSqr(waypoints.get(0)) > 72.25 ? 1 : 0;
         phase = Phase.GOING_OUT;
     }
@@ -78,6 +82,13 @@ public final class LavaSpoofState {
         path = Collections.emptyList();
         stepIndex = 0;
         waitTicks = 0;
+    }
+
+    public static void resetNoHungerTracking() {
+        elytraLandGraceTicks = 0;
+        wasOnGround = true;
+        spoofedFallAccum = 0.0;
+        lastTrackedY = Double.NaN;
     }
 
     public static boolean hasUsableElytra(LocalPlayer player) {
@@ -101,9 +112,6 @@ public final class LavaSpoofState {
         return null;
     }
 
-    /**
-     * Точка взлёта прямо над поверхностью воды или лавы (до 2.5 блоков вверх без потолка).
-     */
     public static Vec3 findSurfaceTakeoffPos(LocalPlayer player) {
         Level level = player.level();
         Vec3 start = player.position();
@@ -143,10 +151,6 @@ public final class LavaSpoofState {
         return new Vec3(start.x, bestY, start.z);
     }
 
-    /**
-     * 5-уровневый поиск сухого воздуха из глубины лавы / под толстыми блоками
-     * с безопасным шагом <= 18 блоков на прыжок.
-     */
     public static List<Vec3> findDeepEscapePath(LocalPlayer player) {
         Level level = player.level();
         Vec3 start = player.position();
@@ -158,31 +162,26 @@ public final class LavaSpoofState {
         int safeMaxY = isNether ? Math.min(maxY, 125) : maxY;
         int emergencyMinY = minY - 3;
 
-        // 1. Быстрый 1-шаговый VClip до 18 блоков в безопасных границах
         List<Vec3> direct = findVerticalVClip(level, player, baseBox, start, start, minY, safeMaxY, 1);
         if (direct != null) {
             return direct;
         }
 
-        // 2. 3D-туннель по открытой лаве (строго по осям, без диагоналей)
         TunnelResult tunnel = searchTunnel(level, player, baseBox, start, minY, safeMaxY);
         if (tunnel.directPath != null) {
             return tunnel.directPath;
         }
 
-        // 3. Многошаговый VClip до 108 блоков (до 6 прыжков по <=18 бл.)
         List<Vec3> multiSafe = findVerticalVClip(level, player, baseBox, start, start, minY, safeMaxY, 6);
         if (multiSafe != null) {
             return multiSafe;
         }
 
-        // 4. Гибрид в безопасных границах: сдвиг по лаве + до 3 VClip-прыжков
         List<Vec3> hybridSafe = findHybridVClip(level, player, baseBox, start, tunnel, minY, safeMaxY, 3);
         if (hybridSafe != null) {
             return hybridSafe;
         }
 
-        // 5. Аварийный выход (под бедрок или на крышу Незера): многошагово или гибридно
         List<Vec3> multiEmergency = findVerticalVClip(level, player, baseBox, start, start, emergencyMinY, maxY, 6);
         if (multiEmergency != null) {
             return multiEmergency;
@@ -210,7 +209,7 @@ public final class LavaSpoofState {
             return null;
         }
 
-        byte[] cellState = new byte[span]; // 0=не проверено, 1=стена, 2=жидкость, 3=сухой воздух
+        byte[] cellState = new byte[span];
         int[] parent = new int[span];
         int[] depth = new int[span];
         Arrays.fill(parent, -2);
@@ -497,7 +496,6 @@ public final class LavaSpoofState {
         Collections.reverse(raw);
 
         List<Vec3> waypoints = new ArrayList<>();
-        // Явная точка выравнивания по центру блока исключает диагональное задевание углов
         if (alignedShift) {
             waypoints.add(new Vec3(ox, oy, oz));
         }
@@ -509,7 +507,6 @@ public final class LavaSpoofState {
             int dz = raw.get(idx + 1)[2] - raw.get(idx)[2];
 
             int end = idx + 1;
-            // Ограничиваем прямой отрезок 5 блоками (всегда 1 пакет без burst)
             while (end + 1 < raw.size() && (end + 1 - idx) <= 5) {
                 int ndx = raw.get(end + 1)[0] - raw.get(end)[0];
                 int ndy = raw.get(end + 1)[1] - raw.get(end)[1];
