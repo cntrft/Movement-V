@@ -21,7 +21,7 @@ public abstract class FireworkRocketEntityMixin {
                     target = "Lnet/minecraft/world/entity/LivingEntity;setDeltaMovement(Lnet/minecraft/world/phys/Vec3;)V"
             )
     )
-    private void uncapFireworkVelocity(
+    private void adjustFireworkVelocity(
             LivingEntity entity, Vec3 vanillaNewDelta, Operation<Void> original
     ) {
         if (!(entity instanceof LocalPlayer player)
@@ -31,11 +31,11 @@ public abstract class FireworkRocketEntityMixin {
             return;
         }
 
-        original.call(entity, computeBoostedVelocity(player));
+        original.call(entity, computeCustomVelocity(player));
     }
 
     @Unique
-    private static Vec3 computeBoostedVelocity(LocalPlayer player) {
+    private static Vec3 computeCustomVelocity(LocalPlayer player) {
         Vec3 look = player.getLookAngle();
         Vec3 delta = player.getDeltaMovement();
 
@@ -44,19 +44,19 @@ public abstract class FireworkRocketEntityMixin {
         double newForward;
 
         if (ModConfig.maxFireworkSpeedBps <= 0) {
-            // Без лимита: быстрый разгон до 30 бл/с, дальше чистое ускорение без торможения
+            // Без лимита: быстрый старт до 30 бл/с, дальше чистое ускорение без торможения
             newForward = forward < 1.5
                     ? forward + 0.1 + (1.5 - forward) * 0.5
                     : forward + 0.1;
         } else {
             double targetBpt = ModConfig.maxFireworkSpeedBps / 20.0;
-            if (forward >= targetBpt) {
-                // Если уже летите быстрее (например, в пике) — фейерверк не тормозит
+            if (ModConfig.maxFireworkSpeedBps > 33 && forward >= targetBpt) {
+                // В режиме ускорения (>33 бл/с) не тормозим, если уже летите быстрее (например, в пике)
                 newForward = forward;
             } else {
-                // Компенсация сопротивления воздуха (0.99), чтобы выйти ровно на 50 / 60 / 75 бл/с
-                double d = 2.0 * (targetBpt * 0.5101 - 0.1);
-                newForward = forward + 0.1 + (d - forward) * 0.5;
+                // Для любых скоростей 5..100 бл/с: компенсирует сопротивление воздуха (0.99),
+                // а ниже 33 бл/с мягко стабилизирует (притормаживает) до удобной скорости стройки
+                newForward = forward * 0.5 + targetBpt * 0.5101;
             }
         }
 
