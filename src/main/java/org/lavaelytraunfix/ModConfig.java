@@ -16,17 +16,64 @@ public final class ModConfig {
     public static final int MIN_FIREWORK_BPS = 5;
     public static final int MAX_FIREWORK_BPS = 100;
 
-    public static boolean lavaSpoofEnabled = true;
-    public static boolean surfaceTakeoffEnabled = true;
+    // === Элитры (все по умолчанию ВЫКЛ) ===
+    public static boolean lavaSpoofEnabled = false;
+    public static boolean surfaceTakeoffEnabled = false;
     public static int holdTicks = 3;
-
-    public static boolean uncapFireworkSpeed = true;
+    public static boolean groundTakeoffEnabled = false;
+    public static boolean autoDeployEnabled = false;
+    public static boolean airBrakeEnabled = false;
+    public static boolean elytraControlEnabled = false;
+    public static int elytraControlSpeedBps = 25;
+    public static boolean elytraBounceEnabled = false;
+    public static boolean autoBoostEnabled = false;
+    public static boolean pitchLockEnabled = false;
+    public static int pitchLockAngle = 0;
+    public static boolean noKineticDamageEnabled = false;
+    public static boolean autoElytraSwapEnabled = false;
+    public static boolean uncapFireworkSpeed = false;
     public static int maxFireworkSpeedBps = 50;
 
-    public static boolean noJumpDelayEnabled = true;
-    public static boolean alwaysSprintEnabled = true;
-    public static boolean noHungerEnabled = true;
-    public static boolean noCollisionEnabled = true;
+    // === Движение (все по умолчанию ВЫКЛ) ===
+    public static boolean alwaysSprintEnabled = false;
+    public static boolean noJumpDelayEnabled = false;
+    public static boolean safeWalkEnabled = false;
+    public static boolean stepEnabled = false;
+    public static int stepHeightTenths = 10; // 10..20 (1.0..2.0 блока)
+    public static boolean fastClimbEnabled = false;
+    public static boolean airStrafeEnabled = false;
+    public static boolean fastSneakEnabled = false;
+    public static boolean spiderEnabled = false;
+    public static boolean reverseStepEnabled = false;
+    public static boolean highJumpEnabled = false;
+    public static int highJumpPercent = 140; // 100..250%
+    public static boolean parkourEnabled = false;
+
+    // === Вода и лава (все по умолчанию ВЫКЛ) ===
+    public static boolean autoFastSwimEnabled = false;
+    public static boolean fastSinkEnabled = false;
+    public static boolean fluidSpeedEnabled = false;
+    public static int fluidSpeedPercent = 180; // 100..300%
+    public static boolean jesusEnabled = false;
+    public static boolean noFluidPushEnabled = false;
+
+    // === Защита (все по умолчанию ВЫКЛ) ===
+    public static boolean noHungerEnabled = false;
+    public static boolean noCollisionEnabled = false;
+    public static boolean noFallEnabled = false;
+    public static boolean antiVelocityEnabled = false;
+    public static int velocityPercent = 0; // 0..100%
+    public static boolean noSlowEnabled = false;
+    public static boolean noSlipEnabled = false;
+    public static boolean antiAfkEnabled = false;
+
+    // === Транспорт и HUD (все по умолчанию ВЫКЛ) ===
+    public static boolean entitySpeedEnabled = false;
+    public static int entitySpeedPercent = 200; // 100..400%
+    public static boolean entityStepEnabled = false;
+    public static boolean maxHorseJumpEnabled = false;
+    public static boolean boatFlyEnabled = false;
+    public static boolean hudEnabled = false;
 
     static {
         load();
@@ -43,54 +90,291 @@ public final class ModConfig {
         };
     }
 
+    public static void disableAll() {
+        lavaSpoofEnabled = false;
+        surfaceTakeoffEnabled = false;
+        groundTakeoffEnabled = false;
+        autoDeployEnabled = false;
+        airBrakeEnabled = false;
+        elytraControlEnabled = false;
+        elytraBounceEnabled = false;
+        autoBoostEnabled = false;
+        pitchLockEnabled = false;
+        noKineticDamageEnabled = false;
+        autoElytraSwapEnabled = false;
+        uncapFireworkSpeed = false;
+
+        alwaysSprintEnabled = false;
+        noJumpDelayEnabled = false;
+        safeWalkEnabled = false;
+        stepEnabled = false;
+        fastClimbEnabled = false;
+        airStrafeEnabled = false;
+        fastSneakEnabled = false;
+        spiderEnabled = false;
+        reverseStepEnabled = false;
+        highJumpEnabled = false;
+        parkourEnabled = false;
+
+        autoFastSwimEnabled = false;
+        fastSinkEnabled = false;
+        fluidSpeedEnabled = false;
+        jesusEnabled = false;
+        noFluidPushEnabled = false;
+
+        noHungerEnabled = false;
+        noCollisionEnabled = false;
+        noFallEnabled = false;
+        antiVelocityEnabled = false;
+        noSlowEnabled = false;
+        noSlipEnabled = false;
+        antiAfkEnabled = false;
+
+        entitySpeedEnabled = false;
+        entityStepEnabled = false;
+        maxHorseJumpEnabled = false;
+        boatFlyEnabled = false;
+        hudEnabled = false;
+    }
+
+    public static void applyBuildPreset() {
+        disableAll();
+        safeWalkEnabled = true;
+        fastSneakEnabled = true;
+        airBrakeEnabled = true;
+        noFallEnabled = true;
+        noCollisionEnabled = true;
+        noJumpDelayEnabled = true;
+        fastClimbEnabled = true;
+        uncapFireworkSpeed = true;
+        maxFireworkSpeedBps = 15;
+    }
+
+    public static void applyNetherPreset() {
+        disableAll();
+        lavaSpoofEnabled = true;
+        surfaceTakeoffEnabled = true;
+        noFluidPushEnabled = true;
+        noCollisionEnabled = true;
+        antiVelocityEnabled = true;
+        velocityPercent = 0;
+        noKineticDamageEnabled = true;
+        alwaysSprintEnabled = true;
+        noJumpDelayEnabled = true;
+        uncapFireworkSpeed = true;
+        maxFireworkSpeedBps = 50;
+    }
+
+    public static void applyTravelPreset() {
+        disableAll();
+        surfaceTakeoffEnabled = true;
+        groundTakeoffEnabled = true;
+        autoDeployEnabled = true;
+        noKineticDamageEnabled = true;
+        noHungerEnabled = true;
+        alwaysSprintEnabled = true;
+        autoFastSwimEnabled = true;
+        uncapFireworkSpeed = true;
+        maxFireworkSpeedBps = 50;
+        hudEnabled = true;
+    }
+
+    public static int countActiveFeatures() {
+        int c = 0;
+        if (lavaSpoofEnabled) c++;
+        if (surfaceTakeoffEnabled) c++;
+        if (groundTakeoffEnabled) c++;
+        if (autoDeployEnabled) c++;
+        if (airBrakeEnabled) c++;
+        if (elytraControlEnabled) c++;
+        if (elytraBounceEnabled) c++;
+        if (autoBoostEnabled) c++;
+        if (pitchLockEnabled) c++;
+        if (noKineticDamageEnabled) c++;
+        if (autoElytraSwapEnabled) c++;
+        if (uncapFireworkSpeed) c++;
+        if (alwaysSprintEnabled) c++;
+        if (noJumpDelayEnabled) c++;
+        if (safeWalkEnabled) c++;
+        if (stepEnabled) c++;
+        if (fastClimbEnabled) c++;
+        if (airStrafeEnabled) c++;
+        if (fastSneakEnabled) c++;
+        if (spiderEnabled) c++;
+        if (reverseStepEnabled) c++;
+        if (highJumpEnabled) c++;
+        if (parkourEnabled) c++;
+        if (autoFastSwimEnabled) c++;
+        if (fastSinkEnabled) c++;
+        if (fluidSpeedEnabled) c++;
+        if (jesusEnabled) c++;
+        if (noFluidPushEnabled) c++;
+        if (noHungerEnabled) c++;
+        if (noCollisionEnabled) c++;
+        if (noFallEnabled) c++;
+        if (antiVelocityEnabled) c++;
+        if (noSlowEnabled) c++;
+        if (noSlipEnabled) c++;
+        if (antiAfkEnabled) c++;
+        if (entitySpeedEnabled) c++;
+        if (entityStepEnabled) c++;
+        if (maxHorseJumpEnabled) c++;
+        if (boatFlyEnabled) c++;
+        if (hudEnabled) c++;
+        return c;
+    }
+
     public static void load() {
         if (!Files.exists(CONFIG_PATH)) {
             return;
         }
-        Properties props = new Properties();
+        Properties p = new Properties();
         try (InputStream in = Files.newInputStream(CONFIG_PATH)) {
-            props.load(in);
-            lavaSpoofEnabled = Boolean.parseBoolean(props.getProperty("lavaSpoofEnabled", "true"));
-            surfaceTakeoffEnabled = Boolean.parseBoolean(props.getProperty("surfaceTakeoffEnabled", "true"));
-            holdTicks = clampHoldTicks(Integer.parseInt(props.getProperty("holdTicks", "3")));
-            uncapFireworkSpeed = Boolean.parseBoolean(props.getProperty("uncapFireworkSpeed", "true"));
-            maxFireworkSpeedBps = clampFireworkSpeed(Integer.parseInt(props.getProperty("maxFireworkSpeedBps", "50")));
-            noJumpDelayEnabled = Boolean.parseBoolean(props.getProperty("noJumpDelayEnabled", "true"));
-            alwaysSprintEnabled = Boolean.parseBoolean(props.getProperty("alwaysSprintEnabled", "true"));
-            noHungerEnabled = Boolean.parseBoolean(props.getProperty("noHungerEnabled", "true"));
-            noCollisionEnabled = Boolean.parseBoolean(props.getProperty("noCollisionEnabled", "true"));
-        } catch (IOException | NumberFormatException ignored) {
+            p.load(in);
+            lavaSpoofEnabled = getBool(p, "lavaSpoofEnabled");
+            surfaceTakeoffEnabled = getBool(p, "surfaceTakeoffEnabled");
+            holdTicks = clamp(getInt(p, "holdTicks", 3), 2, 5);
+            groundTakeoffEnabled = getBool(p, "groundTakeoffEnabled");
+            autoDeployEnabled = getBool(p, "autoDeployEnabled");
+            airBrakeEnabled = getBool(p, "airBrakeEnabled");
+            elytraControlEnabled = getBool(p, "elytraControlEnabled");
+            elytraControlSpeedBps = clamp(getInt(p, "elytraControlSpeedBps", 25), 10, 60);
+            elytraBounceEnabled = getBool(p, "elytraBounceEnabled");
+            autoBoostEnabled = getBool(p, "autoBoostEnabled");
+            pitchLockEnabled = getBool(p, "pitchLockEnabled");
+            pitchLockAngle = clamp(getInt(p, "pitchLockAngle", 0), -45, 45);
+            noKineticDamageEnabled = getBool(p, "noKineticDamageEnabled");
+            autoElytraSwapEnabled = getBool(p, "autoElytraSwapEnabled");
+            uncapFireworkSpeed = getBool(p, "uncapFireworkSpeed");
+            int fw = getInt(p, "maxFireworkSpeedBps", 50);
+            maxFireworkSpeedBps = fw <= 0 ? 0 : clamp(fw, MIN_FIREWORK_BPS, MAX_FIREWORK_BPS);
+
+            alwaysSprintEnabled = getBool(p, "alwaysSprintEnabled");
+            noJumpDelayEnabled = getBool(p, "noJumpDelayEnabled");
+            safeWalkEnabled = getBool(p, "safeWalkEnabled");
+            stepEnabled = getBool(p, "stepEnabled");
+            stepHeightTenths = clamp(getInt(p, "stepHeightTenths", 10), 10, 20);
+            fastClimbEnabled = getBool(p, "fastClimbEnabled");
+            airStrafeEnabled = getBool(p, "airStrafeEnabled");
+            fastSneakEnabled = getBool(p, "fastSneakEnabled");
+            spiderEnabled = getBool(p, "spiderEnabled");
+            reverseStepEnabled = getBool(p, "reverseStepEnabled");
+            highJumpEnabled = getBool(p, "highJumpEnabled");
+            highJumpPercent = clamp(getInt(p, "highJumpPercent", 140), 100, 250);
+            parkourEnabled = getBool(p, "parkourEnabled");
+
+            autoFastSwimEnabled = getBool(p, "autoFastSwimEnabled");
+            fastSinkEnabled = getBool(p, "fastSinkEnabled");
+            fluidSpeedEnabled = getBool(p, "fluidSpeedEnabled");
+            fluidSpeedPercent = clamp(getInt(p, "fluidSpeedPercent", 180), 100, 300);
+            jesusEnabled = getBool(p, "jesusEnabled");
+            noFluidPushEnabled = getBool(p, "noFluidPushEnabled");
+
+            noHungerEnabled = getBool(p, "noHungerEnabled");
+            noCollisionEnabled = getBool(p, "noCollisionEnabled");
+            noFallEnabled = getBool(p, "noFallEnabled");
+            antiVelocityEnabled = getBool(p, "antiVelocityEnabled");
+            velocityPercent = clamp(getInt(p, "velocityPercent", 0), 0, 100);
+            noSlowEnabled = getBool(p, "noSlowEnabled");
+            noSlipEnabled = getBool(p, "noSlipEnabled");
+            antiAfkEnabled = getBool(p, "antiAfkEnabled");
+
+            entitySpeedEnabled = getBool(p, "entitySpeedEnabled");
+            entitySpeedPercent = clamp(getInt(p, "entitySpeedPercent", 200), 100, 400);
+            entityStepEnabled = getBool(p, "entityStepEnabled");
+            maxHorseJumpEnabled = getBool(p, "maxHorseJumpEnabled");
+            boatFlyEnabled = getBool(p, "boatFlyEnabled");
+            hudEnabled = getBool(p, "hudEnabled");
+        } catch (IOException ignored) {
         }
     }
 
     public static void save() {
-        Properties props = new Properties();
-        props.setProperty("lavaSpoofEnabled", Boolean.toString(lavaSpoofEnabled));
-        props.setProperty("surfaceTakeoffEnabled", Boolean.toString(surfaceTakeoffEnabled));
-        props.setProperty("holdTicks", Integer.toString(holdTicks));
-        props.setProperty("uncapFireworkSpeed", Boolean.toString(uncapFireworkSpeed));
-        props.setProperty("maxFireworkSpeedBps", Integer.toString(maxFireworkSpeedBps));
-        props.setProperty("noJumpDelayEnabled", Boolean.toString(noJumpDelayEnabled));
-        props.setProperty("alwaysSprintEnabled", Boolean.toString(alwaysSprintEnabled));
-        props.setProperty("noHungerEnabled", Boolean.toString(noHungerEnabled));
-        props.setProperty("noCollisionEnabled", Boolean.toString(noCollisionEnabled));
+        Properties p = new Properties();
+        setBool(p, "lavaSpoofEnabled", lavaSpoofEnabled);
+        setBool(p, "surfaceTakeoffEnabled", surfaceTakeoffEnabled);
+        setInt(p, "holdTicks", holdTicks);
+        setBool(p, "groundTakeoffEnabled", groundTakeoffEnabled);
+        setBool(p, "autoDeployEnabled", autoDeployEnabled);
+        setBool(p, "airBrakeEnabled", airBrakeEnabled);
+        setBool(p, "elytraControlEnabled", elytraControlEnabled);
+        setInt(p, "elytraControlSpeedBps", elytraControlSpeedBps);
+        setBool(p, "elytraBounceEnabled", elytraBounceEnabled);
+        setBool(p, "autoBoostEnabled", autoBoostEnabled);
+        setBool(p, "pitchLockEnabled", pitchLockEnabled);
+        setInt(p, "pitchLockAngle", pitchLockAngle);
+        setBool(p, "noKineticDamageEnabled", noKineticDamageEnabled);
+        setBool(p, "autoElytraSwapEnabled", autoElytraSwapEnabled);
+        setBool(p, "uncapFireworkSpeed", uncapFireworkSpeed);
+        setInt(p, "maxFireworkSpeedBps", maxFireworkSpeedBps);
+
+        setBool(p, "alwaysSprintEnabled", alwaysSprintEnabled);
+        setBool(p, "noJumpDelayEnabled", noJumpDelayEnabled);
+        setBool(p, "safeWalkEnabled", safeWalkEnabled);
+        setBool(p, "stepEnabled", stepEnabled);
+        setInt(p, "stepHeightTenths", stepHeightTenths);
+        setBool(p, "fastClimbEnabled", fastClimbEnabled);
+        setBool(p, "airStrafeEnabled", airStrafeEnabled);
+        setBool(p, "fastSneakEnabled", fastSneakEnabled);
+        setBool(p, "spiderEnabled", spiderEnabled);
+        setBool(p, "reverseStepEnabled", reverseStepEnabled);
+        setBool(p, "highJumpEnabled", highJumpEnabled);
+        setInt(p, "highJumpPercent", highJumpPercent);
+        setBool(p, "parkourEnabled", parkourEnabled);
+
+        setBool(p, "autoFastSwimEnabled", autoFastSwimEnabled);
+        setBool(p, "fastSinkEnabled", fastSinkEnabled);
+        setBool(p, "fluidSpeedEnabled", fluidSpeedEnabled);
+        setInt(p, "fluidSpeedPercent", fluidSpeedPercent);
+        setBool(p, "jesusEnabled", jesusEnabled);
+        setBool(p, "noFluidPushEnabled", noFluidPushEnabled);
+
+        setBool(p, "noHungerEnabled", noHungerEnabled);
+        setBool(p, "noCollisionEnabled", noCollisionEnabled);
+        setBool(p, "noFallEnabled", noFallEnabled);
+        setBool(p, "antiVelocityEnabled", antiVelocityEnabled);
+        setInt(p, "velocityPercent", velocityPercent);
+        setBool(p, "noSlowEnabled", noSlowEnabled);
+        setBool(p, "noSlipEnabled", noSlipEnabled);
+        setBool(p, "antiAfkEnabled", antiAfkEnabled);
+
+        setBool(p, "entitySpeedEnabled", entitySpeedEnabled);
+        setInt(p, "entitySpeedPercent", entitySpeedPercent);
+        setBool(p, "entityStepEnabled", entityStepEnabled);
+        setBool(p, "maxHorseJumpEnabled", maxHorseJumpEnabled);
+        setBool(p, "boatFlyEnabled", boatFlyEnabled);
+        setBool(p, "hudEnabled", hudEnabled);
+
         try {
             Files.createDirectories(CONFIG_PATH.getParent());
             try (OutputStream out = Files.newOutputStream(CONFIG_PATH)) {
-                props.store(out, "Movement V Config");
+                p.store(out, "Movement V 2.0 Config");
             }
         } catch (IOException ignored) {
         }
     }
 
-    private static int clampHoldTicks(int value) {
-        return Math.max(2, Math.min(5, value));
+    private static boolean getBool(Properties p, String key) {
+        return Boolean.parseBoolean(p.getProperty(key, "false"));
     }
 
-    private static int clampFireworkSpeed(int value) {
-        if (value <= 0) {
-            return 0;
+    private static int getInt(Properties p, String key, int def) {
+        try {
+            return Integer.parseInt(p.getProperty(key, Integer.toString(def)));
+        } catch (NumberFormatException e) {
+            return def;
         }
-        return Math.max(MIN_FIREWORK_BPS, Math.min(MAX_FIREWORK_BPS, value));
+    }
+
+    private static void setBool(Properties p, String key, boolean val) {
+        p.setProperty(key, Boolean.toString(val));
+    }
+
+    private static void setInt(Properties p, String key, int val) {
+        p.setProperty(key, Integer.toString(val));
+    }
+
+    public static int clamp(int val, int min, int max) {
+        return Math.max(min, Math.min(max, val));
     }
 }
