@@ -2,6 +2,7 @@ package org.lavaelytraunfix;
 
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
@@ -53,135 +54,256 @@ public class ConfigScreen extends Screen {
             default -> buildElytraTab(leftX, rightX, colW, totalW, y);
         }
 
+        // Нижняя панель: режим "Без moved wrongly" + кнопка "Готово"
+        int bottomY = this.height - 26;
+        Button safeBtn = Button.builder(
+                Component.literal("Без moved wrongly: " + (ModConfig.antiMovedWronglyEnabled ? "§aВКЛ" : "§7ВЫКЛ")),
+                b -> {
+                    ModConfig.antiMovedWronglyEnabled = !ModConfig.antiMovedWronglyEnabled;
+                    if (ModConfig.antiMovedWronglyEnabled) {
+                        ModConfig.enforceAntiMovedWrongly();
+                        LavaSpoofState.reset();
+                    }
+                    ModConfig.save();
+                    this.rebuildWidgets();
+                }
+        ).bounds(leftX, bottomY, 186, 20).build();
+        safeBtn.setTooltip(Tooltip.create(Component.literal(
+                "Отключает и блокирует все функции, которые могут писать «moved wrongly» в консоль сервера, и ограничивает скорость ракет до 33 бл/с."
+        )));
+        this.addRenderableWidget(safeBtn);
+
         this.addRenderableWidget(
                 Button.builder(CommonComponents.GUI_DONE, b -> this.onClose())
-                        .bounds(cx - 100, this.height - 26, 200, 20)
+                        .bounds(leftX + 190, bottomY, 126, 20)
                         .build()
         );
     }
 
     private void buildElytraTab(int leftX, int rightX, int colW, int totalW, int y) {
-        addToggle(leftX, y, colW, "Взлёт в лаве", () -> ModConfig.lavaSpoofEnabled, () -> ModConfig.lavaSpoofEnabled = !ModConfig.lavaSpoofEnabled);
-        addToggle(rightX, y, colW, "С воды/лавы", () -> ModConfig.surfaceTakeoffEnabled, () -> ModConfig.surfaceTakeoffEnabled = !ModConfig.surfaceTakeoffEnabled);
+        addToggle(leftX, y, colW, "Взлёт в лаве",
+                "Раскрытие элитр в глубине лавы через пакетный VClip и поиск воздуха (обход MC-305535).",
+                true, () -> ModConfig.lavaSpoofEnabled, () -> ModConfig.lavaSpoofEnabled = !ModConfig.lavaSpoofEnabled);
 
-        this.addRenderableWidget(Button.builder(
+        addToggle(rightX, y, colW, "С воды/лавы",
+                "Взлёт с поверхности воды или лавы по 1 нажатию пробела с автозапуском 1 фейерверка из руки.",
+                true, () -> ModConfig.surfaceTakeoffEnabled, () -> ModConfig.surfaceTakeoffEnabled = !ModConfig.surfaceTakeoffEnabled);
+
+        Button holdBtn = Button.builder(
                 Component.literal("Задержка: " + ModConfig.holdTicks + " тик(а)"),
                 b -> {
                     ModConfig.cycleHoldTicks();
                     b.setMessage(Component.literal("Задержка: " + ModConfig.holdTicks + " тик(а)"));
                     ModConfig.save();
                 }
-        ).bounds(leftX, y + 22, colW, 20).build());
-        addToggle(rightX, y + 22, colW, "С земли (2xПрыж)", () -> ModConfig.groundTakeoffEnabled, () -> ModConfig.groundTakeoffEnabled = !ModConfig.groundTakeoffEnabled);
+        ).bounds(leftX, y + 22, colW, 20).build();
+        holdBtn.active = !ModConfig.antiMovedWronglyEnabled;
+        holdBtn.setTooltip(buildTooltip(
+                "Время удержания позиции в воздухе при подмене пакетов. Увеличьте до 4–5 при высоком пинге.",
+                ModConfig.antiMovedWronglyEnabled
+        ));
+        this.addRenderableWidget(holdBtn);
 
-        addToggle(leftX, y + 44, colW, "Автораскрытие", () -> ModConfig.autoDeployEnabled, () -> ModConfig.autoDeployEnabled = !ModConfig.autoDeployEnabled);
-        addToggle(rightX, y + 44, colW, "Тормоз (Shift)", () -> ModConfig.airBrakeEnabled, () -> ModConfig.airBrakeEnabled = !ModConfig.airBrakeEnabled);
+        addToggle(rightX, y + 22, colW, "С земли (2xПрыж)",
+                "Второе нажатие пробела в прыжке даёт стартовый рывок вверх и запускает фейерверк из руки.",
+                true, () -> ModConfig.groundTakeoffEnabled, () -> ModConfig.groundTakeoffEnabled = !ModConfig.groundTakeoffEnabled);
+
+        addToggle(leftX, y + 44, colW, "Автораскрытие",
+                "Автоматически раскрывает элитры, если вы случайно упали больше чем на 3 блока.",
+                false, () -> ModConfig.autoDeployEnabled, () -> ModConfig.autoDeployEnabled = !ModConfig.autoDeployEnabled);
+
+        addToggle(rightX, y + 44, colW, "Тормоз (Shift)",
+                "При зажатии Shift в полёте плавно гасит скорость и позволяет зависнуть для точной посадки.",
+                true, () -> ModConfig.airBrakeEnabled, () -> ModConfig.airBrakeEnabled = !ModConfig.airBrakeEnabled);
 
         IntSlider ctrlSlider = new IntSlider(
                 rightX, y + 66, colW, 20, 10, 60,
                 () -> ModConfig.elytraControlSpeedBps,
                 v -> ModConfig.elytraControlSpeedBps = v,
-                v -> "Полёт: " + v + " бл/с"
+                v -> "Полёт: " + v + " бл/с",
+                "Скорость свободного полёта в режиме «Контроль полёта» (10–60 бл/с).",
+                ModConfig.antiMovedWronglyEnabled
         );
-        ctrlSlider.active = ModConfig.elytraControlEnabled;
-        addToggleWithChild(leftX, y + 66, colW, "Контроль полёта", () -> ModConfig.elytraControlEnabled, () -> ModConfig.elytraControlEnabled = !ModConfig.elytraControlEnabled, ctrlSlider);
+        ctrlSlider.active = ModConfig.elytraControlEnabled && !ModConfig.antiMovedWronglyEnabled;
+        addToggleWithChild(leftX, y + 66, colW, "Контроль полёта",
+                "Свободный полёт на элитрах (WASD + Пробел/Shift) без падения и без траты фейерверков.",
+                true, () -> ModConfig.elytraControlEnabled, () -> ModConfig.elytraControlEnabled = !ModConfig.elytraControlEnabled, ctrlSlider);
         this.addRenderableWidget(ctrlSlider);
 
-        addToggle(leftX, y + 88, colW, "Элитры-прыжки", () -> ModConfig.elytraBounceEnabled, () -> ModConfig.elytraBounceEnabled = !ModConfig.elytraBounceEnabled);
-        addToggle(rightX, y + 88, colW, "Авто-ракета", () -> ModConfig.autoBoostEnabled, () -> ModConfig.autoBoostEnabled = !ModConfig.autoBoostEnabled);
+        addToggle(leftX, y + 88, colW, "Элитры-прыжки",
+                "Зажмите пробел в тоннеле 1×2 — быстрые прыжки с раскрытием крыльев без траты ракет.",
+                false, () -> ModConfig.elytraBounceEnabled, () -> ModConfig.elytraBounceEnabled = !ModConfig.elytraBounceEnabled);
 
-        addToggle(leftX, y + 110, colW, "Анти-удар стен", () -> ModConfig.noKineticDamageEnabled, () -> ModConfig.noKineticDamageEnabled = !ModConfig.noKineticDamageEnabled);
-        addToggle(rightX, y + 110, colW, "Авто-броня", () -> ModConfig.autoElytraSwapEnabled, () -> ModConfig.autoElytraSwapEnabled = !ModConfig.autoElytraSwapEnabled);
+        addToggle(rightX, y + 88, colW, "Авто-ракета",
+                "Сам запускает фейерверк из руки во время полёта, когда скорость падает ниже порога.",
+                false, () -> ModConfig.autoBoostEnabled, () -> ModConfig.autoBoostEnabled = !ModConfig.autoBoostEnabled);
+
+        addToggle(leftX, y + 110, colW, "Анти-удар стен",
+                "Гасит скорость в последний момент перед столкновением со стеной, спасая от урона.",
+                false, () -> ModConfig.noKineticDamageEnabled, () -> ModConfig.noKineticDamageEnabled = !ModConfig.noKineticDamageEnabled);
+
+        addToggle(rightX, y + 110, colW, "Авто-броня",
+                "Сам надевает элитры из инвентаря в воздухе и возвращает нагрудник при приземлении.",
+                false, () -> ModConfig.autoElytraSwapEnabled, () -> ModConfig.autoElytraSwapEnabled = !ModConfig.autoElytraSwapEnabled);
 
         IntSlider pitchSlider = new IntSlider(
                 rightX, y + 132, colW, 20, -45, 45,
                 () -> ModConfig.pitchLockAngle,
                 v -> ModConfig.pitchLockAngle = v,
-                v -> "Угол: " + v + "°"
+                v -> "Угол: " + v + "°",
+                "Фиксированный угол наклона камеры в полёте (-45° вверх .. +45° вниз).",
+                false
         );
         pitchSlider.active = ModConfig.pitchLockEnabled;
-        addToggleWithChild(leftX, y + 132, colW, "Фикс угла", () -> ModConfig.pitchLockEnabled, () -> ModConfig.pitchLockEnabled = !ModConfig.pitchLockEnabled, pitchSlider);
+        addToggleWithChild(leftX, y + 132, colW, "Фикс угла",
+                "Блокирует вертикальный угол камеры на заданном значении для ровных дальних перелётов.",
+                false, () -> ModConfig.pitchLockEnabled, () -> ModConfig.pitchLockEnabled = !ModConfig.pitchLockEnabled, pitchSlider);
         this.addRenderableWidget(pitchSlider);
 
         int toggleW = 114;
         FireworkSpeedSlider fwSlider = new FireworkSpeedSlider(leftX + toggleW + 4, y + 154, totalW - toggleW - 4, 20);
         fwSlider.active = ModConfig.uncapFireworkSpeed;
-        addToggleWithChild(leftX, y + 154, toggleW, "Ракеты", () -> ModConfig.uncapFireworkSpeed, () -> ModConfig.uncapFireworkSpeed = !ModConfig.uncapFireworkSpeed, fwSlider);
+        addToggleWithChild(leftX, y + 154, toggleW, "Ракеты",
+                "Своя скорость фейерверков: ускорение выше 33 бл/с или замедление (5–32 бл/с) для удобной стройки.",
+                false, () -> ModConfig.uncapFireworkSpeed, () -> ModConfig.uncapFireworkSpeed = !ModConfig.uncapFireworkSpeed, fwSlider);
         this.addRenderableWidget(fwSlider);
     }
 
     private void buildMovementTab(int leftX, int rightX, int colW, int totalW, int y) {
-        addToggle(leftX, y, colW, "Всегда спринт", () -> ModConfig.alwaysSprintEnabled, () -> ModConfig.alwaysSprintEnabled = !ModConfig.alwaysSprintEnabled);
-        addToggle(rightX, y, colW, "Прыжок без кд", () -> ModConfig.noJumpDelayEnabled, () -> ModConfig.noJumpDelayEnabled = !ModConfig.noJumpDelayEnabled);
+        addToggle(leftX, y, colW, "Всегда спринт",
+                "Автоматически включает бег при движении вперёд без двойного W и Ctrl.",
+                false, () -> ModConfig.alwaysSprintEnabled, () -> ModConfig.alwaysSprintEnabled = !ModConfig.alwaysSprintEnabled);
 
-        addToggle(leftX, y + 22, colW, "SafeWalk", () -> ModConfig.safeWalkEnabled, () -> ModConfig.safeWalkEnabled = !ModConfig.safeWalkEnabled);
-        addToggle(rightX, y + 22, colW, "Быстр. присед", () -> ModConfig.fastSneakEnabled, () -> ModConfig.fastSneakEnabled = !ModConfig.fastSneakEnabled);
+        addToggle(rightX, y, colW, "Прыжок без кд",
+                "Убирает ванильную паузу между прыжками при удержании пробела (NoJumpDelay).",
+                false, () -> ModConfig.noJumpDelayEnabled, () -> ModConfig.noJumpDelayEnabled = !ModConfig.noJumpDelayEnabled);
 
-        addToggle(leftX, y + 44, colW, "Быстр. лестницы", () -> ModConfig.fastClimbEnabled, () -> ModConfig.fastClimbEnabled = !ModConfig.fastClimbEnabled);
-        addToggle(rightX, y + 44, colW, "Контр. воздуха", () -> ModConfig.airStrafeEnabled, () -> ModConfig.airStrafeEnabled = !ModConfig.airStrafeEnabled);
+        addToggle(leftX, y + 22, colW, "SafeWalk",
+                "Не даёт сорваться с края блока, как при зажатом Shift, но без замедления ходьбы.",
+                false, () -> ModConfig.safeWalkEnabled, () -> ModConfig.safeWalkEnabled = !ModConfig.safeWalkEnabled);
 
-        addToggle(leftX, y + 66, colW, "Паук (стены)", () -> ModConfig.spiderEnabled, () -> ModConfig.spiderEnabled = !ModConfig.spiderEnabled);
-        addToggle(rightX, y + 66, colW, "Быстр. спуск", () -> ModConfig.reverseStepEnabled, () -> ModConfig.reverseStepEnabled = !ModConfig.reverseStepEnabled);
+        addToggle(rightX, y + 22, colW, "Быстр. присед",
+                "Позволяет двигаться на Shift со скоростью обычной ходьбы.",
+                true, () -> ModConfig.fastSneakEnabled, () -> ModConfig.fastSneakEnabled = !ModConfig.fastSneakEnabled);
 
-        addToggle(leftX, y + 88, totalW, "Паркур (автопрыжок с края)", () -> ModConfig.parkourEnabled, () -> ModConfig.parkourEnabled = !ModConfig.parkourEnabled);
+        addToggle(leftX, y + 44, colW, "Быстр. лестницы",
+                "Ускоряет подъём по лестницам, лианам и лесам и позволяет зависать на них без Shift.",
+                true, () -> ModConfig.fastClimbEnabled, () -> ModConfig.fastClimbEnabled = !ModConfig.fastClimbEnabled);
+
+        addToggle(rightX, y + 44, colW, "Контр. воздуха",
+                "Убирает инерцию в прыжке — мгновенный разворот и точная остановка в воздухе (Air Strafe).",
+                true, () -> ModConfig.airStrafeEnabled, () -> ModConfig.airStrafeEnabled = !ModConfig.airStrafeEnabled);
+
+        addToggle(leftX, y + 66, colW, "Паук (стены)",
+                "Позволяет забираться по любым вертикальным стенам, просто идя в них (Spider).",
+                true, () -> ModConfig.spiderEnabled, () -> ModConfig.spiderEnabled = !ModConfig.spiderEnabled);
+
+        addToggle(rightX, y + 66, colW, "Быстр. спуск",
+                "Мгновенно притягивает к земле при сходе со ступенек и склонов без потери спринта.",
+                true, () -> ModConfig.reverseStepEnabled, () -> ModConfig.reverseStepEnabled = !ModConfig.reverseStepEnabled);
+
+        addToggle(leftX, y + 88, totalW, "Паркур (автопрыжок с края)",
+                "Автоматически нажимает пробел на самом последнем пикселе края блока.",
+                false, () -> ModConfig.parkourEnabled, () -> ModConfig.parkourEnabled = !ModConfig.parkourEnabled);
 
         IntSlider stepSlider = new IntSlider(
                 rightX, y + 112, colW, 20, 10, 20,
                 () -> ModConfig.stepHeightTenths,
                 v -> ModConfig.stepHeightTenths = v,
-                v -> String.format("Шаг: %.1f бл.", v / 10.0)
+                v -> String.format("Шаг: %.1f бл.", v / 10.0),
+                "Максимальная высота блока для автоматического шага без прыжка (1.0–2.0 блока).",
+                ModConfig.antiMovedWronglyEnabled
         );
-        stepSlider.active = ModConfig.stepEnabled;
-        addToggleWithChild(leftX, y + 112, colW, "Авто-шаг (Step)", () -> ModConfig.stepEnabled, () -> ModConfig.stepEnabled = !ModConfig.stepEnabled, stepSlider);
+        stepSlider.active = ModConfig.stepEnabled && !ModConfig.antiMovedWronglyEnabled;
+        addToggleWithChild(leftX, y + 112, colW, "Авто-шаг (Step)",
+                "Позволяет плавно заходить на блоки без нажатия пробела и потери спринта.",
+                true, () -> ModConfig.stepEnabled, () -> ModConfig.stepEnabled = !ModConfig.stepEnabled, stepSlider);
         this.addRenderableWidget(stepSlider);
 
         IntSlider jumpSlider = new IntSlider(
                 rightX, y + 134, colW, 20, 100, 250,
                 () -> ModConfig.highJumpPercent,
                 v -> ModConfig.highJumpPercent = v,
-                v -> String.format("Прыжок: %.2fx", v / 100.0)
+                v -> String.format("Прыжок: %.2fx", v / 100.0),
+                "Множитель высоты обычного прыжка (1.0x–2.5x).",
+                ModConfig.antiMovedWronglyEnabled
         );
-        jumpSlider.active = ModConfig.highJumpEnabled;
-        addToggleWithChild(leftX, y + 134, colW, "Высокий прыжок", () -> ModConfig.highJumpEnabled, () -> ModConfig.highJumpEnabled = !ModConfig.highJumpEnabled, jumpSlider);
+        jumpSlider.active = ModConfig.highJumpEnabled && !ModConfig.antiMovedWronglyEnabled;
+        addToggleWithChild(leftX, y + 134, colW, "Высокий прыжок",
+                "Увеличивает высоту прыжка, чтобы перепрыгивать заборы и уступы.",
+                true, () -> ModConfig.highJumpEnabled, () -> ModConfig.highJumpEnabled = !ModConfig.highJumpEnabled, jumpSlider);
         this.addRenderableWidget(jumpSlider);
     }
 
     private void buildFluidTab(int leftX, int rightX, int colW, int totalW, int y) {
-        addToggle(leftX, y, colW, "Быстр. плавание", () -> ModConfig.autoFastSwimEnabled, () -> ModConfig.autoFastSwimEnabled = !ModConfig.autoFastSwimEnabled);
-        addToggle(rightX, y, colW, "Быстр. погруж.", () -> ModConfig.fastSinkEnabled, () -> ModConfig.fastSinkEnabled = !ModConfig.fastSinkEnabled);
+        addToggle(leftX, y, colW, "Быстр. плавание",
+                "Автоматически включает быстрое плавание (позу дельфина) при движении вперёд в воде.",
+                false, () -> ModConfig.autoFastSwimEnabled, () -> ModConfig.autoFastSwimEnabled = !ModConfig.autoFastSwimEnabled);
 
-        addToggle(leftX, y + 24, colW, "Ходьба по воде", () -> ModConfig.jesusEnabled, () -> ModConfig.jesusEnabled = !ModConfig.jesusEnabled);
-        addToggle(rightX, y + 24, colW, "Нет течения", () -> ModConfig.noFluidPushEnabled, () -> ModConfig.noFluidPushEnabled = !ModConfig.noFluidPushEnabled);
+        addToggle(rightX, y, colW, "Быстр. погруж.",
+                "Ускоряет погружение ко дну воды и лавы при зажатии Shift.",
+                true, () -> ModConfig.fastSinkEnabled, () -> ModConfig.fastSinkEnabled = !ModConfig.fastSinkEnabled);
+
+        addToggle(leftX, y + 24, colW, "Ходьба по воде",
+                "Позволяет ходить и бегать по поверхности воды и лавы (Shift — нырнуть внутрь).",
+                true, () -> ModConfig.jesusEnabled, () -> ModConfig.jesusEnabled = !ModConfig.jesusEnabled);
+
+        addToggle(rightX, y + 24, colW, "Нет течения",
+                "Отключает снос персонажа потоками воды и лавы.",
+                true, () -> ModConfig.noFluidPushEnabled, () -> ModConfig.noFluidPushEnabled = !ModConfig.noFluidPushEnabled);
 
         IntSlider fluidSlider = new IntSlider(
                 rightX, y + 48, colW, 20, 100, 300,
                 () -> ModConfig.fluidSpeedPercent,
                 v -> ModConfig.fluidSpeedPercent = v,
-                v -> String.format("Скорость: %.1fx", v / 100.0)
+                v -> String.format("Скорость: %.1fx", v / 100.0),
+                "Множитель скорости плавания в воде и лаве (1.0x–3.0x).",
+                ModConfig.antiMovedWronglyEnabled
         );
-        fluidSlider.active = ModConfig.fluidSpeedEnabled;
-        addToggleWithChild(leftX, y + 48, colW, "Ускор. в жидкостях", () -> ModConfig.fluidSpeedEnabled, () -> ModConfig.fluidSpeedEnabled = !ModConfig.fluidSpeedEnabled, fluidSlider);
+        fluidSlider.active = ModConfig.fluidSpeedEnabled && !ModConfig.antiMovedWronglyEnabled;
+        addToggleWithChild(leftX, y + 48, colW, "Ускор. в жидкостях",
+                "Увеличивает скорость плавания в воде и лаве.",
+                true, () -> ModConfig.fluidSpeedEnabled, () -> ModConfig.fluidSpeedEnabled = !ModConfig.fluidSpeedEnabled, fluidSlider);
         this.addRenderableWidget(fluidSlider);
     }
 
     private void buildDefenseTab(int leftX, int rightX, int colW, int totalW, int y) {
-        addToggle(leftX, y, colW, "Нет голода", () -> ModConfig.noHungerEnabled, () -> ModConfig.noHungerEnabled = !ModConfig.noHungerEnabled);
-        addToggle(rightX, y, colW, "Нет коллизии", () -> ModConfig.noCollisionEnabled, () -> ModConfig.noCollisionEnabled = !ModConfig.noCollisionEnabled);
+        addToggle(leftX, y, colW, "Нет голода",
+                "Убирает трату сытости при беге и прыжках. Безопасен для приземления на элитрах.",
+                false, () -> ModConfig.noHungerEnabled, () -> ModConfig.noHungerEnabled = !ModConfig.noHungerEnabled);
 
-        addToggle(leftX, y + 24, colW, "Без ур. падения", () -> ModConfig.noFallEnabled, () -> ModConfig.noFallEnabled = !ModConfig.noFallEnabled);
-        addToggle(rightX, y + 24, colW, "NoSlow", () -> ModConfig.noSlowEnabled, () -> ModConfig.noSlowEnabled = !ModConfig.noSlowEnabled);
+        addToggle(rightX, y, colW, "Нет коллизии",
+                "Отключает выталкивание от мобов и других игроков — вас невозможно сдвинуть.",
+                false, () -> ModConfig.noCollisionEnabled, () -> ModConfig.noCollisionEnabled = !ModConfig.noCollisionEnabled);
 
-        addToggle(leftX, y + 48, colW, "Нет скольжения", () -> ModConfig.noSlipEnabled, () -> ModConfig.noSlipEnabled = !ModConfig.noSlipEnabled);
-        addToggle(rightX, y + 48, colW, "Анти-АФК", () -> ModConfig.antiAfkEnabled, () -> ModConfig.antiAfkEnabled = !ModConfig.antiAfkEnabled);
+        addToggle(leftX, y + 24, colW, "Без ур. падения",
+                "Отменяет урон от падения с высоты с помощью пакетного сброса (NoFall).",
+                false, () -> ModConfig.noFallEnabled, () -> ModConfig.noFallEnabled = !ModConfig.noFallEnabled);
+
+        addToggle(rightX, y + 24, colW, "NoSlow",
+                "Убирает замедление при еде, луке, проходе через паутину, песок душ, мёд и кусты.",
+                true, () -> ModConfig.noSlowEnabled, () -> ModConfig.noSlowEnabled = !ModConfig.noSlowEnabled);
+
+        addToggle(leftX, y + 48, colW, "Нет скольжения",
+                "Убирает скольжение на обычном, плотном и синем льду (No Slip).",
+                false, () -> ModConfig.noSlipEnabled, () -> ModConfig.noSlipEnabled = !ModConfig.noSlipEnabled);
+
+        addToggle(rightX, y + 48, colW, "Анти-АФК",
+                "Раз в минуту слегка поворачивает камеру и прыгает на месте, чтобы не кикало за АФК.",
+                false, () -> ModConfig.antiAfkEnabled, () -> ModConfig.antiAfkEnabled = !ModConfig.antiAfkEnabled);
 
         IntSlider velSlider = new IntSlider(
                 rightX, y + 72, colW, 20, 0, 100,
                 () -> ModConfig.velocityPercent,
                 v -> ModConfig.velocityPercent = v,
-                v -> "Откидывание: " + v + "%"
+                v -> "Откидывание: " + v + "%",
+                "Сколько процентов откидывания оставлять (0% — полное отключение).",
+                false
         );
         velSlider.active = ModConfig.antiVelocityEnabled;
-        addToggleWithChild(leftX, y + 72, colW, "Анти-откид.", () -> ModConfig.antiVelocityEnabled, () -> ModConfig.antiVelocityEnabled = !ModConfig.antiVelocityEnabled, velSlider);
+        addToggleWithChild(leftX, y + 72, colW, "Анти-откид.",
+                "Уменьшает или полностью отменяет откидывание от ударов мобов и взрывов.",
+                false, () -> ModConfig.antiVelocityEnabled, () -> ModConfig.antiVelocityEnabled = !ModConfig.antiVelocityEnabled, velSlider);
         this.addRenderableWidget(velSlider);
     }
 
@@ -190,52 +312,87 @@ public class ConfigScreen extends Screen {
                 rightX, y, colW, 20, 100, 400,
                 () -> ModConfig.entitySpeedPercent,
                 v -> ModConfig.entitySpeedPercent = v,
-                v -> String.format("Трансп.: %.1fx", v / 100.0)
+                v -> String.format("Трансп.: %.1fx", v / 100.0),
+                "Множитель скорости для лодок, лошадей и страйдеров (1.0x–4.0x).",
+                ModConfig.antiMovedWronglyEnabled
         );
-        entSlider.active = ModConfig.entitySpeedEnabled;
-        addToggleWithChild(leftX, y, colW, "Скор. транспорта", () -> ModConfig.entitySpeedEnabled, () -> ModConfig.entitySpeedEnabled = !ModConfig.entitySpeedEnabled, entSlider);
+        entSlider.active = ModConfig.entitySpeedEnabled && !ModConfig.antiMovedWronglyEnabled;
+        addToggleWithChild(leftX, y, colW, "Скор. транспорта",
+                "Ускоряет езду на лодках, лошадях, страйдерах и другом транспорте.",
+                true, () -> ModConfig.entitySpeedEnabled, () -> ModConfig.entitySpeedEnabled = !ModConfig.entitySpeedEnabled, entSlider);
         this.addRenderableWidget(entSlider);
 
-        addToggle(leftX, y + 24, colW, "Шаг транспорта", () -> ModConfig.entityStepEnabled, () -> ModConfig.entityStepEnabled = !ModConfig.entityStepEnabled);
-        addToggle(rightX, y + 24, colW, "Прыжок лошади", () -> ModConfig.maxHorseJumpEnabled, () -> ModConfig.maxHorseJumpEnabled = !ModConfig.maxHorseJumpEnabled);
+        addToggle(leftX, y + 24, colW, "Шаг транспорта",
+                "Позволяет лодкам и лошадям плавно заезжать на блоки высотой 1 блок.",
+                true, () -> ModConfig.entityStepEnabled, () -> ModConfig.entityStepEnabled = !ModConfig.entityStepEnabled);
 
-        addToggle(leftX, y + 48, colW, "Полёт на лодке", () -> ModConfig.boatFlyEnabled, () -> ModConfig.boatFlyEnabled = !ModConfig.boatFlyEnabled);
-        addToggle(rightX, y + 48, colW, "Мини-HUD", () -> ModConfig.hudEnabled, () -> ModConfig.hudEnabled = !ModConfig.hudEnabled);
+        addToggle(rightX, y + 24, colW, "Прыжок лошади",
+                "Всегда заряжает прыжок лошади на 100% с первого нажатия пробела.",
+                false, () -> ModConfig.maxHorseJumpEnabled, () -> ModConfig.maxHorseJumpEnabled = !ModConfig.maxHorseJumpEnabled);
+
+        addToggle(leftX, y + 48, colW, "Полёт на лодке",
+                "Позволяет летать на лодке (Пробел — вверх, Shift — вниз).",
+                true, () -> ModConfig.boatFlyEnabled, () -> ModConfig.boatFlyEnabled = !ModConfig.boatFlyEnabled);
+
+        addToggle(rightX, y + 48, colW, "Мини-HUD",
+                "Показывает над хотбаром текущую скорость (бл/с), угол камеры и число активных функций.",
+                false, () -> ModConfig.hudEnabled, () -> ModConfig.hudEnabled = !ModConfig.hudEnabled);
 
         // Профили в 1 клик
-        this.addRenderableWidget(Button.builder(Component.literal("Профиль: Стройка"), b -> {
+        Button buildBtn = Button.builder(Component.literal("Профиль: Стройка"), b -> {
             ModConfig.applyBuildPreset();
             ModConfig.save();
             this.rebuildWidgets();
-        }).bounds(leftX, y + 82, colW, 20).build());
+        }).bounds(leftX, y + 82, colW, 20).build();
+        buildBtn.setTooltip(Tooltip.create(Component.literal(
+                "Включает набор для стройки: SafeWalk, быстрый присед, тормоз на элитрах, NoFall, нет коллизии и ракеты 15 бл/с."
+        )));
+        this.addRenderableWidget(buildBtn);
 
-        this.addRenderableWidget(Button.builder(Component.literal("Профиль: Незер"), b -> {
+        Button netherBtn = Button.builder(Component.literal("Профиль: Незер"), b -> {
             ModConfig.applyNetherPreset();
             ModConfig.save();
             this.rebuildWidgets();
-        }).bounds(rightX, y + 82, colW, 20).build());
+        }).bounds(rightX, y + 82, colW, 20).build();
+        netherBtn.setTooltip(Tooltip.create(Component.literal(
+                "Включает набор для Незера: взлёт из лавы, нет течения, анти-откид., нет коллизии, спринт и ракеты 50 бл/с."
+        )));
+        this.addRenderableWidget(netherBtn);
 
-        this.addRenderableWidget(Button.builder(Component.literal("Профиль: Полёт"), b -> {
+        Button travelBtn = Button.builder(Component.literal("Профиль: Полёт"), b -> {
             ModConfig.applyTravelPreset();
             ModConfig.save();
             this.rebuildWidgets();
-        }).bounds(leftX, y + 106, colW, 20).build());
+        }).bounds(leftX, y + 106, colW, 20).build();
+        travelBtn.setTooltip(Tooltip.create(Component.literal(
+                "Включает набор для перелётов: взлёт с воды/земли, автораскрытие, анти-удар стен, нет голода, быстрое плавание и HUD."
+        )));
+        this.addRenderableWidget(travelBtn);
 
-        this.addRenderableWidget(Button.builder(Component.literal("§cВыкл всё (" + ModConfig.countActiveFeatures() + ")"), b -> {
+        Button offBtn = Button.builder(Component.literal("§cВыкл всё (" + ModConfig.countActiveFeatures() + ")"), b -> {
             ModConfig.disableAll();
             ModConfig.save();
             this.rebuildWidgets();
-        }).bounds(rightX, y + 106, colW, 20).build());
+        }).bounds(rightX, y + 106, colW, 20).build();
+        offBtn.setTooltip(Tooltip.create(Component.literal(
+                "Мгновенно отключает все функции передвижения (режим «Без moved wrongly» остаётся как был)."
+        )));
+        this.addRenderableWidget(offBtn);
     }
 
-    private void addToggle(int x, int y, int w, String label, BooleanSupplier getter, Runnable toggle) {
-        addToggleWithChild(x, y, w, label, getter, toggle, null);
+    private void addToggle(
+            int x, int y, int w, String label, String desc, boolean risky,
+            BooleanSupplier getter, Runnable toggle
+    ) {
+        addToggleWithChild(x, y, w, label, desc, risky, getter, toggle, null);
     }
 
     private void addToggleWithChild(
-            int x, int y, int w, String label, BooleanSupplier getter, Runnable toggle, AbstractSliderButton child
+            int x, int y, int w, String label, String desc, boolean risky,
+            BooleanSupplier getter, Runnable toggle, AbstractSliderButton child
     ) {
-        this.addRenderableWidget(Button.builder(formatToggle(label, getter.getAsBoolean()), b -> {
+        boolean blocked = risky && ModConfig.antiMovedWronglyEnabled;
+        Button btn = Button.builder(formatToggle(label, getter.getAsBoolean()), b -> {
             toggle.run();
             boolean now = getter.getAsBoolean();
             b.setMessage(formatToggle(label, now));
@@ -243,7 +400,17 @@ public class ConfigScreen extends Screen {
                 child.active = now;
             }
             ModConfig.save();
-        }).bounds(x, y, w, 20).build());
+        }).bounds(x, y, w, 20).build();
+        btn.active = !blocked;
+        btn.setTooltip(buildTooltip(desc, blocked));
+        this.addRenderableWidget(btn);
+    }
+
+    private static Tooltip buildTooltip(String desc, boolean blocked) {
+        String text = blocked
+                ? desc + "\n\n§cЗаблокировано режимом «Без moved wrongly»."
+                : desc;
+        return Tooltip.create(Component.literal(text));
     }
 
     private static Component formatToggle(String label, boolean enabled) {
@@ -267,7 +434,8 @@ public class ConfigScreen extends Screen {
 
         IntSlider(
                 int x, int y, int w, int h, int min, int max,
-                IntSupplier getter, IntConsumer setter, IntFunction<String> formatter
+                IntSupplier getter, IntConsumer setter, IntFunction<String> formatter,
+                String desc, boolean blocked
         ) {
             super(x, y, w, h, Component.empty(), (double) (ModConfig.clamp(getter.getAsInt(), min, max) - min) / (double) (max - min));
             this.min = min;
@@ -275,6 +443,7 @@ public class ConfigScreen extends Screen {
             this.getter = getter;
             this.setter = setter;
             this.formatter = formatter;
+            this.setTooltip(buildTooltip(desc, blocked));
             this.updateMessage();
         }
 
@@ -292,11 +461,18 @@ public class ConfigScreen extends Screen {
 
     private static final class FireworkSpeedSlider extends AbstractSliderButton {
         private static final int MIN = ModConfig.MIN_FIREWORK_BPS;
-        private static final int MAX = ModConfig.MAX_FIREWORK_BPS;
-        private static final int STEPS = MAX - MIN + 1;
+        private static final int FULL_MAX = ModConfig.MAX_FIREWORK_BPS;
+        private static final int SAFE_MAX = ModConfig.SAFE_MAX_FIREWORK_BPS;
+
+        private final boolean safeLimited;
 
         FireworkSpeedSlider(int x, int y, int w, int h) {
-            super(x, y, w, h, Component.empty(), speedToSlider(ModConfig.maxFireworkSpeedBps));
+            super(x, y, w, h, Component.empty(), speedToSlider(ModConfig.maxFireworkSpeedBps, ModConfig.antiMovedWronglyEnabled));
+            this.safeLimited = ModConfig.antiMovedWronglyEnabled;
+            String tip = this.safeLimited
+                    ? "Целевая скорость ракет (5–33 бл/с). Выше 33 бл/с заблокировано режимом «Без moved wrongly»."
+                    : "Целевая скорость ракет: 5–100 бл/с или Без лимита. Ниже 33 бл/с удобно для точной стройки.";
+            this.setTooltip(Tooltip.create(Component.literal(tip)));
             this.updateMessage();
         }
 
@@ -304,7 +480,7 @@ public class ConfigScreen extends Screen {
         protected void updateMessage() {
             int bps = ModConfig.maxFireworkSpeedBps;
             String label;
-            if (bps <= 0) {
+            if (!this.safeLimited && bps <= 0) {
                 label = "Скорость: Без лимита";
             } else if (bps == 33) {
                 label = "Скорость: 33 бл/с (станд.)";
@@ -316,18 +492,26 @@ public class ConfigScreen extends Screen {
 
         @Override
         protected void applyValue() {
-            ModConfig.maxFireworkSpeedBps = sliderToSpeed(this.value);
+            ModConfig.maxFireworkSpeedBps = sliderToSpeed(this.value, this.safeLimited);
         }
 
-        private static double speedToSlider(int bps) {
+        private static double speedToSlider(int bps, boolean safe) {
+            if (safe) {
+                int clamped = bps <= 0 ? SAFE_MAX : ModConfig.clamp(bps, MIN, SAFE_MAX);
+                return (double) (clamped - MIN) / (double) (SAFE_MAX - MIN);
+            }
             if (bps <= 0) return 1.0;
-            int clamped = ModConfig.clamp(bps, MIN, MAX);
-            return (double) (clamped - MIN) / (double) STEPS;
+            int clamped = ModConfig.clamp(bps, MIN, FULL_MAX);
+            return (double) (clamped - MIN) / (double) (FULL_MAX - MIN + 1);
         }
 
-        private static int sliderToSpeed(double sliderValue) {
-            int raw = MIN + (int) Math.round(sliderValue * STEPS);
-            return raw > MAX ? 0 : Math.max(MIN, raw);
+        private static int sliderToSpeed(double sliderValue, boolean safe) {
+            if (safe) {
+                int val = MIN + (int) Math.round(sliderValue * (SAFE_MAX - MIN));
+                return ModConfig.clamp(val, MIN, SAFE_MAX);
+            }
+            int raw = MIN + (int) Math.round(sliderValue * (FULL_MAX - MIN + 1));
+            return raw > FULL_MAX ? 0 : Math.max(MIN, raw);
         }
     }
 }
