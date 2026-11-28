@@ -29,21 +29,14 @@ public abstract class ClientPacketListenerMixin {
         }
     }
 
-    @Inject(method = "handleSetEntityMotion", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "handleSetEntityMotion", at = @At("HEAD"))
     private void beforeEntityMotion(ClientboundSetEntityMotionPacket packet, CallbackInfo ci) {
         Minecraft mc = Minecraft.getInstance();
-        if (!mc.isSameThread() || !ModConfig.antiVelocityEnabled) {
+        if (!mc.isSameThread() || !ModConfig.antiVelocityEnabled || ModConfig.velocityPercent >= 100) {
             return;
         }
         LocalPlayer player = mc.player;
-        if (player == null || packet.getId() != player.getId()) {
-            return;
-        }
-        if (ModConfig.velocityPercent <= 0) {
-            ci.cancel();
-            return;
-        }
-        if (ModConfig.velocityPercent < 100) {
+        if (player != null) {
             this.mv$savedMotionVelocity = player.getDeltaMovement();
         }
     }
@@ -60,9 +53,16 @@ public abstract class ClientPacketListenerMixin {
         if (player == null || !ModConfig.antiVelocityEnabled) {
             return;
         }
-        double factor = ModConfig.velocityPercent / 100.0;
         Vec3 after = player.getDeltaMovement();
-        player.setDeltaMovement(before.add(after.subtract(before).scale(factor)));
+        if (after == before) {
+            return;
+        }
+        if (ModConfig.velocityPercent <= 0) {
+            player.setDeltaMovement(before);
+        } else {
+            double factor = ModConfig.velocityPercent / 100.0;
+            player.setDeltaMovement(before.add(after.subtract(before).scale(factor)));
+        }
     }
 
     @Inject(method = "handleExplosion", at = @At("HEAD"))
@@ -89,8 +89,15 @@ public abstract class ClientPacketListenerMixin {
         if (player == null || !ModConfig.antiVelocityEnabled) {
             return;
         }
-        double factor = ModConfig.velocityPercent / 100.0;
         Vec3 after = player.getDeltaMovement();
-        player.setDeltaMovement(before.add(after.subtract(before).scale(factor)));
+        if (after == before) {
+            return;
+        }
+        if (ModConfig.velocityPercent <= 0) {
+            player.setDeltaMovement(before);
+        } else {
+            double factor = ModConfig.velocityPercent / 100.0;
+            player.setDeltaMovement(before.add(after.subtract(before).scale(factor)));
+        }
     }
 }
