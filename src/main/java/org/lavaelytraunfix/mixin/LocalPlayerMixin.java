@@ -1,4 +1,6 @@
-package org.lavaelytraunfix;
+package org.lavaelytraunfix.mixin;
+
+import org.lavaelytraunfix.LavaSpoofState;
 
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
