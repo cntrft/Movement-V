@@ -1,10 +1,15 @@
 {
   "schemaVersion": 1,
   "id": "lavaelytraunfix",
-  "version": "1.0.0",
-  "name": "LavaElytraUnfix (Packet Spoof)",
-  "description": "Client-side packet spoof to deploy elytra in lava on 26.3 servers.",
+  "version": "1.2.0",
+  "name": "LavaElytraUnfix",
+  "description": "Client-side lava/water elytra takeoff, uncapped firework boost and NoJumpDelay for 26.3.",
   "environment": "client",
+  "entrypoints": {
+    "modmenu": [
+      "org.lavaelytraunfix.ModMenuIntegration"
+    ]
+  },
   "mixins": [
     "lavaelytraunfix.mixins.json"
   ],
