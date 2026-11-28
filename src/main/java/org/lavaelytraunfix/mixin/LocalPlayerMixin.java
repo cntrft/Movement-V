@@ -30,7 +30,7 @@ public abstract class LocalPlayerMixin {
         // Запуск по одному нажатию пробела в воде или лаве
         if (!LavaSpoofState.isActive()) {
             if (!jumpPressed
-                    || Minecraft.getInstance().screen != null
+                    || Minecraft.getInstance().gui.screen != null
                     || player.isFallFlying()
                     || !LavaSpoofState.hasUsableElytra(player)) {
                 return;
