@@ -13,13 +13,16 @@ public final class ModConfig {
     private static final Path CONFIG_PATH =
             FabricLoader.getInstance().getConfigDir().resolve("lavaelytraunfix.properties");
 
+    public static final int MIN_FIREWORK_BPS = 5;
+    public static final int MAX_FIREWORK_BPS = 100;
+
     public static boolean lavaSpoofEnabled = true;
     public static boolean surfaceTakeoffEnabled = true;
     // Тики удержания в воздухе (2, 3, 4 или 5)
     public static int holdTicks = 3;
 
     public static boolean uncapFireworkSpeed = true;
-    // 50, 60, 75 или 0 (без лимита)
+    // 5..100 бл/с или 0 (без лимита)
     public static int maxFireworkSpeedBps = 50;
 
     public static boolean noJumpDelayEnabled = true;
@@ -39,15 +42,6 @@ public final class ModConfig {
         };
     }
 
-    public static void cycleMaxSpeed() {
-        maxFireworkSpeedBps = switch (maxFireworkSpeedBps) {
-            case 50 -> 60;
-            case 60 -> 75;
-            case 75 -> 0;
-            default -> 50;
-        };
-    }
-
     public static void load() {
         if (!Files.exists(CONFIG_PATH)) {
             return;
@@ -59,7 +53,7 @@ public final class ModConfig {
             surfaceTakeoffEnabled = Boolean.parseBoolean(props.getProperty("surfaceTakeoffEnabled", "true"));
             holdTicks = clampHoldTicks(Integer.parseInt(props.getProperty("holdTicks", "3")));
             uncapFireworkSpeed = Boolean.parseBoolean(props.getProperty("uncapFireworkSpeed", "true"));
-            maxFireworkSpeedBps = Integer.parseInt(props.getProperty("maxFireworkSpeedBps", "50"));
+            maxFireworkSpeedBps = clampFireworkSpeed(Integer.parseInt(props.getProperty("maxFireworkSpeedBps", "50")));
             noJumpDelayEnabled = Boolean.parseBoolean(props.getProperty("noJumpDelayEnabled", "true"));
         } catch (IOException | NumberFormatException ignored) {
         }
@@ -84,5 +78,12 @@ public final class ModConfig {
 
     private static int clampHoldTicks(int value) {
         return Math.max(2, Math.min(5, value));
+    }
+
+    private static int clampFireworkSpeed(int value) {
+        if (value <= 0) {
+            return 0;
+        }
+        return Math.max(MIN_FIREWORK_BPS, Math.min(MAX_FIREWORK_BPS, value));
     }
 }
