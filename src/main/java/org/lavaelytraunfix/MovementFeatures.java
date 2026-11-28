@@ -486,7 +486,7 @@ public final class MovementFeatures {
                 "§bMovement V §7| §f%.1f бл/с §7| §fУгол: %.0f° §7| §aВкл: %d",
                 bps, player.getXRot(), ModConfig.countActiveFeatures()
         );
-        Minecraft.getInstance().gui.setOverlayMessage(Component.literal(text), false);
+        ChatCommands.sendOverlay(text);
     }
 
     private static void handleAutoElytraSwap(
