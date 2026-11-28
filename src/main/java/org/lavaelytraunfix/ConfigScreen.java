@@ -1,5 +1,6 @@
 package org.lavaelytraunfix;
 
+import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.CommonComponents;
@@ -7,7 +8,7 @@ import net.minecraft.network.chat.Component;
 
 public class ConfigScreen extends Screen {
     private final Screen parent;
-    private Button speedButton;
+    private FireworkSpeedSlider speedSlider;
 
     public ConfigScreen(Screen parent) {
         super(Component.literal("LavaElytraUnfix"));
@@ -47,21 +48,17 @@ public class ConfigScreen extends Screen {
                 Button.builder(getFireworkToggleText(), button -> {
                     ModConfig.uncapFireworkSpeed = !ModConfig.uncapFireworkSpeed;
                     button.setMessage(getFireworkToggleText());
-                    if (this.speedButton != null) {
-                        this.speedButton.active = ModConfig.uncapFireworkSpeed;
+                    if (this.speedSlider != null) {
+                        this.speedSlider.active = ModConfig.uncapFireworkSpeed;
                     }
                     ModConfig.save();
                 }).bounds(centerX - 125, y + 76, 250, 20).build()
         );
 
-        this.speedButton = this.addRenderableWidget(
-                Button.builder(getFireworkSpeedText(), button -> {
-                    ModConfig.cycleMaxSpeed();
-                    button.setMessage(getFireworkSpeedText());
-                    ModConfig.save();
-                }).bounds(centerX - 125, y + 100, 250, 20).build()
+        this.speedSlider = this.addRenderableWidget(
+                new FireworkSpeedSlider(centerX - 125, y + 100, 250, 20)
         );
-        this.speedButton.active = ModConfig.uncapFireworkSpeed;
+        this.speedSlider.active = ModConfig.uncapFireworkSpeed;
 
         this.addRenderableWidget(
                 Button.builder(getNoJumpDelayText(), button -> {
@@ -99,14 +96,7 @@ public class ConfigScreen extends Screen {
     }
 
     private static Component getFireworkToggleText() {
-        return Component.literal("Ускорение фейерверков: " + onOff(ModConfig.uncapFireworkSpeed));
-    }
-
-    private static Component getFireworkSpeedText() {
-        String value = ModConfig.maxFireworkSpeedBps <= 0
-                ? "Без лимита"
-                : ModConfig.maxFireworkSpeedBps + " бл/с";
-        return Component.literal("Макс. скорость фейерверков: " + value);
+        return Component.literal("Своя скорость ракет: " + onOff(ModConfig.uncapFireworkSpeed));
     }
 
     private static Component getNoJumpDelayText() {
@@ -115,5 +105,49 @@ public class ConfigScreen extends Screen {
 
     private static String onOff(boolean enabled) {
         return enabled ? "ВКЛ" : "ВЫКЛ";
+    }
+
+    private static final class FireworkSpeedSlider extends AbstractSliderButton {
+        private static final int MIN = ModConfig.MIN_FIREWORK_BPS;
+        private static final int MAX = ModConfig.MAX_FIREWORK_BPS;
+        // 5..100 + крайнее правое положение (101) = Без лимита
+        private static final int STEPS = MAX - MIN + 1;
+
+        FireworkSpeedSlider(int x, int y, int width, int height) {
+            super(x, y, width, height, Component.empty(), speedToSlider(ModConfig.maxFireworkSpeedBps));
+            this.updateMessage();
+        }
+
+        @Override
+        protected void updateMessage() {
+            int bps = ModConfig.maxFireworkSpeedBps;
+            String label;
+            if (bps <= 0) {
+                label = "Скорость ракет: Без лимита";
+            } else if (bps == 33) {
+                label = "Скорость ракет: 33 бл/с (стандарт)";
+            } else {
+                label = "Скорость ракет: " + bps + " бл/с";
+            }
+            this.setMessage(Component.literal(label));
+        }
+
+        @Override
+        protected void applyValue() {
+            ModConfig.maxFireworkSpeedBps = sliderToSpeed(this.value);
+        }
+
+        private static double speedToSlider(int bps) {
+            if (bps <= 0) {
+                return 1.0;
+            }
+            int clamped = Math.max(MIN, Math.min(MAX, bps));
+            return (double) (clamped - MIN) / (double) STEPS;
+        }
+
+        private static int sliderToSpeed(double sliderValue) {
+            int raw = MIN + (int) Math.round(sliderValue * STEPS);
+            return raw > MAX ? 0 : Math.max(MIN, raw);
+        }
     }
 }
