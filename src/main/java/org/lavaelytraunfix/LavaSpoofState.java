@@ -12,21 +12,19 @@ import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 public final class LavaSpoofState {
-    // Количество тиков удержания в воздухе (при очень высоком пинге можно поднять до 4)
-    public static final int HOLD_TICKS = 3;
-
     public enum Phase {
         IDLE,
-        // Режим 1: лёгкий взлёт с поверхности воды или лавы
+        // Режим 1: лёгкий взлёт с поверхности воды/лавы
         SURFACE_HOLD,
         FIREWORK_WAIT,
-        // Режим 2: скрытая подмена в глубине лавы / под потолком
+        // Режим 2: скрытая подмена позиции в глубине лавы / под потолком
         GOING_OUT,
         HOLDING,
         POST_START_WAIT,
@@ -36,6 +34,7 @@ public final class LavaSpoofState {
 
     public static Phase phase = Phase.IDLE;
     public static boolean wasJumping = false;
+    public static Level activeLevel = null;
 
     public static Vec3 startPos = Vec3.ZERO;
     public static Vec3 lastSentPos = Vec3.ZERO;
@@ -50,25 +49,27 @@ public final class LavaSpoofState {
         return phase != Phase.IDLE;
     }
 
-    public static void startSurfaceTakeoff(Vec3 takeoffPos) {
+    public static void startSurfaceTakeoff(Level level, Vec3 takeoffPos) {
+        activeLevel = level;
         surfaceTakeoffPos = takeoffPos;
         lastSentPos = takeoffPos;
-        waitTicks = HOLD_TICKS;
+        waitTicks = ModConfig.holdTicks;
         phase = Phase.SURFACE_HOLD;
     }
 
-    public static void startDeepSpoof(Vec3 start, List<Vec3> waypoints) {
+    public static void startDeepSpoof(Level level, Vec3 start, List<Vec3> waypoints) {
+        activeLevel = level;
         startPos = start;
         lastSentPos = start;
         path = waypoints;
         stepIndex = 0;
-        double firstDist = start.distanceTo(waypoints.get(0));
-        waitTicks = firstDist > 18.0 ? 1 : 0;
+        waitTicks = 0;
         phase = Phase.GOING_OUT;
     }
 
     public static void reset() {
         phase = Phase.IDLE;
+        activeLevel = null;
         path = Collections.emptyList();
         stepIndex = 0;
         waitTicks = 0;
@@ -97,49 +98,54 @@ public final class LavaSpoofState {
 
     /**
      * Ищет точку взлёта прямо над поверхностью воды или лавы (до 2.5 блоков вверх без потолка).
-     * Если есть место, поднимает точку ещё на ~1.2 блока выше поверхности для чистого старта.
      */
     public static Vec3 findSurfaceTakeoffPos(LocalPlayer player) {
         Level level = player.level();
         Vec3 start = player.position();
         AABB baseBox = player.getBoundingBox();
 
-        double surfaceDy = -1.0;
-        for (double dy = 0.25; dy <= 2.5; dy += 0.25) {
-            AABB testBox = baseBox.move(0.0, dy, 0.0);
+        double surfaceY = Double.NaN;
+        double startFloor = Math.floor(start.y * 4.0) * 0.25;
+        for (int i = 1; i <= 12; i++) {
+            double y = startFloor + i * 0.25;
+            if (y - start.y > 2.6) {
+                break;
+            }
+            AABB testBox = boxAt(baseBox, start, start.x, y, start.z);
             if (!level.noCollision(player, testBox)) {
                 return null;
             }
             if (!level.containsAnyLiquid(testBox)) {
-                surfaceDy = dy;
+                surfaceY = y;
                 break;
             }
         }
 
-        if (surfaceDy < 0.0) {
+        if (Double.isNaN(surfaceY)) {
             return null;
         }
 
-        // Добавляем комфортный запас высоты над водой/лавой, если сверху нет потолка
-        double bestDy = surfaceDy;
+        // Комфортный запас ~1.25 блока над поверхностью, если сверху нет потолка
+        double bestY = surfaceY;
         for (double extra = 0.25; extra <= 1.25; extra += 0.25) {
-            AABB higherBox = baseBox.move(0.0, surfaceDy + extra, 0.0);
+            AABB higherBox = boxAt(baseBox, start, start.x, surfaceY + extra, start.z);
             if (level.noCollision(player, higherBox) && !level.containsAnyLiquid(higherBox)) {
-                bestDy = surfaceDy + extra;
+                bestY = surfaceY + extra;
             } else {
                 break;
             }
         }
 
-        return new Vec3(start.x, start.y + bestDy, start.z);
+        return new Vec3(start.x, bestY, start.z);
     }
 
     /**
-     * Полный поиск сухого воздуха для глубокой лавы:
-     * 1) VClip до 20.5 блоков сквозь потолок/пол
-     * 2) 3D-поиск по туннелю в стороны
-     * 3) Многошаговый VClip до 60 блоков
-     * 4) Аварийный VClip под бедрок / на крышу Незера
+     * 5-уровневый поиск сухого воздуха из глубины лавы / под сплошными блоками:
+     * 1) Прямой VClip до 20.5 блоков (с точным выравниванием по полу блоков)
+     * 2) 3D-поиск по туннелю до 16 блоков (с выравниванием по центру блоков)
+     * 3) Многошаговый VClip до 96 блоков (до 5 прыжков через пещеры/лаву)
+     * 4) Гибрид: сдвиг по открытой лаве + VClip вверх/вниз до 20.5 блоков
+     * 5) Аварийный VClip / гибрид под бедрок (minY - 3) или на крышу Незера (128+)
      */
     public static List<Vec3> findDeepEscapePath(LocalPlayer player) {
         Level level = player.level();
@@ -150,57 +156,231 @@ public final class LavaSpoofState {
         int maxY = level.getMaxY() - 2;
         boolean isNether = level.dimension() == Level.NETHER;
         int safeMaxY = isNether ? Math.min(maxY, 125) : maxY;
+        int emergencyMinY = minY - 3;
 
-        List<Vec3> vclip = findSingleVClip(level, player, start, baseBox, minY, safeMaxY);
-        if (vclip != null) {
-            return vclip;
+        // 1. Быстрый 1-шаговый VClip в безопасных границах
+        List<Vec3> direct = findVerticalVClip(level, player, baseBox, start, start, minY, safeMaxY, 1);
+        if (direct != null) {
+            return direct;
         }
 
-        List<Vec3> tunnel = findTunnelPath(level, player, start, baseBox, minY, safeMaxY);
-        if (tunnel != null) {
-            return tunnel;
+        // 2. 3D-туннель по открытой лаве
+        TunnelResult tunnel = searchTunnel(level, player, baseBox, start, minY, safeMaxY);
+        if (tunnel.directPath != null) {
+            return tunnel.directPath;
         }
 
-        List<Vec3> multiHop = findMultiHopVClip(level, player, start, baseBox, minY, safeMaxY);
-        if (multiHop != null) {
-            return multiHop;
+        // 3. Многошаговый VClip до 96 блоков в безопасных границах
+        List<Vec3> multiSafe = findVerticalVClip(level, player, baseBox, start, start, minY, safeMaxY, 5);
+        if (multiSafe != null) {
+            return multiSafe;
         }
 
-        return findSingleVClip(level, player, start, baseBox, minY - 3, maxY);
+        // 4. Гибрид в безопасных границах: сдвиг по лаве + 1-шаговый VClip
+        List<Vec3> hybridSafe = findHybridVClip(level, player, baseBox, start, tunnel, minY, safeMaxY);
+        if (hybridSafe != null) {
+            return hybridSafe;
+        }
+
+        // 5. Аварийный VClip (под бедрок или на крышу Незера): многошагово или гибридно
+        List<Vec3> multiEmergency = findVerticalVClip(level, player, baseBox, start, start, emergencyMinY, maxY, 5);
+        if (multiEmergency != null) {
+            return multiEmergency;
+        }
+
+        return findHybridVClip(level, player, baseBox, start, tunnel, emergencyMinY, maxY);
     }
 
-    private static List<Vec3> findSingleVClip(
-            Level level, LocalPlayer player, Vec3 start, AABB baseBox, double minAllowedY, double maxAllowedY
+    private static List<Vec3> findVerticalVClip(
+            Level level,
+            LocalPlayer player,
+            AABB baseBox,
+            Vec3 playerStart,
+            Vec3 origin,
+            int minAllowedY,
+            int maxAllowedY,
+            int maxHops
     ) {
-        for (double dy = 0.5; dy <= 20.5; dy += 0.5) {
-            double upY = start.y + dy;
-            if (upY <= maxAllowedY && isDryAir(level, player, baseBox.move(0.0, dy, 0.0))) {
-                return List.of(new Vec3(start.x, upY, start.z));
-            }
+        int startHalf = (int) Math.round(origin.y * 2.0);
+        int rangeHalf = maxHops <= 1 ? 41 : 192;
+        int minHalf = Math.max(minAllowedY * 2, startHalf - rangeHalf);
+        int maxHalf = Math.min(maxAllowedY * 2, startHalf + rangeHalf);
+        int span = maxHalf - minHalf + 1;
+        if (span <= 0) {
+            return null;
+        }
 
-            double downY = start.y - dy;
-            if (downY >= minAllowedY && isDryAir(level, player, baseBox.move(0.0, -dy, 0.0))) {
-                return List.of(new Vec3(start.x, downY, start.z));
+        byte[] cellState = new byte[span]; // 0=не проверено, 1=стена, 2=жидкость, 3=сухой воздух
+        int[] parent = new int[span];
+        int[] depth = new int[span];
+        Arrays.fill(parent, -2);
+
+        ArrayDeque<Integer> queue = new ArrayDeque<>();
+
+        for (int delta = 1; delta <= 41; delta++) {
+            for (int dir = 1; dir >= -1; dir -= 2) {
+                int h = startHalf + dir * delta;
+                if (h < minHalf || h > maxHalf) {
+                    continue;
+                }
+                double y = h * 0.5;
+                double absDy = Math.abs(y - origin.y);
+                if (absDy < 0.35 || absDy > 20.5) {
+                    continue;
+                }
+
+                int idx = h - minHalf;
+                if (parent[idx] != -2) {
+                    continue;
+                }
+
+                byte st = inspectVerticalCell(level, player, baseBox, playerStart, origin.x, y, origin.z, cellState, idx);
+                if (st == 1) {
+                    continue;
+                }
+
+                parent[idx] = -1;
+                depth[idx] = 1;
+
+                if (st == 3) {
+                    return List.of(new Vec3(origin.x, y, origin.z));
+                }
+
+                if (maxHops > 1) {
+                    queue.add(idx);
+                }
             }
         }
+
+        while (!queue.isEmpty()) {
+            int curIdx = queue.poll();
+            int curDepth = depth[curIdx];
+            if (curDepth >= maxHops) {
+                continue;
+            }
+            int curHalf = minHalf + curIdx;
+
+            for (int delta = 2; delta <= 40; delta += 2) {
+                for (int dir = 1; dir >= -1; dir -= 2) {
+                    int nextHalf = curHalf + dir * delta;
+                    if (nextHalf < minHalf || nextHalf > maxHalf) {
+                        continue;
+                    }
+                    int nextIdx = nextHalf - minHalf;
+                    if (parent[nextIdx] != -2) {
+                        continue;
+                    }
+
+                    double y = nextHalf * 0.5;
+                    byte st = inspectVerticalCell(level, player, baseBox, playerStart, origin.x, y, origin.z, cellState, nextIdx);
+                    if (st == 1) {
+                        continue;
+                    }
+
+                    parent[nextIdx] = curIdx;
+                    depth[nextIdx] = curDepth + 1;
+
+                    if (st == 3) {
+                        List<Vec3> result = new ArrayList<>();
+                        int node = nextIdx;
+                        while (node != -1) {
+                            result.add(new Vec3(origin.x, (minHalf + node) * 0.5, origin.z));
+                            node = parent[node];
+                        }
+                        Collections.reverse(result);
+                        return result;
+                    }
+
+                    queue.add(nextIdx);
+                }
+            }
+        }
+
         return null;
     }
 
-    private static List<Vec3> findTunnelPath(
-            Level level, LocalPlayer player, Vec3 start, AABB baseBox, int minY, int maxY
+    private static byte inspectVerticalCell(
+            Level level,
+            LocalPlayer player,
+            AABB baseBox,
+            Vec3 playerStart,
+            double x,
+            double y,
+            double z,
+            byte[] cellState,
+            int idx
     ) {
-        final int maxXZ = 12;
-        final int maxYOff = 6;
-        final int maxVisited = 1500;
+        byte cached = cellState[idx];
+        if (cached != 0) {
+            return cached;
+        }
+        AABB box = boxAt(baseBox, playerStart, x, y, z);
+        if (!level.noCollision(player, box)) {
+            cellState[idx] = 1;
+        } else if (level.containsAnyLiquid(box)) {
+            cellState[idx] = 2;
+        } else {
+            cellState[idx] = 3;
+        }
+        return cellState[idx];
+    }
+
+    private static final class TunnelResult {
+        final List<Vec3> directPath;
+        final double originX;
+        final double originY;
+        final double originZ;
+        final Map<Integer, Integer> parent;
+        final List<Integer> exploredCells;
+
+        TunnelResult(
+                List<Vec3> directPath,
+                double originX,
+                double originY,
+                double originZ,
+                Map<Integer, Integer> parent,
+                List<Integer> exploredCells
+        ) {
+            this.directPath = directPath;
+            this.originX = originX;
+            this.originY = originY;
+            this.originZ = originZ;
+            this.parent = parent;
+            this.exploredCells = exploredCells;
+        }
+    }
+
+    private static TunnelResult searchTunnel(
+            Level level, LocalPlayer player, AABB baseBox, Vec3 start, int minY, int maxY
+    ) {
+        final int maxXZ = 16;
+        final int maxYOff = 8;
+        final int maxVisited = 1600;
         final int[][] dirs = {
                 {1, 0, 0}, {-1, 0, 0},
                 {0, 0, 1}, {0, 0, -1},
                 {0, 1, 0}, {0, -1, 0}
         };
 
+        double centerX = Math.floor(start.x) + 0.5;
+        double floorY = Math.floor(start.y);
+        double centerZ = Math.floor(start.z) + 0.5;
+
+        double ox = start.x;
+        double oy = start.y;
+        double oz = start.z;
+        AABB alignedBox = boxAt(baseBox, start, centerX, floorY, centerZ);
+        AABB midToAligned = boxAt(baseBox, start, (start.x + centerX) * 0.5, (start.y + floorY) * 0.5, (start.z + centerZ) * 0.5);
+        if (level.noCollision(player, alignedBox) && level.noCollision(player, midToAligned)) {
+            ox = centerX;
+            oy = floorY;
+            oz = centerZ;
+        }
+
         int startKey = pack(0, 0, 0);
         ArrayDeque<Integer> queue = new ArrayDeque<>();
         Map<Integer, Integer> parent = new HashMap<>();
+        List<Integer> explored = new ArrayList<>();
         queue.add(startKey);
         parent.put(startKey, Integer.MIN_VALUE);
 
@@ -213,6 +393,10 @@ public final class LavaSpoofState {
             int cy = unpackY(curKey);
             int cz = unpackZ(curKey);
 
+            if (curKey != startKey && explored.size() < 200) {
+                explored.add(curKey);
+            }
+
             for (int[] d : dirs) {
                 int nx = cx + d[0];
                 int ny = cy + d[1];
@@ -221,7 +405,7 @@ public final class LavaSpoofState {
                 if (Math.abs(nx) > maxXZ || Math.abs(nz) > maxXZ || Math.abs(ny) > maxYOff) {
                     continue;
                 }
-                double targetY = start.y + ny;
+                double targetY = oy + ny;
                 if (targetY < minY || targetY > maxY) {
                     continue;
                 }
@@ -231,8 +415,10 @@ public final class LavaSpoofState {
                     continue;
                 }
 
-                AABB midBox = baseBox.move((cx + nx) * 0.5, (cy + ny) * 0.5, (cz + nz) * 0.5);
-                AABB nextBox = baseBox.move(nx, ny, nz);
+                double tx = ox + nx;
+                double tz = oz + nz;
+                AABB midBox = boxAt(baseBox, start, ox + (cx + nx) * 0.5, oy + (cy + ny) * 0.5, oz + (cz + nz) * 0.5);
+                AABB nextBox = boxAt(baseBox, start, tx, targetY, tz);
                 if (!level.noCollision(player, midBox) || !level.noCollision(player, nextBox)) {
                     continue;
                 }
@@ -240,16 +426,57 @@ public final class LavaSpoofState {
                 parent.put(nextKey, curKey);
 
                 if (!level.containsAnyLiquid(nextBox)) {
-                    return compressTunnelPath(start, parent, nextKey);
+                    List<Vec3> pathToAir = compressTunnelPath(ox, oy, oz, parent, nextKey);
+                    return new TunnelResult(pathToAir, ox, oy, oz, parent, explored);
                 }
 
                 queue.add(nextKey);
             }
         }
+
+        return new TunnelResult(null, ox, oy, oz, parent, explored);
+    }
+
+    private static List<Vec3> findHybridVClip(
+            Level level,
+            LocalPlayer player,
+            AABB baseBox,
+            Vec3 start,
+            TunnelResult tunnel,
+            int minAllowedY,
+            int maxAllowedY
+    ) {
+        int checked = 0;
+        for (int cellKey : tunnel.exploredCells) {
+            int cx = unpackX(cellKey);
+            int cy = unpackY(cellKey);
+            int cz = unpackZ(cellKey);
+
+            if (cx == 0 && cz == 0) {
+                continue;
+            }
+
+            Vec3 cellPos = new Vec3(tunnel.originX + cx, tunnel.originY + cy, tunnel.originZ + cz);
+            List<Vec3> vclip = findVerticalVClip(level, player, baseBox, start, cellPos, minAllowedY, maxAllowedY, 1);
+            if (vclip != null) {
+                List<Vec3> full = new ArrayList<>(
+                        compressTunnelPath(tunnel.originX, tunnel.originY, tunnel.originZ, tunnel.parent, cellKey)
+                );
+                full.addAll(vclip);
+                return full;
+            }
+
+            checked++;
+            if (checked >= 80) {
+                break;
+            }
+        }
         return null;
     }
 
-    private static List<Vec3> compressTunnelPath(Vec3 start, Map<Integer, Integer> parent, int goalKey) {
+    private static List<Vec3> compressTunnelPath(
+            double ox, double oy, double oz, Map<Integer, Integer> parent, int goalKey
+    ) {
         List<int[]> raw = new ArrayList<>();
         int cur = goalKey;
         while (cur != Integer.MIN_VALUE) {
@@ -266,7 +493,7 @@ public final class LavaSpoofState {
             int dz = raw.get(idx + 1)[2] - raw.get(idx)[2];
 
             int end = idx + 1;
-            while (end + 1 < raw.size() && (end + 1 - idx) <= 8) {
+            while (end + 1 < raw.size() && (end + 1 - idx) <= 7) {
                 int ndx = raw.get(end + 1)[0] - raw.get(end)[0];
                 int ndy = raw.get(end + 1)[1] - raw.get(end)[1];
                 int ndz = raw.get(end + 1)[2] - raw.get(end)[2];
@@ -278,83 +505,29 @@ public final class LavaSpoofState {
             }
 
             int[] p = raw.get(end);
-            waypoints.add(new Vec3(start.x + p[0], start.y + p[1], start.z + p[2]));
+            waypoints.add(new Vec3(ox + p[0], oy + p[1], oz + p[2]));
             idx = end;
         }
         return waypoints;
     }
 
-    private static List<Vec3> findMultiHopVClip(
-            Level level, LocalPlayer player, Vec3 start, AABB baseBox, int minY, int maxY
-    ) {
-        final int range = 60;
-        final int maxStep = 18;
-        boolean[] visited = new boolean[range * 2 + 1];
-        int[] parent = new int[range * 2 + 1];
-
-        ArrayDeque<Integer> queue = new ArrayDeque<>();
-        visited[range] = true;
-        parent[range] = Integer.MIN_VALUE;
-        queue.add(0);
-
-        while (!queue.isEmpty()) {
-            int cur = queue.poll();
-
-            for (int step = 1; step <= maxStep; step++) {
-                for (int dir = 1; dir >= -1; dir -= 2) {
-                    int next = cur + step * dir;
-                    if (next < -range || next > range || visited[next + range]) {
-                        continue;
-                    }
-
-                    double targetY = start.y + next;
-                    if (targetY < minY || targetY > maxY) {
-                        continue;
-                    }
-
-                    AABB box = baseBox.move(0.0, next, 0.0);
-                    if (!level.noCollision(player, box)) {
-                        continue;
-                    }
-
-                    visited[next + range] = true;
-                    parent[next + range] = cur;
-
-                    if (!level.containsAnyLiquid(box)) {
-                        List<Vec3> result = new ArrayList<>();
-                        int node = next;
-                        while (node != 0) {
-                            result.add(new Vec3(start.x, start.y + node, start.z));
-                            node = parent[node + range];
-                        }
-                        Collections.reverse(result);
-                        return result;
-                    }
-
-                    queue.add(next);
-                }
-            }
-        }
-        return null;
-    }
-
-    private static boolean isDryAir(Level level, LocalPlayer player, AABB box) {
-        return level.noCollision(player, box) && !level.containsAnyLiquid(box);
+    private static AABB boxAt(AABB baseBox, Vec3 start, double x, double y, double z) {
+        return baseBox.move(x - start.x, y - start.y, z - start.z);
     }
 
     private static int pack(int x, int y, int z) {
-        return ((x + 16) & 0x3F) | (((y + 16) & 0x3F) << 6) | (((z + 16) & 0x3F) << 12);
+        return ((x + 32) & 0x7F) | (((y + 32) & 0x7F) << 7) | (((z + 32) & 0x7F) << 14);
     }
 
     private static int unpackX(int key) {
-        return (key & 0x3F) - 16;
+        return (key & 0x7F) - 32;
     }
 
     private static int unpackY(int key) {
-        return ((key >> 6) & 0x3F) - 16;
+        return ((key >> 7) & 0x7F) - 32;
     }
 
     private static int unpackZ(int key) {
-        return ((key >> 12) & 0x3F) - 16;
+        return ((key >> 14) & 0x7F) - 32;
     }
 }
