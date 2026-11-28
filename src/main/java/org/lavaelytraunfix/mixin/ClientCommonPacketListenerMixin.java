@@ -23,9 +23,7 @@ public abstract class ClientCommonPacketListenerMixin {
 
     @Inject(method = "send", at = @At("HEAD"), cancellable = true)
     private void onSendPacket(Packet<?> packet, CallbackInfo ci) {
-        if (LavaSpoofState.sendingInternalPacket
-                || !ModConfig.noHungerEnabled
-                || LavaSpoofState.isActive()) {
+        if (LavaSpoofState.sendingInternalPacket || LavaSpoofState.isActive()) {
             return;
         }
 
@@ -34,20 +32,59 @@ public abstract class ClientCommonPacketListenerMixin {
             return;
         }
 
-        // 1. Отменяем только START_SPRINTING — сервер не тратит голод за бег
-        if (packet instanceof ServerboundPlayerCommandPacket cmd
+        // 1. Максимальный прыжок лошади / верблюда / маунта
+        if (ModConfig.maxHorseJumpEnabled
+                && packet instanceof ServerboundPlayerCommandPacket cmd
+                && cmd.getAction() == ServerboundPlayerCommandPacket.Action.START_RIDING_JUMP
+                && cmd.getData() < 100) {
+            LavaSpoofState.sendingInternalPacket = true;
+            try {
+                this.send(new ServerboundPlayerCommandPacket(
+                        player,
+                        ServerboundPlayerCommandPacket.Action.START_RIDING_JUMP,
+                        100
+                ));
+            } finally {
+                LavaSpoofState.sendingInternalPacket = false;
+            }
+            ci.cancel();
+            return;
+        }
+
+        // 2. Отмена START_SPRINTING для NoHunger
+        if (ModConfig.noHungerEnabled
+                && packet instanceof ServerboundPlayerCommandPacket cmd
                 && cmd.getAction() == ServerboundPlayerCommandPacket.Action.START_SPRINTING) {
             ci.cancel();
             return;
         }
 
-        // 2. Безопасная подмена onGround = false (убирает трату голода от прыжков,
-        // не мешает приземлению на элитрах и не накапливает урон от падения)
-        if (packet instanceof ServerboundMovePlayerPacket move) {
-            if (!move.isOnGround()) {
-                return;
-            }
+        if (!(packet instanceof ServerboundMovePlayerPacket move)) {
+            return;
+        }
 
+        // 3. NoFall (выполняется раньше NoHunger, чтобы сбрасывать урон от падения)
+        if (ModConfig.noFallEnabled
+                && !move.isOnGround()
+                && !player.isFallFlying()
+                && !player.isInWater()
+                && !player.isInLava()
+                && !player.onClimbable()
+                && !player.isPassenger()
+                && !player.getAbilities().flying
+                && player.fallDistance > 2.0F) {
+            LavaSpoofState.sendingInternalPacket = true;
+            try {
+                this.send(withOnGround(move, true));
+            } finally {
+                LavaSpoofState.sendingInternalPacket = false;
+            }
+            ci.cancel();
+            return;
+        }
+
+        // 4. Безопасный NoHunger (не мешает закрытию элитр и сбрасывает падение)
+        if (ModConfig.noHungerEnabled && move.isOnGround()) {
             if (player.isFallFlying()
                     || LavaSpoofState.elytraLandGraceTicks > 0
                     || player.isInWater()
@@ -60,8 +97,6 @@ public abstract class ClientCommonPacketListenerMixin {
                 return;
             }
 
-            // При касании земли после прыжка или спуска пропускаем реальный onGround = true
-            // (сбрасывает fallDistance на сервере без урона), затем сразу ставим false при dy = 0
             if (!LavaSpoofState.wasOnGround || LavaSpoofState.spoofedFallAccum >= 1.5) {
                 LavaSpoofState.spoofedFallAccum = 0.0;
                 LavaSpoofState.sendingInternalPacket = true;
@@ -75,10 +110,9 @@ public abstract class ClientCommonPacketListenerMixin {
                 return;
             }
 
-            ServerboundMovePlayerPacket spoofed = withOnGroundFalse(move);
             LavaSpoofState.sendingInternalPacket = true;
             try {
-                this.send(spoofed);
+                this.send(withOnGround(move, false));
             } finally {
                 LavaSpoofState.sendingInternalPacket = false;
             }
@@ -87,27 +121,27 @@ public abstract class ClientCommonPacketListenerMixin {
     }
 
     @Unique
-    private static ServerboundMovePlayerPacket withOnGroundFalse(ServerboundMovePlayerPacket p) {
+    private static ServerboundMovePlayerPacket withOnGround(ServerboundMovePlayerPacket p, boolean onGround) {
         boolean hCol = p.horizontalCollision();
         if (p instanceof ServerboundMovePlayerPacket.PosRot) {
             return new ServerboundMovePlayerPacket.PosRot(
                     p.getX(0.0), p.getY(0.0), p.getZ(0.0),
                     p.getYRot(0.0F), p.getXRot(0.0F),
-                    false, hCol
+                    onGround, hCol
             );
         }
         if (p instanceof ServerboundMovePlayerPacket.Pos) {
             return new ServerboundMovePlayerPacket.Pos(
                     p.getX(0.0), p.getY(0.0), p.getZ(0.0),
-                    false, hCol
+                    onGround, hCol
             );
         }
         if (p instanceof ServerboundMovePlayerPacket.Rot) {
             return new ServerboundMovePlayerPacket.Rot(
                     p.getYRot(0.0F), p.getXRot(0.0F),
-                    false, hCol
+                    onGround, hCol
             );
         }
-        return new ServerboundMovePlayerPacket.StatusOnly(false, hCol);
+        return new ServerboundMovePlayerPacket.StatusOnly(onGround, hCol);
     }
 }
