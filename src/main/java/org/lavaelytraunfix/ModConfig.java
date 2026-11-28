@@ -11,21 +11,22 @@ import java.util.Properties;
 
 public final class ModConfig {
     private static final Path CONFIG_PATH =
-            FabricLoader.getInstance().getConfigDir().resolve("lavaelytraunfix.properties");
+            FabricLoader.getInstance().getConfigDir().resolve("movement-v.properties");
 
     public static final int MIN_FIREWORK_BPS = 5;
     public static final int MAX_FIREWORK_BPS = 100;
 
     public static boolean lavaSpoofEnabled = true;
     public static boolean surfaceTakeoffEnabled = true;
-    // Тики удержания в воздухе (2, 3, 4 или 5)
     public static int holdTicks = 3;
 
     public static boolean uncapFireworkSpeed = true;
-    // 5..100 бл/с или 0 (без лимита)
     public static int maxFireworkSpeedBps = 50;
 
     public static boolean noJumpDelayEnabled = true;
+    public static boolean alwaysSprintEnabled = true;
+    public static boolean noHungerEnabled = true;
+    public static boolean noCollisionEnabled = true;
 
     static {
         load();
@@ -55,6 +56,9 @@ public final class ModConfig {
             uncapFireworkSpeed = Boolean.parseBoolean(props.getProperty("uncapFireworkSpeed", "true"));
             maxFireworkSpeedBps = clampFireworkSpeed(Integer.parseInt(props.getProperty("maxFireworkSpeedBps", "50")));
             noJumpDelayEnabled = Boolean.parseBoolean(props.getProperty("noJumpDelayEnabled", "true"));
+            alwaysSprintEnabled = Boolean.parseBoolean(props.getProperty("alwaysSprintEnabled", "true"));
+            noHungerEnabled = Boolean.parseBoolean(props.getProperty("noHungerEnabled", "true"));
+            noCollisionEnabled = Boolean.parseBoolean(props.getProperty("noCollisionEnabled", "true"));
         } catch (IOException | NumberFormatException ignored) {
         }
     }
@@ -67,10 +71,13 @@ public final class ModConfig {
         props.setProperty("uncapFireworkSpeed", Boolean.toString(uncapFireworkSpeed));
         props.setProperty("maxFireworkSpeedBps", Integer.toString(maxFireworkSpeedBps));
         props.setProperty("noJumpDelayEnabled", Boolean.toString(noJumpDelayEnabled));
+        props.setProperty("alwaysSprintEnabled", Boolean.toString(alwaysSprintEnabled));
+        props.setProperty("noHungerEnabled", Boolean.toString(noHungerEnabled));
+        props.setProperty("noCollisionEnabled", Boolean.toString(noCollisionEnabled));
         try {
             Files.createDirectories(CONFIG_PATH.getParent());
             try (OutputStream out = Files.newOutputStream(CONFIG_PATH)) {
-                props.store(out, "LavaElytraUnfix Config");
+                props.store(out, "Movement V Config");
             }
         } catch (IOException ignored) {
         }
