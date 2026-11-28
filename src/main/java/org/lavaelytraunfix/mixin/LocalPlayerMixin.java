@@ -44,7 +44,7 @@ public abstract class LocalPlayerMixin {
                 if (LavaSpoofState.stepIndex >= LavaSpoofState.path.size()) {
                     // Удерживаем серверную позицию в воздухе 2 тика (при высоком пинге можно поднять до 3)
                     LavaSpoofState.phase = LavaSpoofState.Phase.HOLDING;
-                    LavaSpoofState.waitTicks = 2;
+                    LavaSpoofState.waitTicks = 3;
                 } else if (statusUsed > 0) {
                     // Пауза 1 тик между многопакетными прыжками, чтобы не превысить лимит 5 пакетов/тик
                     LavaSpoofState.waitTicks = 1;
