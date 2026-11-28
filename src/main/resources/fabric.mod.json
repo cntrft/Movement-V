@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "id": "lavaelytraunfix",
-  "version": "1.3.0",
+  "version": "2.0.0",
   "name": "Movement V",
-  "description": "Movement V: lava/water elytra takeoff, custom firework speed, NoJumpDelay, AlwaysSprint, NoHunger and NoCollision.",
+  "description": "Movement V 2.0: complete client-side movement suite for Minecraft 26.3.",
   "environment": "client",
   "entrypoints": {
     "modmenu": [
