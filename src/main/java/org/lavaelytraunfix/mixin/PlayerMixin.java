@@ -3,6 +3,7 @@ package org.lavaelytraunfix.mixin;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.player.Player;
 import org.lavaelytraunfix.LavaSpoofState;
+import org.lavaelytraunfix.ModConfig;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -21,7 +22,9 @@ public abstract class PlayerMixin {
             return;
         }
 
-        if (LavaSpoofState.isActive() || player.isInLava() || player.isInWater()) {
+        if (LavaSpoofState.isActive()
+                || (ModConfig.lavaSpoofEnabled && player.isInLava())
+                || (ModConfig.surfaceTakeoffEnabled && player.isInWater() && player.getXRot() < 25.0F)) {
             cir.setReturnValue(false);
         }
     }
