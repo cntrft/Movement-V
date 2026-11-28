@@ -53,10 +53,16 @@ public final class MovementFeatures {
     public static void onAiStepTail(LocalPlayer player) {
         Minecraft mc = Minecraft.getInstance();
 
-        // Отложенное открытие меню по команде .mv
+       // Отложенное открытие меню по команде .mv или по назначенной клавише
         if (LavaSpoofState.openConfigNextTick) {
             LavaSpoofState.openConfigNextTick = false;
             mc.gui.setScreen(new ConfigScreen(null));
+        } else if (MovementVClient.OPEN_MENU_KEY != null) {
+            while (MovementVClient.OPEN_MENU_KEY.consumeClick()) {
+                if (mc.gui.screen() == null) {
+                    mc.gui.setScreen(new ConfigScreen(null));
+                }
+            }
         }
 
         // Обновляем состояние нажатия прыжка ровно 1 раз за тик
