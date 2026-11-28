@@ -5,11 +5,11 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.lavaelytraunfix.LavaSpoofState;
 import org.lavaelytraunfix.ModConfig;
+import org.lavaelytraunfix.MovementFeatures;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -22,43 +22,22 @@ import java.util.List;
 public abstract class LocalPlayerMixin {
 
     @Inject(method = "aiStep", at = @At("TAIL"))
-    private void handleAlwaysSprint(CallbackInfo ci) {
-        if (!ModConfig.alwaysSprintEnabled || LavaSpoofState.isActive()) {
-            return;
-        }
-
-        LocalPlayer player = (LocalPlayer) (Object) this;
-        if (player.isSprinting()
-                || player.input == null
-                || !player.input.keyPresses.forward()
-                || player.input.keyPresses.backward()
-                || player.isShiftKeyDown()
-                || player.isUsingItem()
-                || player.horizontalCollision
-                || player.isFallFlying()
-                || player.isPassenger()
-                || !player.isAlive()
-                || player.hasEffect(MobEffects.BLINDNESS)) {
-            return;
-        }
-
-        if (player.getFoodData().getFoodLevel() > 6 || player.getAbilities().mayfly) {
-            player.setSprinting(true);
-        }
+    private void onAiStepTail(CallbackInfo ci) {
+        MovementFeatures.onAiStepTail((LocalPlayer) (Object) this);
     }
 
     @Inject(method = "sendPosition", at = @At("HEAD"), cancellable = true)
-    private void handleLiquidElytra(CallbackInfo ci) {
+    private void handlePacketEngine(CallbackInfo ci) {
         LocalPlayer player = (LocalPlayer) (Object) this;
 
-        // Автосброс при смене измерения или смерти
         if (LavaSpoofState.lastLevel != player.level() || !player.isAlive()) {
             LavaSpoofState.lastLevel = player.level();
             LavaSpoofState.reset();
             LavaSpoofState.resetNoHungerTracking();
+            MovementFeatures.resetCounters();
         }
 
-        // Обновляем трекеры NoHunger (защитная пауза при приземлении на элитрах)
+        // Трекеры NoHunger (защитная пауза при приземлении на элитрах)
         if (player.isFallFlying()) {
             LavaSpoofState.elytraLandGraceTicks = 12;
             LavaSpoofState.spoofedFallAccum = 0.0;
@@ -78,11 +57,10 @@ public abstract class LocalPlayerMixin {
         }
         LavaSpoofState.lastTrackedY = curY;
 
-        boolean jumpDown = player.input != null && player.input.keyPresses.jump();
-        boolean jumpPressed = jumpDown && !LavaSpoofState.wasJumping;
-        LavaSpoofState.wasJumping = jumpDown;
+        boolean jumpPressed = LavaSpoofState.jumpPressedThisTick;
+        LavaSpoofState.jumpPressedThisTick = false;
 
-        // Запуск по одному нажатию пробела
+        // Запуск подмены в воде или лаве по одному нажатию пробела
         if (!LavaSpoofState.isActive()) {
             if (!jumpPressed
                     || Minecraft.getInstance().gui.screen() != null
@@ -158,6 +136,30 @@ public abstract class LocalPlayerMixin {
                     }
                 }
                 LavaSpoofState.reset();
+            }
+
+            case DIRECT_CLIP -> {
+                if (LavaSpoofState.waitTicks > 0) {
+                    holdPlayerAt(player, LavaSpoofState.lastSentPos);
+                    LavaSpoofState.waitTicks--;
+                    ci.cancel();
+                    return;
+                }
+
+                Vec3 next = LavaSpoofState.path.get(LavaSpoofState.stepIndex);
+                boolean usedBurst = sendMoveStep(player, LavaSpoofState.lastSentPos, next);
+                LavaSpoofState.lastSentPos = next;
+                player.setPos(next.x, next.y, next.z);
+                player.setDeltaMovement(Vec3.ZERO);
+                player.resetFallDistance();
+                LavaSpoofState.stepIndex++;
+
+                if (LavaSpoofState.stepIndex >= LavaSpoofState.path.size()) {
+                    LavaSpoofState.reset();
+                } else if (usedBurst) {
+                    LavaSpoofState.waitTicks = 1;
+                }
+                ci.cancel();
             }
 
             case GOING_OUT -> {
