@@ -30,15 +30,20 @@ public final class LavaSpoofState {
         HOLDING,
         POST_START_WAIT,
         RETURNING,
-        FINAL_SYNC
+        FINAL_SYNC,
+        DIRECT_CLIP
     }
 
     public static Phase phase = Phase.IDLE;
     public static boolean wasJumping = false;
+    public static boolean jumpDownThisTick = false;
+    public static boolean jumpPressedThisTick = false;
+    public static boolean openConfigNextTick = false;
+
     public static Level activeLevel = null;
     public static Level lastLevel = null;
 
-    // Состояние для безопасного NoHunger (защита закрытия элитр и сброса падения)
+    // Состояние для безопасного NoHunger
     public static int elytraLandGraceTicks = 0;
     public static boolean wasOnGround = true;
     public static double spoofedFallAccum = 0.0;
@@ -66,6 +71,11 @@ public final class LavaSpoofState {
         phase = Phase.SURFACE_HOLD;
     }
 
+    public static void startFireworkWait(Level level) {
+        activeLevel = level;
+        phase = Phase.FIREWORK_WAIT;
+    }
+
     public static void startDeepSpoof(Level level, Vec3 start, List<Vec3> waypoints) {
         activeLevel = level;
         startPos = start;
@@ -74,6 +84,19 @@ public final class LavaSpoofState {
         stepIndex = 0;
         waitTicks = start.distanceToSqr(waypoints.get(0)) > 72.25 ? 1 : 0;
         phase = Phase.GOING_OUT;
+    }
+
+    public static void startDirectClip(Level level, Vec3 start, List<Vec3> waypoints) {
+        if (waypoints == null || waypoints.isEmpty()) {
+            return;
+        }
+        activeLevel = level;
+        startPos = start;
+        lastSentPos = start;
+        path = waypoints;
+        stepIndex = 0;
+        waitTicks = start.distanceToSqr(waypoints.get(0)) > 72.25 ? 1 : 0;
+        phase = Phase.DIRECT_CLIP;
     }
 
     public static void reset() {
@@ -151,6 +174,41 @@ public final class LavaSpoofState {
         return new Vec3(start.x, bestY, start.z);
     }
 
+    public static Vec3 findVerticalClipTarget(LocalPlayer player, boolean up) {
+        Level level = player.level();
+        Vec3 start = player.position();
+        AABB baseBox = player.getBoundingBox();
+        int minY = level.getMinY();
+        int maxY = level.getMaxY() - 2;
+
+        boolean passedSolid = false;
+        int startY = (int) Math.floor(start.y);
+        for (int dy = 1; dy <= 90; dy++) {
+            int y = up ? startY + dy : startY - dy;
+            if (y < minY || y > maxY) {
+                break;
+            }
+            AABB box = boxAt(baseBox, start, start.x, y, start.z);
+            if (!level.noCollision(player, box)) {
+                passedSolid = true;
+            } else if (passedSolid && !level.containsAnyLiquid(box)) {
+                return new Vec3(start.x, y, start.z);
+            }
+        }
+        return null;
+    }
+
+    public static List<Vec3> buildLinearClipPath(Vec3 from, Vec3 to, double maxStep) {
+        double dist = from.distanceTo(to);
+        int count = Math.max(1, (int) Math.ceil(dist / maxStep));
+        List<Vec3> steps = new ArrayList<>(count);
+        for (int i = 1; i <= count; i++) {
+            double t = (double) i / (double) count;
+            steps.add(from.lerp(to, t));
+        }
+        return steps;
+    }
+
     public static List<Vec3> findDeepEscapePath(LocalPlayer player) {
         Level level = player.level();
         Vec3 start = player.position();
@@ -191,14 +249,8 @@ public final class LavaSpoofState {
     }
 
     private static List<Vec3> findVerticalVClip(
-            Level level,
-            LocalPlayer player,
-            AABB baseBox,
-            Vec3 playerStart,
-            Vec3 origin,
-            int minAllowedY,
-            int maxAllowedY,
-            int maxHops
+            Level level, LocalPlayer player, AABB baseBox, Vec3 playerStart,
+            Vec3 origin, int minAllowedY, int maxAllowedY, int maxHops
     ) {
         int startHalf = (int) Math.round(origin.y * 2.0);
         int rangeHalf = maxHops * MAX_VCLIP_HALF_HOP;
@@ -299,15 +351,8 @@ public final class LavaSpoofState {
     }
 
     private static byte inspectVerticalCell(
-            Level level,
-            LocalPlayer player,
-            AABB baseBox,
-            Vec3 playerStart,
-            double x,
-            double y,
-            double z,
-            byte[] cellState,
-            int idx
+            Level level, LocalPlayer player, AABB baseBox, Vec3 playerStart,
+            double x, double y, double z, byte[] cellState, int idx
     ) {
         byte cached = cellState[idx];
         if (cached != 0) {
@@ -326,21 +371,14 @@ public final class LavaSpoofState {
 
     private static final class TunnelResult {
         final List<Vec3> directPath;
-        final double originX;
-        final double originY;
-        final double originZ;
+        final double originX, originY, originZ;
         final boolean alignedShift;
         final Map<Integer, Integer> parent;
         final List<Integer> exploredCells;
 
         TunnelResult(
-                List<Vec3> directPath,
-                double originX,
-                double originY,
-                double originZ,
-                boolean alignedShift,
-                Map<Integer, Integer> parent,
-                List<Integer> exploredCells
+                List<Vec3> directPath, double originX, double originY, double originZ,
+                boolean alignedShift, Map<Integer, Integer> parent, List<Integer> exploredCells
         ) {
             this.directPath = directPath;
             this.originX = originX;
@@ -442,14 +480,8 @@ public final class LavaSpoofState {
     }
 
     private static List<Vec3> findHybridVClip(
-            Level level,
-            LocalPlayer player,
-            AABB baseBox,
-            Vec3 start,
-            TunnelResult tunnel,
-            int minAllowedY,
-            int maxAllowedY,
-            int maxVerticalHops
+            Level level, LocalPlayer player, AABB baseBox, Vec3 start,
+            TunnelResult tunnel, int minAllowedY, int maxAllowedY, int maxVerticalHops
     ) {
         int checked = 0;
         for (int cellKey : tunnel.exploredCells) {
@@ -533,15 +565,7 @@ public final class LavaSpoofState {
         return ((x + 32) & 0x7F) | (((y + 32) & 0x7F) << 7) | (((z + 32) & 0x7F) << 14);
     }
 
-    private static int unpackX(int key) {
-        return (key & 0x7F) - 32;
-    }
-
-    private static int unpackY(int key) {
-        return ((key >> 7) & 0x7F) - 32;
-    }
-
-    private static int unpackZ(int key) {
-        return ((key >> 14) & 0x7F) - 32;
-    }
+    private static int unpackX(int key) { return (key & 0x7F) - 32; }
+    private static int unpackY(int key) { return ((key >> 7) & 0x7F) - 32; }
+    private static int unpackZ(int key) { return ((key >> 14) & 0x7F) - 32; }
 }
