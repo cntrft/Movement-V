@@ -8,7 +8,9 @@
     "PlayerMixin",
     "LocalPlayerMixin",
     "FireworkRocketEntityMixin",
-    "LivingEntityMixin"
+    "LivingEntityMixin",
+    "ClientCommonPacketListenerMixin",
+    "EntityMixin"
   ],
   "server": []
 }
