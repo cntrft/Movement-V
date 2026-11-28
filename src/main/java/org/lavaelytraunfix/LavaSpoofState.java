@@ -19,6 +19,10 @@ import java.util.List;
 import java.util.Map;
 
 public final class LavaSpoofState {
+    // Безопасный предел 1 прыжка при 4 пакетах (3 StatusOnly + 1 Pos): 18^2 = 324 < 400
+    private static final double MAX_VCLIP_HOP = 18.0;
+    private static final int MAX_VCLIP_HALF_HOP = 36;
+
     public enum Phase {
         IDLE,
         // Режим 1: лёгкий взлёт с поверхности воды/лавы
@@ -63,7 +67,8 @@ public final class LavaSpoofState {
         lastSentPos = start;
         path = waypoints;
         stepIndex = 0;
-        waitTicks = 0;
+        // Перед длинным прыжком (>8.5 бл.) ждём 1 тихий тик, чтобы на сервере точно обнулился счётчик пакетов
+        waitTicks = start.distanceToSqr(waypoints.get(0)) > 72.25 ? 1 : 0;
         phase = Phase.GOING_OUT;
     }
 
@@ -97,7 +102,7 @@ public final class LavaSpoofState {
     }
 
     /**
-     * Ищет точку взлёта прямо над поверхностью воды или лавы (до 2.5 блоков вверх без потолка).
+     * Точка взлёта прямо над поверхностью воды или лавы (до 2.5 блоков вверх без потолка).
      */
     public static Vec3 findSurfaceTakeoffPos(LocalPlayer player) {
         Level level = player.level();
@@ -125,7 +130,6 @@ public final class LavaSpoofState {
             return null;
         }
 
-        // Комфортный запас ~1.25 блока над поверхностью, если сверху нет потолка
         double bestY = surfaceY;
         for (double extra = 0.25; extra <= 1.25; extra += 0.25) {
             AABB higherBox = boxAt(baseBox, start, start.x, surfaceY + extra, start.z);
@@ -140,12 +144,8 @@ public final class LavaSpoofState {
     }
 
     /**
-     * 5-уровневый поиск сухого воздуха из глубины лавы / под сплошными блоками:
-     * 1) Прямой VClip до 20.5 блоков (с точным выравниванием по полу блоков)
-     * 2) 3D-поиск по туннелю до 16 блоков (с выравниванием по центру блоков)
-     * 3) Многошаговый VClip до 96 блоков (до 5 прыжков через пещеры/лаву)
-     * 4) Гибрид: сдвиг по открытой лаве + VClip вверх/вниз до 20.5 блоков
-     * 5) Аварийный VClip / гибрид под бедрок (minY - 3) или на крышу Незера (128+)
+     * 5-уровневый поиск сухого воздуха из глубины лавы / под толстыми блоками
+     * с безопасным шагом <= 18 блоков на прыжок.
      */
     public static List<Vec3> findDeepEscapePath(LocalPlayer player) {
         Level level = player.level();
@@ -158,37 +158,37 @@ public final class LavaSpoofState {
         int safeMaxY = isNether ? Math.min(maxY, 125) : maxY;
         int emergencyMinY = minY - 3;
 
-        // 1. Быстрый 1-шаговый VClip в безопасных границах
+        // 1. Быстрый 1-шаговый VClip до 18 блоков в безопасных границах
         List<Vec3> direct = findVerticalVClip(level, player, baseBox, start, start, minY, safeMaxY, 1);
         if (direct != null) {
             return direct;
         }
 
-        // 2. 3D-туннель по открытой лаве
+        // 2. 3D-туннель по открытой лаве (строго по осям, без диагоналей)
         TunnelResult tunnel = searchTunnel(level, player, baseBox, start, minY, safeMaxY);
         if (tunnel.directPath != null) {
             return tunnel.directPath;
         }
 
-        // 3. Многошаговый VClip до 96 блоков в безопасных границах
-        List<Vec3> multiSafe = findVerticalVClip(level, player, baseBox, start, start, minY, safeMaxY, 5);
+        // 3. Многошаговый VClip до 108 блоков (до 6 прыжков по <=18 бл.)
+        List<Vec3> multiSafe = findVerticalVClip(level, player, baseBox, start, start, minY, safeMaxY, 6);
         if (multiSafe != null) {
             return multiSafe;
         }
 
-        // 4. Гибрид в безопасных границах: сдвиг по лаве + 1-шаговый VClip
-        List<Vec3> hybridSafe = findHybridVClip(level, player, baseBox, start, tunnel, minY, safeMaxY);
+        // 4. Гибрид в безопасных границах: сдвиг по лаве + до 3 VClip-прыжков
+        List<Vec3> hybridSafe = findHybridVClip(level, player, baseBox, start, tunnel, minY, safeMaxY, 3);
         if (hybridSafe != null) {
             return hybridSafe;
         }
 
-        // 5. Аварийный VClip (под бедрок или на крышу Незера): многошагово или гибридно
-        List<Vec3> multiEmergency = findVerticalVClip(level, player, baseBox, start, start, emergencyMinY, maxY, 5);
+        // 5. Аварийный выход (под бедрок или на крышу Незера): многошагово или гибридно
+        List<Vec3> multiEmergency = findVerticalVClip(level, player, baseBox, start, start, emergencyMinY, maxY, 6);
         if (multiEmergency != null) {
             return multiEmergency;
         }
 
-        return findHybridVClip(level, player, baseBox, start, tunnel, emergencyMinY, maxY);
+        return findHybridVClip(level, player, baseBox, start, tunnel, emergencyMinY, maxY, 3);
     }
 
     private static List<Vec3> findVerticalVClip(
@@ -202,7 +202,7 @@ public final class LavaSpoofState {
             int maxHops
     ) {
         int startHalf = (int) Math.round(origin.y * 2.0);
-        int rangeHalf = maxHops <= 1 ? 41 : 192;
+        int rangeHalf = maxHops * MAX_VCLIP_HALF_HOP;
         int minHalf = Math.max(minAllowedY * 2, startHalf - rangeHalf);
         int maxHalf = Math.min(maxAllowedY * 2, startHalf + rangeHalf);
         int span = maxHalf - minHalf + 1;
@@ -217,7 +217,7 @@ public final class LavaSpoofState {
 
         ArrayDeque<Integer> queue = new ArrayDeque<>();
 
-        for (int delta = 1; delta <= 41; delta++) {
+        for (int delta = 1; delta <= MAX_VCLIP_HALF_HOP; delta++) {
             for (int dir = 1; dir >= -1; dir -= 2) {
                 int h = startHalf + dir * delta;
                 if (h < minHalf || h > maxHalf) {
@@ -225,7 +225,7 @@ public final class LavaSpoofState {
                 }
                 double y = h * 0.5;
                 double absDy = Math.abs(y - origin.y);
-                if (absDy < 0.35 || absDy > 20.5) {
+                if (absDy < 0.35 || absDy > MAX_VCLIP_HOP) {
                     continue;
                 }
 
@@ -260,7 +260,7 @@ public final class LavaSpoofState {
             }
             int curHalf = minHalf + curIdx;
 
-            for (int delta = 2; delta <= 40; delta += 2) {
+            for (int delta = 2; delta <= MAX_VCLIP_HALF_HOP; delta += 2) {
                 for (int dir = 1; dir >= -1; dir -= 2) {
                     int nextHalf = curHalf + dir * delta;
                     if (nextHalf < minHalf || nextHalf > maxHalf) {
@@ -330,6 +330,7 @@ public final class LavaSpoofState {
         final double originX;
         final double originY;
         final double originZ;
+        final boolean alignedShift;
         final Map<Integer, Integer> parent;
         final List<Integer> exploredCells;
 
@@ -338,6 +339,7 @@ public final class LavaSpoofState {
                 double originX,
                 double originY,
                 double originZ,
+                boolean alignedShift,
                 Map<Integer, Integer> parent,
                 List<Integer> exploredCells
         ) {
@@ -345,6 +347,7 @@ public final class LavaSpoofState {
             this.originX = originX;
             this.originY = originY;
             this.originZ = originZ;
+            this.alignedShift = alignedShift;
             this.parent = parent;
             this.exploredCells = exploredCells;
         }
@@ -369,12 +372,14 @@ public final class LavaSpoofState {
         double ox = start.x;
         double oy = start.y;
         double oz = start.z;
+        boolean alignedShift = false;
         AABB alignedBox = boxAt(baseBox, start, centerX, floorY, centerZ);
         AABB midToAligned = boxAt(baseBox, start, (start.x + centerX) * 0.5, (start.y + floorY) * 0.5, (start.z + centerZ) * 0.5);
         if (level.noCollision(player, alignedBox) && level.noCollision(player, midToAligned)) {
             ox = centerX;
             oy = floorY;
             oz = centerZ;
+            alignedShift = start.distanceToSqr(ox, oy, oz) > 1.0e-4;
         }
 
         int startKey = pack(0, 0, 0);
@@ -426,15 +431,15 @@ public final class LavaSpoofState {
                 parent.put(nextKey, curKey);
 
                 if (!level.containsAnyLiquid(nextBox)) {
-                    List<Vec3> pathToAir = compressTunnelPath(ox, oy, oz, parent, nextKey);
-                    return new TunnelResult(pathToAir, ox, oy, oz, parent, explored);
+                    List<Vec3> pathToAir = compressTunnelPath(ox, oy, oz, alignedShift, parent, nextKey);
+                    return new TunnelResult(pathToAir, ox, oy, oz, alignedShift, parent, explored);
                 }
 
                 queue.add(nextKey);
             }
         }
 
-        return new TunnelResult(null, ox, oy, oz, parent, explored);
+        return new TunnelResult(null, ox, oy, oz, alignedShift, parent, explored);
     }
 
     private static List<Vec3> findHybridVClip(
@@ -444,7 +449,8 @@ public final class LavaSpoofState {
             Vec3 start,
             TunnelResult tunnel,
             int minAllowedY,
-            int maxAllowedY
+            int maxAllowedY,
+            int maxVerticalHops
     ) {
         int checked = 0;
         for (int cellKey : tunnel.exploredCells) {
@@ -457,10 +463,15 @@ public final class LavaSpoofState {
             }
 
             Vec3 cellPos = new Vec3(tunnel.originX + cx, tunnel.originY + cy, tunnel.originZ + cz);
-            List<Vec3> vclip = findVerticalVClip(level, player, baseBox, start, cellPos, minAllowedY, maxAllowedY, 1);
+            List<Vec3> vclip = findVerticalVClip(
+                    level, player, baseBox, start, cellPos, minAllowedY, maxAllowedY, maxVerticalHops
+            );
             if (vclip != null) {
                 List<Vec3> full = new ArrayList<>(
-                        compressTunnelPath(tunnel.originX, tunnel.originY, tunnel.originZ, tunnel.parent, cellKey)
+                        compressTunnelPath(
+                                tunnel.originX, tunnel.originY, tunnel.originZ,
+                                tunnel.alignedShift, tunnel.parent, cellKey
+                        )
                 );
                 full.addAll(vclip);
                 return full;
@@ -475,7 +486,7 @@ public final class LavaSpoofState {
     }
 
     private static List<Vec3> compressTunnelPath(
-            double ox, double oy, double oz, Map<Integer, Integer> parent, int goalKey
+            double ox, double oy, double oz, boolean alignedShift, Map<Integer, Integer> parent, int goalKey
     ) {
         List<int[]> raw = new ArrayList<>();
         int cur = goalKey;
@@ -486,6 +497,11 @@ public final class LavaSpoofState {
         Collections.reverse(raw);
 
         List<Vec3> waypoints = new ArrayList<>();
+        // Явная точка выравнивания по центру блока исключает диагональное задевание углов
+        if (alignedShift) {
+            waypoints.add(new Vec3(ox, oy, oz));
+        }
+
         int idx = 0;
         while (idx < raw.size() - 1) {
             int dx = raw.get(idx + 1)[0] - raw.get(idx)[0];
@@ -493,7 +509,8 @@ public final class LavaSpoofState {
             int dz = raw.get(idx + 1)[2] - raw.get(idx)[2];
 
             int end = idx + 1;
-            while (end + 1 < raw.size() && (end + 1 - idx) <= 7) {
+            // Ограничиваем прямой отрезок 5 блоками (всегда 1 пакет без burst)
+            while (end + 1 < raw.size() && (end + 1 - idx) <= 5) {
                 int ndx = raw.get(end + 1)[0] - raw.get(end)[0];
                 int ndy = raw.get(end + 1)[1] - raw.get(end)[1];
                 int ndz = raw.get(end + 1)[2] - raw.get(end)[2];
