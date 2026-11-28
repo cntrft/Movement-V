@@ -5,10 +5,18 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.Vec3;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Consumer;
 
 public final class ChatCommands {
+    private static boolean chatLookupDone = false;
+    private static boolean overlayLookupDone = false;
+    private static Consumer<Component> chatSender = null;
+    private static Consumer<Component> overlaySender = null;
+
     private ChatCommands() {}
 
     /**
@@ -157,7 +165,220 @@ public final class ChatCommands {
         }
     }
 
+    public static void sendChat(String text) {
+        Minecraft mc = Minecraft.getInstance();
+        if (!chatLookupDone && mc.player != null && mc.gui != null) {
+            chatLookupDone = true;
+            chatSender = resolveMessageSender(false);
+        }
+        if (chatSender != null) {
+            try {
+                chatSender.accept(Component.literal(text));
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    public static void sendOverlay(String text) {
+        Minecraft mc = Minecraft.getInstance();
+        if (!overlayLookupDone && mc.player != null && mc.gui != null) {
+            overlayLookupDone = true;
+            overlaySender = resolveMessageSender(true);
+        }
+        if (overlaySender != null) {
+            try {
+                overlaySender.accept(Component.literal(text));
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
     private static void feedback(String message) {
-        Minecraft.getInstance().gui.getChat().addMessage(Component.literal("§b[Movement V] §f" + message));
+        sendChat("§b[Movement V] §f" + message);
+    }
+
+    private static Consumer<Component> resolveMessageSender(boolean overlay) {
+        Minecraft mc = Minecraft.getInstance();
+
+        // 1. Методы на LocalPlayer (sendOverlayMessage / sendSystemMessage / displayClientMessage)
+        LocalPlayer player = mc.player;
+        if (player != null) {
+            Class<?> pCls = player.getClass();
+
+            Method exact1 = findMethod(pCls, overlay ? "sendOverlayMessage" : "sendSystemMessage", Component.class);
+            if (exact1 != null) {
+                return comp -> invokeSafe(exact1, Minecraft.getInstance().player, comp);
+            }
+
+            Method display = findMethod(pCls, "displayClientMessage", Component.class, boolean.class);
+            if (display != null) {
+                return comp -> invokeSafe(display, Minecraft.getInstance().player, comp, overlay);
+            }
+
+            for (Method m : pCls.getMethods()) {
+                Class<?>[] pt = m.getParameterTypes();
+                String low = m.getName().toLowerCase(Locale.ROOT);
+                if (pt.length == 2 && pt[0] == Component.class && pt[1] == boolean.class && low.contains("message")) {
+                    return comp -> invokeSafe(m, Minecraft.getInstance().player, comp, overlay);
+                }
+                if (pt.length == 1 && pt[0] == Component.class) {
+                    if (overlay && (low.contains("overlay") || low.contains("actionbar"))) {
+                        return comp -> invokeSafe(m, Minecraft.getInstance().player, comp);
+                    }
+                    if (!overlay && (low.contains("systemmessage") || low.contains("clientmessage"))) {
+                        return comp -> invokeSafe(m, Minecraft.getInstance().player, comp);
+                    }
+                }
+            }
+        }
+
+        // 2. Методы на Gui (overlay или ChatComponent)
+        Object gui = mc.gui;
+        if (gui != null) {
+            Class<?> gCls = gui.getClass();
+            if (overlay) {
+                for (Method m : gCls.getMethods()) {
+                    Class<?>[] pt = m.getParameterTypes();
+                    String low = m.getName().toLowerCase(Locale.ROOT);
+                    if (low.contains("overlay") || low.contains("actionbar")) {
+                        if (pt.length == 2 && pt[0] == Component.class && pt[1] == boolean.class) {
+                            return comp -> invokeSafe(m, Minecraft.getInstance().gui, comp, false);
+                        }
+                        if (pt.length == 1 && pt[0] == Component.class) {
+                            return comp -> invokeSafe(m, Minecraft.getInstance().gui, comp);
+                        }
+                    }
+                }
+            } else {
+                Consumer<Component> viaGuiChat = findChatComponentSender(gCls);
+                if (viaGuiChat != null) {
+                    return viaGuiChat;
+                }
+            }
+        }
+
+        // 3. ChatListener внутри Minecraft
+        Consumer<Component> viaListener = findChatListenerSender(mc.getClass(), overlay);
+        if (viaListener != null) {
+            return viaListener;
+        }
+
+        return null;
+    }
+
+    private static Consumer<Component> findChatComponentSender(Class<?> guiClass) {
+        for (Method getter : guiClass.getMethods()) {
+            if (getter.getParameterCount() == 0
+                    && getter.getReturnType().getSimpleName().toLowerCase(Locale.ROOT).contains("chat")) {
+                Method add = findAddMessageMethod(getter.getReturnType());
+                if (add != null) {
+                    return comp -> {
+                        Object chat = invokeReturn(getter, Minecraft.getInstance().gui);
+                        invokeSafe(add, chat, comp);
+                    };
+                }
+            }
+        }
+        for (Field f : guiClass.getDeclaredFields()) {
+            if (f.getType().getSimpleName().toLowerCase(Locale.ROOT).contains("chat")) {
+                Method add = findAddMessageMethod(f.getType());
+                if (add != null) {
+                    f.setAccessible(true);
+                    return comp -> {
+                        Object chat = getFieldSafe(f, Minecraft.getInstance().gui);
+                        invokeSafe(add, chat, comp);
+                    };
+                }
+            }
+        }
+        return null;
+    }
+
+    private static Method findAddMessageMethod(Class<?> chatClass) {
+        Method m = findMethod(chatClass, "addClientSystemMessage", Component.class);
+        if (m != null) return m;
+        m = findMethod(chatClass, "addMessage", Component.class);
+        if (m != null) return m;
+        for (Method candidate : chatClass.getMethods()) {
+            if (candidate.getParameterCount() == 1
+                    && candidate.getParameterTypes()[0] == Component.class
+                    && candidate.getName().toLowerCase(Locale.ROOT).startsWith("add")) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    private static Consumer<Component> findChatListenerSender(Class<?> mcClass, boolean overlay) {
+        for (Method getter : mcClass.getMethods()) {
+            if (getter.getParameterCount() == 0
+                    && getter.getReturnType().getSimpleName().toLowerCase(Locale.ROOT).contains("chatlistener")) {
+                Method handler = findChatListenerMethod(getter.getReturnType(), overlay);
+                if (handler != null) {
+                    boolean twoArgs = handler.getParameterCount() == 2;
+                    return comp -> {
+                        Object listener = invokeReturn(getter, Minecraft.getInstance());
+                        if (twoArgs) {
+                            invokeSafe(handler, listener, comp, overlay);
+                        } else {
+                            invokeSafe(handler, listener, comp);
+                        }
+                    };
+                }
+            }
+        }
+        return null;
+    }
+
+    private static Method findChatListenerMethod(Class<?> listenerClass, boolean overlay) {
+        for (Method m : listenerClass.getMethods()) {
+            Class<?>[] pt = m.getParameterTypes();
+            if (pt.length == 2 && pt[0] == Component.class && pt[1] == boolean.class) {
+                return m;
+            }
+        }
+        for (Method m : listenerClass.getMethods()) {
+            Class<?>[] pt = m.getParameterTypes();
+            String low = m.getName().toLowerCase(Locale.ROOT);
+            if (pt.length == 1 && pt[0] == Component.class) {
+                if (overlay && low.contains("overlay")) return m;
+                if (!overlay && low.contains("system")) return m;
+            }
+        }
+        return null;
+    }
+
+    private static Method findMethod(Class<?> cls, String name, Class<?>... params) {
+        try {
+            return cls.getMethod(name, params);
+        } catch (NoSuchMethodException e) {
+            return null;
+        }
+    }
+
+    private static void invokeSafe(Method m, Object target, Object... args) {
+        if (m == null || target == null) return;
+        try {
+            m.invoke(target, args);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static Object invokeReturn(Method m, Object target) {
+        if (m == null || target == null) return null;
+        try {
+            return m.invoke(target);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static Object getFieldSafe(Field f, Object target) {
+        if (f == null || target == null) return null;
+        try {
+            return f.get(target);
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 }
