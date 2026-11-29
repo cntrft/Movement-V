@@ -43,6 +43,8 @@ public final class LavaSpoofState {
 
     public static boolean sendingInternalPacket = false;
     public static boolean sendingInternalUseItem = false;
+    public static boolean inTpHit = false;
+    public static boolean skipPearlBomb = false;
 
     public static Level activeLevel = null;
     public static Level lastLevel = null;
