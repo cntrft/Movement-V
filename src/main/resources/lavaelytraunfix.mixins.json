@@ -12,7 +12,9 @@
     "ClientCommonPacketListenerMixin",
     "ClientPacketListenerMixin",
     "EntityMixin",
-    "BlockMixin"
+    "BlockMixin",
+    "LiquidBlockMixin",
+    "MultiPlayerGameModeMixin"
   ],
   "server": []
 }
