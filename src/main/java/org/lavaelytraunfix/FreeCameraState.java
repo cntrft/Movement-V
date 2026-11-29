@@ -72,14 +72,18 @@ public final class FreeCameraState {
         if (player.input == null || player.isPassenger()) {
             return;
         }
+
+        int limit = ModConfig.freeCamFollowAngle;
         double forward = (player.input.keyPresses.forward() ? 1.0 : 0.0)
                 - (player.input.keyPresses.backward() ? 1.0 : 0.0);
         double strafe = (player.input.keyPresses.left() ? 1.0 : 0.0)
                 - (player.input.keyPresses.right() ? 1.0 : 0.0);
 
-        // Когда персонаж стоит на месте
+        // Вертикальный наклон головы отслеживается независимо от горизонтального поворота
+        updateHeadPitch(player, limit);
+
+        // Когда персонаж стоит на месте — поворачиваем голову и тело при превышении порога
         if (forward == 0.0 && strafe == 0.0) {
-            int limit = ModConfig.freeCamFollowAngle;
             if (limit < 180) {
                 float diff = Mth.wrapDegrees(camYaw - player.getYRot());
                 if (Math.abs(diff) > limit) {
@@ -92,18 +96,12 @@ public final class FreeCameraState {
                     player.setYRot(newYaw);
                     player.setYHeadRot(newYaw);
 
-                    // Плавно подтягиваем тело за головой
                     float bodyDiff = Mth.wrapDegrees(newYaw - player.yBodyRot);
                     if (Math.abs(bodyDiff) > 15.0F) {
                         float bodyTarget = newYaw - Math.signum(bodyDiff) * 15.0F;
                         float toBody = Mth.wrapDegrees(bodyTarget - player.yBodyRot);
                         player.yBodyRot += Mth.clamp(toBody * 0.35F, -18.0F, 18.0F);
                     }
-
-                    // Мягкий наклон головы по вертикали вслед за камерой
-                    float targetPitch = Mth.clamp(camPitch, -45.0F, 45.0F);
-                    float pitchDiff = targetPitch - player.getXRot();
-                    player.setXRot(player.getXRot() + Mth.clamp(pitchDiff * 0.25F, -12.0F, 12.0F));
                 }
             }
             return;
@@ -118,6 +116,22 @@ public final class FreeCameraState {
         float diff = Mth.wrapDegrees(targetYaw - player.getYRot());
         float step = Mth.clamp(diff, -35.0F, 35.0F);
         player.setYRot(player.getYRot() + step);
+    }
+
+    private static void updateHeadPitch(LocalPlayer player, int limit) {
+        if (limit >= 180) {
+            return;
+        }
+        float pitchLimit = limit * 0.35F;
+        float pitchDiff = camPitch - player.getXRot();
+        if (Math.abs(pitchDiff) > pitchLimit) {
+            float targetPitch = Mth.clamp(camPitch - Math.signum(pitchDiff) * pitchLimit, -90.0F, 90.0F);
+            float toTarget = targetPitch - player.getXRot();
+            float step = Math.abs(toTarget) < 1.0F
+                    ? toTarget
+                    : Mth.clamp(toTarget * 0.45F, -20.0F, 20.0F);
+            player.setXRot(Mth.clamp(player.getXRot() + step, -90.0F, 90.0F));
+        }
     }
 
     private static boolean shouldSyncPlayerToCamera(LocalPlayer player) {
