@@ -44,7 +44,7 @@ public class ConfigScreen extends Screen {
             this.addRenderableWidget(tabBtn);
         }
 
-        int y = 40;
+        int y = 38;
         switch (currentTab) {
             case 0 -> buildElytraTab(leftX, rightX, colW, totalW, y);
             case 1 -> buildMovementTab(leftX, rightX, colW, totalW, y);
@@ -333,23 +333,29 @@ public class ConfigScreen extends Screen {
                 "Позволяет летать на лодке (Пробел — вверх, Shift — вниз).",
                 true, () -> ModConfig.boatFlyEnabled, () -> ModConfig.boatFlyEnabled = !ModConfig.boatFlyEnabled);
 
-        addToggle(rightX, y + 44, colW, "Мини-HUD",
-                "Показывает над хотбаром текущую скорость (бл/с), угол камеры и число активных функций.",
-                false, () -> ModConfig.hudEnabled, () -> ModConfig.hudEnabled = !ModConfig.hudEnabled);
+        addToggle(rightX, y + 44, colW, "Без 2-го вида F5",
+                "Убирает вид спереди из переключения F5 — оставляет только 1-е лицо и 3-е лицо со спины.",
+                false, () -> ModConfig.skipFrontThirdPersonEnabled, () -> ModConfig.skipFrontThirdPersonEnabled = !ModConfig.skipFrontThirdPersonEnabled);
 
-        // Камера (Better Third Person)
-        addToggle(leftX, y + 66, colW, "3-е лицо (своб.)",
-                "Свободное вращение камеры на 360° от 3-го лица без поворота стоящего персонажа; WASD идёт относительно камеры.",
+        // 3-е лицо + порог поворота головы и тела за камерой
+        IntSlider followSlider = new IntSlider(
+                rightX, y + 66, colW, 20, 15, 180,
+                () -> ModConfig.freeCamFollowAngle,
+                v -> ModConfig.freeCamFollowAngle = v,
+                v -> v >= 180 ? "Поворот: 360° (выкл)" : "Поворот: >" + v + "°",
+                "Угол отклонения камеры от 3-го лица, при котором голова и тело начинают поворачиваться вслед за камерой. 360° — полный свободный обзор.",
+                false
+        );
+        followSlider.active = ModConfig.freeThirdPersonEnabled;
+        addToggleWithChild(leftX, y + 66, colW, "3-е лицо (своб.)",
+                "Свободная камера от 3-го лица; WASD идёт относительно камеры, а при отклонении выше порога голова и тело поворачиваются за ней.",
                 false, () -> ModConfig.freeThirdPersonEnabled, () -> {
                     ModConfig.freeThirdPersonEnabled = !ModConfig.freeThirdPersonEnabled;
                     if (!ModConfig.freeThirdPersonEnabled) {
                         FreeCameraState.reset();
                     }
-                });
-
-        addToggle(rightX, y + 66, colW, "Без 2-го вида F5",
-                "Убирает вид спереди из переключения F5 — оставляет только 1-е лицо и 3-е лицо со спины.",
-                false, () -> ModConfig.skipFrontThirdPersonEnabled, () -> ModConfig.skipFrontThirdPersonEnabled = !ModConfig.skipFrontThirdPersonEnabled);
+                }, followSlider);
+        this.addRenderableWidget(followSlider);
 
         // Ники игроков + размер
         IntSlider nameScaleSlider = new IntSlider(
@@ -384,46 +390,52 @@ public class ConfigScreen extends Screen {
                 false, () -> ModConfig.playerGlowEnabled, () -> ModConfig.playerGlowEnabled = !ModConfig.playerGlowEnabled, glowColorBtn);
         this.addRenderableWidget(glowColorBtn);
 
-        // Профили в 1 клик
-        Button buildBtn = Button.builder(Component.literal("Профиль: Стройка"), b -> {
-            ModConfig.applyBuildPreset();
-            ModConfig.save();
-            this.rebuildWidgets();
-        }).bounds(leftX, y + 134, colW, 20).build();
-        buildBtn.setTooltip(Tooltip.create(Component.literal(
-                "Набор для стройки: SafeWalk, быстрый присед, тормоз на элитрах, NoFall, нет коллизии и ракеты 15 бл/с."
-        )));
-        this.addRenderableWidget(buildBtn);
-
-        Button netherBtn = Button.builder(Component.literal("Профиль: Незер"), b -> {
-            ModConfig.applyNetherPreset();
-            ModConfig.save();
-            this.rebuildWidgets();
-        }).bounds(rightX, y + 134, colW, 20).build();
-        netherBtn.setTooltip(Tooltip.create(Component.literal(
-                "Набор для Незера: взлёт из лавы, нет течения, анти-откид., нет коллизии, спринт и ракеты 50 бл/с."
-        )));
-        this.addRenderableWidget(netherBtn);
-
-        Button travelBtn = Button.builder(Component.literal("Профиль: Полёт"), b -> {
-            ModConfig.applyTravelPreset();
-            ModConfig.save();
-            this.rebuildWidgets();
-        }).bounds(leftX, y + 156, colW, 20).build();
-        travelBtn.setTooltip(Tooltip.create(Component.literal(
-                "Набор для перелётов: взлёт с воды/земли, автораскрытие, анти-удар стен, нет голода, быстрое плавание и HUD."
-        )));
-        this.addRenderableWidget(travelBtn);
+        // Мини-HUD и Выкл всё
+        addToggle(leftX, y + 132, colW, "Мини-HUD",
+                "Показывает над хотбаром текущую скорость (бл/с), угол камеры и число активных функций.",
+                false, () -> ModConfig.hudEnabled, () -> ModConfig.hudEnabled = !ModConfig.hudEnabled);
 
         Button offBtn = Button.builder(Component.literal("§cВыкл всё (" + ModConfig.countActiveFeatures() + ")"), b -> {
             ModConfig.disableAll();
             ModConfig.save();
             this.rebuildWidgets();
-        }).bounds(rightX, y + 156, colW, 20).build();
+        }).bounds(rightX, y + 132, colW, 20).build();
         offBtn.setTooltip(Tooltip.create(Component.literal(
                 "Мгновенно отключает все функции (режим «Без moved wrongly» остаётся как был)."
         )));
         this.addRenderableWidget(offBtn);
+
+        // Профили в 1 клик (компактно в один ряд)
+        int pW = 102;
+        Button buildBtn = Button.builder(Component.literal("Стройка"), b -> {
+            ModConfig.applyBuildPreset();
+            ModConfig.save();
+            this.rebuildWidgets();
+        }).bounds(leftX, y + 156, pW, 20).build();
+        buildBtn.setTooltip(Tooltip.create(Component.literal(
+                "Профиль «Стройка»: SafeWalk, быстрый присед, тормоз на элитрах, NoFall, нет коллизии и ракеты 15 бл/с."
+        )));
+        this.addRenderableWidget(buildBtn);
+
+        Button netherBtn = Button.builder(Component.literal("Незер"), b -> {
+            ModConfig.applyNetherPreset();
+            ModConfig.save();
+            this.rebuildWidgets();
+        }).bounds(leftX + pW + 5, y + 156, pW, 20).build();
+        netherBtn.setTooltip(Tooltip.create(Component.literal(
+                "Профиль «Незер»: взлёт из лавы, нет течения, анти-откид., нет коллизии, спринт и ракеты 50 бл/с."
+        )));
+        this.addRenderableWidget(netherBtn);
+
+        Button travelBtn = Button.builder(Component.literal("Полёт"), b -> {
+            ModConfig.applyTravelPreset();
+            ModConfig.save();
+            this.rebuildWidgets();
+        }).bounds(leftX + (pW + 5) * 2, y + 156, pW, 20).build();
+        travelBtn.setTooltip(Tooltip.create(Component.literal(
+                "Профиль «Полёт»: взлёт с воды/земли, автораскрытие, анти-удар стен, нет голода, быстрое плавание и HUD."
+        )));
+        this.addRenderableWidget(travelBtn);
     }
 
     private void addToggle(
