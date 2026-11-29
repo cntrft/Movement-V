@@ -31,7 +31,6 @@ public class ConfigScreen extends Screen {
         int colW = 156;
         int rightX = leftX + colW + 4;
 
-        // Верхняя панель вкладок
         int tabW = 62;
         int tabStartX = cx - (tabW * TAB_NAMES.length + 2 * (TAB_NAMES.length - 1)) / 2;
         for (int i = 0; i < TAB_NAMES.length; i++) {
@@ -54,7 +53,6 @@ public class ConfigScreen extends Screen {
             default -> buildElytraTab(leftX, rightX, colW, totalW, y);
         }
 
-        // Нижняя панель: режим "Без moved wrongly" + кнопка "Готово"
         int bottomY = this.height - 26;
         Button safeBtn = Button.builder(
                 Component.literal("Без moved wrongly: " + (ModConfig.antiMovedWronglyEnabled ? "§aВКЛ" : "§7ВЫКЛ")),
@@ -86,7 +84,7 @@ public class ConfigScreen extends Screen {
                 true, () -> ModConfig.lavaSpoofEnabled, () -> ModConfig.lavaSpoofEnabled = !ModConfig.lavaSpoofEnabled);
 
         addToggle(rightX, y, colW, "С воды/лавы",
-                "Взлёт с поверхности воды или лавы по 1 нажатию ПКМ фейерверком.",
+                "Нажмите ПКМ фейерверком в воде или лаве — персонаж сам вынырнет, раскроет элитры и запустит ракету.",
                 true, () -> ModConfig.surfaceTakeoffEnabled, () -> ModConfig.surfaceTakeoffEnabled = !ModConfig.surfaceTakeoffEnabled);
 
         Button holdBtn = Button.builder(
@@ -105,15 +103,15 @@ public class ConfigScreen extends Screen {
         this.addRenderableWidget(holdBtn);
 
         addToggle(rightX, y + 22, colW, "С земли (2xПрыж)",
-                "Второе нажатие пробела в прыжке даёт стартовый рывок вверх и запускает фейерверк из руки.",
+                "Нажмите пробел 2 раза подряд на земле — взлёт с места и автозапуск фейерверка из руки.",
                 true, () -> ModConfig.groundTakeoffEnabled, () -> ModConfig.groundTakeoffEnabled = !ModConfig.groundTakeoffEnabled);
 
         addToggle(leftX, y + 44, colW, "Автораскрытие",
-                "Автоматически раскрывает элитры, если вы случайно упали больше чем на 3 блока.",
+                "Раскрывает элитры в последний безопасный момент перед землёй (при необходимости само меняет нагрудник на элитры).",
                 false, () -> ModConfig.autoDeployEnabled, () -> ModConfig.autoDeployEnabled = !ModConfig.autoDeployEnabled);
 
         addToggle(rightX, y + 44, colW, "Тормоз (Shift)",
-                "При зажатии Shift в полёте плавно гасит скорость и позволяет зависнуть для точной посадки.",
+                "При зажатии Shift в полёте плавно тормозит до зависания (работает даже во время фейерверка).",
                 true, () -> ModConfig.airBrakeEnabled, () -> ModConfig.airBrakeEnabled = !ModConfig.airBrakeEnabled);
 
         IntSlider ctrlSlider = new IntSlider(
@@ -131,7 +129,7 @@ public class ConfigScreen extends Screen {
         this.addRenderableWidget(ctrlSlider);
 
         addToggle(leftX, y + 88, colW, "Элитры-прыжки",
-                "Зажмите пробел в тоннеле 1×2 — быстрые прыжки с раскрытием крыльев без траты ракет.",
+                "Зажмите пробел для быстрого разгона под скрытым оптимальным углом (камера вверх/вниз свободна, влево/вправо меняет курс).",
                 false, () -> ModConfig.elytraBounceEnabled, () -> ModConfig.elytraBounceEnabled = !ModConfig.elytraBounceEnabled);
 
         addToggle(rightX, y + 88, colW, "Авто-ракета",
@@ -143,7 +141,7 @@ public class ConfigScreen extends Screen {
                 false, () -> ModConfig.noKineticDamageEnabled, () -> ModConfig.noKineticDamageEnabled = !ModConfig.noKineticDamageEnabled);
 
         addToggle(rightX, y + 110, colW, "Авто-броня",
-                "Сам надевает элитры из инвентаря в воздухе и возвращает нагрудник при приземлении.",
+                "Надевает элитры при повторном прыжке в воздухе и возвращает нагрудник после приземления.",
                 false, () -> ModConfig.autoElytraSwapEnabled, () -> ModConfig.autoElytraSwapEnabled = !ModConfig.autoElytraSwapEnabled);
 
         IntSlider pitchSlider = new IntSlider(
@@ -199,7 +197,7 @@ public class ConfigScreen extends Screen {
                 true, () -> ModConfig.spiderEnabled, () -> ModConfig.spiderEnabled = !ModConfig.spiderEnabled);
 
         addToggle(rightX, y + 66, colW, "Быстр. спуск",
-                "Мгновенно притягивает к земле при сходе со ступенек и склонов без потери спринта.",
+                "Плавно притягивает к земле при сходе со ступенек и склонов без потери спринта.",
                 true, () -> ModConfig.reverseStepEnabled, () -> ModConfig.reverseStepEnabled = !ModConfig.reverseStepEnabled);
 
         addToggle(leftX, y + 88, totalW, "Паркур (автопрыжок с края)",
@@ -211,12 +209,12 @@ public class ConfigScreen extends Screen {
                 () -> ModConfig.stepHeightTenths,
                 v -> ModConfig.stepHeightTenths = v,
                 v -> String.format("Шаг: %.1f бл.", v / 10.0),
-                "Максимальная высота блока для автоматического шага без прыжка (1.0–2.0 блока).",
+                "Максимальная высота блока для плавного автоматического шага без прыжка (1.0–2.0 блока).",
                 ModConfig.antiMovedWronglyEnabled
         );
         stepSlider.active = ModConfig.stepEnabled && !ModConfig.antiMovedWronglyEnabled;
         addToggleWithChild(leftX, y + 112, colW, "Авто-шаг (Step)",
-                "Позволяет плавно заходить на блоки без нажатия пробела и потери спринта.",
+                "Плавно заходит на блоки без нажатия пробела и без потери спринта.",
                 true, () -> ModConfig.stepEnabled, () -> ModConfig.stepEnabled = !ModConfig.stepEnabled, stepSlider);
         this.addRenderableWidget(stepSlider);
 
@@ -322,30 +320,52 @@ public class ConfigScreen extends Screen {
                 true, () -> ModConfig.entitySpeedEnabled, () -> ModConfig.entitySpeedEnabled = !ModConfig.entitySpeedEnabled, entSlider);
         this.addRenderableWidget(entSlider);
 
-        addToggle(leftX, y + 24, colW, "Шаг транспорта",
+        addToggle(leftX, y + 22, colW, "Шаг транспорта",
                 "Позволяет лодкам и лошадям плавно заезжать на блоки высотой 1 блок.",
                 true, () -> ModConfig.entityStepEnabled, () -> ModConfig.entityStepEnabled = !ModConfig.entityStepEnabled);
 
-        addToggle(rightX, y + 24, colW, "Прыжок лошади",
+        addToggle(rightX, y + 22, colW, "Прыжок лошади",
                 "Всегда заряжает прыжок лошади на 100% с первого нажатия пробела.",
                 false, () -> ModConfig.maxHorseJumpEnabled, () -> ModConfig.maxHorseJumpEnabled = !ModConfig.maxHorseJumpEnabled);
 
-        addToggle(leftX, y + 48, colW, "Полёт на лодке",
+        addToggle(leftX, y + 44, colW, "Полёт на лодке",
                 "Позволяет летать на лодке (Пробел — вверх, Shift — вниз).",
                 true, () -> ModConfig.boatFlyEnabled, () -> ModConfig.boatFlyEnabled = !ModConfig.boatFlyEnabled);
 
-        addToggle(rightX, y + 48, colW, "Мини-HUD",
+        addToggle(rightX, y + 44, colW, "Мини-HUD",
                 "Показывает над хотбаром текущую скорость (бл/с), угол камеры и число активных функций.",
                 false, () -> ModConfig.hudEnabled, () -> ModConfig.hudEnabled = !ModConfig.hudEnabled);
+
+        // Камера (Better Third Person) и отображение игроков
+        addToggle(leftX, y + 66, colW, "3-е лицо (своб.)",
+                "Свободное вращение камеры на 360° от 3-го лица без поворота стоящего персонажа; WASD идёт относительно камеры.",
+                false, () -> ModConfig.freeThirdPersonEnabled, () -> {
+                    ModConfig.freeThirdPersonEnabled = !ModConfig.freeThirdPersonEnabled;
+                    if (!ModConfig.freeThirdPersonEnabled) {
+                        FreeCameraState.reset();
+                    }
+                });
+
+        addToggle(rightX, y + 66, colW, "Без 2-го вида F5",
+                "Убирает вид спереди из переключения F5 — оставляет только 1-е лицо и 3-е лицо со спины.",
+                false, () -> ModConfig.skipFrontThirdPersonEnabled, () -> ModConfig.skipFrontThirdPersonEnabled = !ModConfig.skipFrontThirdPersonEnabled);
+
+        addToggle(leftX, y + 88, colW, "Имена игроков",
+                "Убирает ограничение дальности показа ников игроков и показывает их даже при зажатом Shift.",
+                false, () -> ModConfig.playerNamesEnabled, () -> ModConfig.playerNamesEnabled = !ModConfig.playerNamesEnabled);
+
+        addToggle(rightX, y + 88, colW, "Подсветка игр.",
+                "Подсвечивает других игроков контуром спектральной стрелы (почти не влияет на FPS).",
+                false, () -> ModConfig.playerGlowEnabled, () -> ModConfig.playerGlowEnabled = !ModConfig.playerGlowEnabled);
 
         // Профили в 1 клик
         Button buildBtn = Button.builder(Component.literal("Профиль: Стройка"), b -> {
             ModConfig.applyBuildPreset();
             ModConfig.save();
             this.rebuildWidgets();
-        }).bounds(leftX, y + 82, colW, 20).build();
+        }).bounds(leftX, y + 114, colW, 20).build();
         buildBtn.setTooltip(Tooltip.create(Component.literal(
-                "Включает набор для стройки: SafeWalk, быстрый присед, тормоз на элитрах, NoFall, нет коллизии и ракеты 15 бл/с."
+                "Набор для стройки: SafeWalk, быстрый присед, тормоз на элитрах, NoFall, нет коллизии и ракеты 15 бл/с."
         )));
         this.addRenderableWidget(buildBtn);
 
@@ -353,9 +373,9 @@ public class ConfigScreen extends Screen {
             ModConfig.applyNetherPreset();
             ModConfig.save();
             this.rebuildWidgets();
-        }).bounds(rightX, y + 82, colW, 20).build();
+        }).bounds(rightX, y + 114, colW, 20).build();
         netherBtn.setTooltip(Tooltip.create(Component.literal(
-                "Включает набор для Незера: взлёт из лавы, нет течения, анти-откид., нет коллизии, спринт и ракеты 50 бл/с."
+                "Набор для Незера: взлёт из лавы, нет течения, анти-откид., нет коллизии, спринт и ракеты 50 бл/с."
         )));
         this.addRenderableWidget(netherBtn);
 
@@ -363,9 +383,9 @@ public class ConfigScreen extends Screen {
             ModConfig.applyTravelPreset();
             ModConfig.save();
             this.rebuildWidgets();
-        }).bounds(leftX, y + 106, colW, 20).build();
+        }).bounds(leftX, y + 136, colW, 20).build();
         travelBtn.setTooltip(Tooltip.create(Component.literal(
-                "Включает набор для перелётов: взлёт с воды/земли, автораскрытие, анти-удар стен, нет голода, быстрое плавание и HUD."
+                "Набор для перелётов: взлёт с воды/земли, автораскрытие, анти-удар стен, нет голода, быстрое плавание и HUD."
         )));
         this.addRenderableWidget(travelBtn);
 
@@ -373,9 +393,9 @@ public class ConfigScreen extends Screen {
             ModConfig.disableAll();
             ModConfig.save();
             this.rebuildWidgets();
-        }).bounds(rightX, y + 106, colW, 20).build();
+        }).bounds(rightX, y + 136, colW, 20).build();
         offBtn.setTooltip(Tooltip.create(Component.literal(
-                "Мгновенно отключает все функции передвижения (режим «Без moved wrongly» остаётся как был)."
+                "Мгновенно отключает все функции (режим «Без moved wrongly» остаётся как был)."
         )));
         this.addRenderableWidget(offBtn);
     }
