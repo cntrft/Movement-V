@@ -78,12 +78,16 @@ public abstract class EntityMixin {
         }
     }
 
-    @Inject(method = "getTeamColor", at = @At("HEAD"), cancellable = true)
+   @Inject(method = "getTeamColor", at = @At("HEAD"), cancellable = true)
     private void applyCustomPlayerGlowColor(CallbackInfoReturnable<Integer> cir) {
         if (ModConfig.playerGlowEnabled
                 && (Object) this instanceof Player player
                 && !(player instanceof LocalPlayer)
                 && !player.isSpectator()) {
+            if (ModConfig.isFriend(player.getScoreboardName())) {
+                cir.setReturnValue(0x00FFFF);
+                return;
+            }
             int color = ModConfig.getGlowColorRgb();
             if (color >= 0) {
                 cir.setReturnValue(color);
