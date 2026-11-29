@@ -211,23 +211,54 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
 
     // === Bow & Trident Bomb (с проверкой минимального натяжения) ===
 
-    @Inject(method = "releaseUsingItem", at = @At("HEAD"))
+    @Inject(method = "releaseUsingItem", at = @At("HEAD"), cancellable = true)
     private void beforeReleaseProjectile(Player player, CallbackInfo ci) {
         this.mv$bowBombReturnPos = null;
+        if (!(player instanceof LocalPlayer lp) || !lp.isAlive() || !lp.isUsingItem()) {
+            return;
+        }
+
+        // Если уже идёт пакетный нырок в воду для Тягуна — ждём завершения RIPTIDE_HOLD
+        if (!LavaSpoofState.sendingInternalRelease
+                && (LavaSpoofState.phase == LavaSpoofState.Phase.RIPTIDE_GOING
+                || LavaSpoofState.phase == LavaSpoofState.Phase.RIPTIDE_HOLD)) {
+            ci.cancel();
+            return;
+        }
+
+        ItemStack stack = lp.getUseItem();
+        int usedTicks = lp.getTicksUsingItem();
+        int riptideLvl = stack.is(Items.TRIDENT) ? getEnchantLevel(stack, "riptide") : 0;
+
+        // Water-Dip Riptide: Тягун на суше через пакетный нырок в воду в радиусе 18 бл.
+        if (!LavaSpoofState.sendingInternalRelease
+                && riptideLvl > 0
+                && usedTicks >= 10
+                && ModConfig.waterDipRiptideEnabled
+                && !ModConfig.antiMovedWronglyEnabled
+                && !LavaSpoofState.isActive()
+                && !BlinkState.active
+                && !org.lavaelytraunfix.AirFreezeState.active
+                && !lp.isPassenger()
+                && !lp.isInWater()
+                && !lp.level().isRainingAt(lp.blockPosition())) {
+            Vec3 waterPos = LavaSpoofState.findWaterDipPos(lp);
+            if (waterPos != null) {
+                LavaSpoofState.startRiptideDip(lp.level(), lp.position(), waterPos);
+                ci.cancel();
+                return;
+            }
+        }
+
         if (!ModConfig.bowPearlBombEnabled
                 || ModConfig.antiMovedWronglyEnabled
                 || LavaSpoofState.isActive()
                 || BlinkState.active
-                || !(player instanceof LocalPlayer lp)
-                || !lp.isAlive()
-                || lp.isPassenger()
-                || !lp.isUsingItem()) {
+                || lp.isPassenger()) {
             return;
         }
-        ItemStack stack = lp.getUseItem();
-        int usedTicks = lp.getTicksUsingItem();
         boolean isBow = stack.is(Items.BOW) && usedTicks >= 3;
-        boolean isThrownTrident = stack.is(Items.TRIDENT) && usedTicks >= 10 && getEnchantLevel(stack, "riptide") == 0;
+        boolean isThrownTrident = stack.is(Items.TRIDENT) && usedTicks >= 10 && riptideLvl == 0;
         if (isBow || isThrownTrident) {
             this.mv$bowBombReturnPos = performProjectileBombStart(lp, true);
         }
