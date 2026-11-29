@@ -56,6 +56,7 @@ public final class ModConfig {
     };
 
     public static boolean antiMovedWronglyEnabled = false;
+    public static boolean grimAcModeEnabled = false;
 
     // === Список друзей ===
     private static final Set<String> FRIENDS = new LinkedHashSet<>();
@@ -227,7 +228,7 @@ public final class ModConfig {
     }
 
     public static String getTracerColorName() {
-        return TRACER_COLOR_NAMES[clamp(playerTracerColorIndex, 0, TRACER_COLOR_NAMES.length - 1)];
+        return TRACER_COLOR_NAMES[clamp(playerTracerColorIndex, 0, TRACER_COLOR_VALUES.length - 1)];
     }
 
     public static int resolveTracerColorRgb(double distance, int teamColor) {
@@ -288,6 +289,20 @@ public final class ModConfig {
         if (maxFireworkSpeedBps <= 0 || maxFireworkSpeedBps > SAFE_MAX_FIREWORK_BPS) {
             maxFireworkSpeedBps = SAFE_MAX_FIREWORK_BPS;
         }
+    }
+
+    public static void enforceGrimAc() {
+        enforceAntiMovedWrongly();
+        elytraBounceEnabled = false;
+        noKineticDamageEnabled = false;
+        uncapFireworkSpeed = false;
+
+        noHungerEnabled = false;
+        noCollisionEnabled = false;
+        noFallEnabled = false;
+        antiVelocityEnabled = false;
+        noSlipEnabled = false;
+        packetCriticalsEnabled = false;
     }
 
     public static void disableAll() {
@@ -378,6 +393,7 @@ public final class ModConfig {
         uncapFireworkSpeed = true;
         maxFireworkSpeedBps = 15;
         if (antiMovedWronglyEnabled) enforceAntiMovedWrongly();
+        if (grimAcModeEnabled) enforceGrimAc();
     }
 
     public static void applyNetherPreset() {
@@ -395,6 +411,7 @@ public final class ModConfig {
         uncapFireworkSpeed = true;
         maxFireworkSpeedBps = 50;
         if (antiMovedWronglyEnabled) enforceAntiMovedWrongly();
+        if (grimAcModeEnabled) enforceGrimAc();
     }
 
     public static void applyTravelPreset() {
@@ -410,6 +427,7 @@ public final class ModConfig {
         maxFireworkSpeedBps = 50;
         hudEnabled = true;
         if (antiMovedWronglyEnabled) enforceAntiMovedWrongly();
+        if (grimAcModeEnabled) enforceGrimAc();
     }
 
     public static int countActiveFeatures() {
@@ -490,6 +508,7 @@ public final class ModConfig {
         try (InputStream in = Files.newInputStream(CONFIG_PATH)) {
             p.load(in);
             antiMovedWronglyEnabled = getBool(p, "antiMovedWronglyEnabled", false);
+            grimAcModeEnabled = getBool(p, "grimAcModeEnabled", false);
             friendProtectEnabled = getBool(p, "friendProtectEnabled", false);
 
             FRIENDS.clear();
@@ -533,7 +552,6 @@ public final class ModConfig {
             highJumpPercent = clamp(getInt(p, "highJumpPercent", 140), 100, 250);
             parkourEnabled = getBool(p, "parkourEnabled", false);
             guiMoveEnabled = getBool(p, "guiMoveEnabled", false);
-            // Air Freeze и Blink при входе всегда выключены для безопасности
             airFreezeEnabled = false;
 
             autoFastSwimEnabled = getBool(p, "autoFastSwimEnabled", false);
@@ -603,6 +621,9 @@ public final class ModConfig {
             if (antiMovedWronglyEnabled) {
                 enforceAntiMovedWrongly();
             }
+            if (grimAcModeEnabled) {
+                enforceGrimAc();
+            }
         } catch (IOException ignored) {
         }
     }
@@ -610,6 +631,7 @@ public final class ModConfig {
     public static void save() {
         Properties p = new Properties();
         setBool(p, "antiMovedWronglyEnabled", antiMovedWronglyEnabled);
+        setBool(p, "grimAcModeEnabled", grimAcModeEnabled);
         setBool(p, "friendProtectEnabled", friendProtectEnabled);
         p.setProperty("friends", String.join(",", FRIENDS));
 
@@ -712,7 +734,7 @@ public final class ModConfig {
         try {
             Files.createDirectories(CONFIG_PATH.getParent());
             try (OutputStream out = Files.newOutputStream(CONFIG_PATH)) {
-                p.store(out, "VVVariousTweaks 3.3 Config");
+                p.store(out, "VVVariousTweaks 3.4 Config");
             }
         } catch (IOException ignored) {
         }
