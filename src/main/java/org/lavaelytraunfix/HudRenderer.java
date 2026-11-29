@@ -128,7 +128,7 @@ public final class HudRenderer {
     }
 
     public static void render(Object graphics) {
-        if (!ModConfig.hudEnabled) {
+        if (!ModConfig.hudEnabled && !BlinkState.active) {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
