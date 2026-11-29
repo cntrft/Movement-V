@@ -7,11 +7,25 @@ import net.minecraft.client.KeyMapping;
 
 public class MovementVClient implements ClientModInitializer {
     public static KeyMapping OPEN_MENU_KEY;
+    public static KeyMapping BLINK_KEY;
+    public static KeyMapping PEARL_PHASE_KEY;
 
     @Override
     public void onInitializeClient() {
         OPEN_MENU_KEY = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.movementv.open_menu",
+                InputConstants.Type.KEYBOARD,
+                InputConstants.UNKNOWN.getValue(),
+                KeyMapping.Category.MOVEMENT
+        ));
+        BLINK_KEY = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.movementv.blink",
+                InputConstants.Type.KEYBOARD,
+                InputConstants.UNKNOWN.getValue(),
+                KeyMapping.Category.MOVEMENT
+        ));
+        PEARL_PHASE_KEY = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.movementv.pearl_phase",
                 InputConstants.Type.KEYBOARD,
                 InputConstants.UNKNOWN.getValue(),
                 KeyMapping.Category.MOVEMENT
