@@ -163,7 +163,7 @@ public final class HudRenderer {
         int y = 6;
         int pad = 3;
         int lineH = 10;
-        int boxW = maxW + pad * 2;
+        int boxW = maxW + pad * 2 + 2;
         int boxH = lines.size() * lineH + pad * 2 - 1;
 
         try {
