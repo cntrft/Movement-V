@@ -17,10 +17,9 @@ public final class ModConfig {
     public static final int MAX_FIREWORK_BPS = 100;
     public static final int SAFE_MAX_FIREWORK_BPS = 33;
 
-    // Режим защиты от логов "moved wrongly" в консоли сервера
     public static boolean antiMovedWronglyEnabled = false;
 
-    // === Элитры (все по умолчанию ВЫКЛ) ===
+    // === Элитры ===
     public static boolean lavaSpoofEnabled = false;
     public static boolean surfaceTakeoffEnabled = false;
     public static int holdTicks = 3;
@@ -38,7 +37,7 @@ public final class ModConfig {
     public static boolean uncapFireworkSpeed = false;
     public static int maxFireworkSpeedBps = 50;
 
-    // === Движение (все по умолчанию ВЫКЛ) ===
+    // === Движение ===
     public static boolean alwaysSprintEnabled = false;
     public static boolean noJumpDelayEnabled = false;
     public static boolean safeWalkEnabled = false;
@@ -53,7 +52,7 @@ public final class ModConfig {
     public static int highJumpPercent = 140;
     public static boolean parkourEnabled = false;
 
-    // === Вода и лава (все по умолчанию ВЫКЛ) ===
+    // === Вода и лава ===
     public static boolean autoFastSwimEnabled = false;
     public static boolean fastSinkEnabled = false;
     public static boolean fluidSpeedEnabled = false;
@@ -61,7 +60,7 @@ public final class ModConfig {
     public static boolean jesusEnabled = false;
     public static boolean noFluidPushEnabled = false;
 
-    // === Защита (все по умолчанию ВЫКЛ) ===
+    // === Защита ===
     public static boolean noHungerEnabled = false;
     public static boolean noCollisionEnabled = false;
     public static boolean noFallEnabled = false;
@@ -71,13 +70,17 @@ public final class ModConfig {
     public static boolean noSlipEnabled = false;
     public static boolean antiAfkEnabled = false;
 
-    // === Транспорт и HUD (все по умолчанию ВЫКЛ) ===
+    // === Транспорт, камера и визуал ===
     public static boolean entitySpeedEnabled = false;
     public static int entitySpeedPercent = 200;
     public static boolean entityStepEnabled = false;
     public static boolean maxHorseJumpEnabled = false;
     public static boolean boatFlyEnabled = false;
     public static boolean hudEnabled = false;
+    public static boolean freeThirdPersonEnabled = false;
+    public static boolean skipFrontThirdPersonEnabled = false;
+    public static boolean playerNamesEnabled = false;
+    public static boolean playerGlowEnabled = false;
 
     static {
         load();
@@ -94,10 +97,6 @@ public final class ModConfig {
         };
     }
 
-    /**
-     * Отключает все функции, вызывающие предупреждения "moved wrongly" / "moved too quickly"
-     * в консоли сервера, и ограничивает скорость фейерверков до 33 бл/с.
-     */
     public static void enforceAntiMovedWrongly() {
         lavaSpoofEnabled = false;
         surfaceTakeoffEnabled = false;
@@ -174,6 +173,11 @@ public final class ModConfig {
         maxHorseJumpEnabled = false;
         boatFlyEnabled = false;
         hudEnabled = false;
+        freeThirdPersonEnabled = false;
+        skipFrontThirdPersonEnabled = false;
+        playerNamesEnabled = false;
+        playerGlowEnabled = false;
+        FreeCameraState.reset();
     }
 
     public static void applyBuildPreset() {
@@ -263,6 +267,10 @@ public final class ModConfig {
         if (maxHorseJumpEnabled) c++;
         if (boatFlyEnabled) c++;
         if (hudEnabled) c++;
+        if (freeThirdPersonEnabled) c++;
+        if (skipFrontThirdPersonEnabled) c++;
+        if (playerNamesEnabled) c++;
+        if (playerGlowEnabled) c++;
         return c;
     }
 
@@ -329,6 +337,10 @@ public final class ModConfig {
             maxHorseJumpEnabled = getBool(p, "maxHorseJumpEnabled");
             boatFlyEnabled = getBool(p, "boatFlyEnabled");
             hudEnabled = getBool(p, "hudEnabled");
+            freeThirdPersonEnabled = getBool(p, "freeThirdPersonEnabled");
+            skipFrontThirdPersonEnabled = getBool(p, "skipFrontThirdPersonEnabled");
+            playerNamesEnabled = getBool(p, "playerNamesEnabled");
+            playerGlowEnabled = getBool(p, "playerGlowEnabled");
 
             if (antiMovedWronglyEnabled) {
                 enforceAntiMovedWrongly();
@@ -394,11 +406,15 @@ public final class ModConfig {
         setBool(p, "maxHorseJumpEnabled", maxHorseJumpEnabled);
         setBool(p, "boatFlyEnabled", boatFlyEnabled);
         setBool(p, "hudEnabled", hudEnabled);
+        setBool(p, "freeThirdPersonEnabled", freeThirdPersonEnabled);
+        setBool(p, "skipFrontThirdPersonEnabled", skipFrontThirdPersonEnabled);
+        setBool(p, "playerNamesEnabled", playerNamesEnabled);
+        setBool(p, "playerGlowEnabled", playerGlowEnabled);
 
         try {
             Files.createDirectories(CONFIG_PATH.getParent());
             try (OutputStream out = Files.newOutputStream(CONFIG_PATH)) {
-                p.store(out, "Movement V 2.1 Config");
+                p.store(out, "Movement V 2.3 Config");
             }
         } catch (IOException ignored) {
         }
