@@ -25,6 +25,7 @@ public final class LavaSpoofState {
     public enum Phase {
         IDLE,
         SURFACE_HOLD,
+        GROUND_TAKEOFF,
         FIREWORK_WAIT,
         GOING_OUT,
         HOLDING,
@@ -40,6 +41,9 @@ public final class LavaSpoofState {
     public static boolean jumpPressedThisTick = false;
     public static boolean openConfigNextTick = false;
 
+    public static boolean sendingInternalPacket = false;
+    public static boolean sendingInternalUseItem = false;
+
     public static Level activeLevel = null;
     public static Level lastLevel = null;
 
@@ -48,11 +52,11 @@ public final class LavaSpoofState {
     public static boolean wasOnGround = true;
     public static double spoofedFallAccum = 0.0;
     public static double lastTrackedY = Double.NaN;
-    public static boolean sendingInternalPacket = false;
 
     public static Vec3 startPos = Vec3.ZERO;
     public static Vec3 lastSentPos = Vec3.ZERO;
     public static Vec3 surfaceTakeoffPos = Vec3.ZERO;
+    public static InteractionHand fireworkHand = null;
     public static List<Vec3> path = Collections.emptyList();
     public static int stepIndex = 0;
     public static int waitTicks = 0;
@@ -63,17 +67,20 @@ public final class LavaSpoofState {
         return phase != Phase.IDLE;
     }
 
-    public static void startSurfaceTakeoff(Level level, Vec3 takeoffPos) {
+    public static void startSurfaceTakeoff(Level level, Vec3 takeoffPos, InteractionHand hand) {
         activeLevel = level;
         surfaceTakeoffPos = takeoffPos;
         lastSentPos = takeoffPos;
+        fireworkHand = hand;
         waitTicks = ModConfig.holdTicks;
         phase = Phase.SURFACE_HOLD;
     }
 
-    public static void startFireworkWait(Level level) {
+    public static void startGroundTakeoff(Level level, InteractionHand hand) {
         activeLevel = level;
-        phase = Phase.FIREWORK_WAIT;
+        fireworkHand = hand;
+        waitTicks = 0;
+        phase = Phase.GROUND_TAKEOFF;
     }
 
     public static void startDeepSpoof(Level level, Vec3 start, List<Vec3> waypoints) {
@@ -102,6 +109,7 @@ public final class LavaSpoofState {
     public static void reset() {
         phase = Phase.IDLE;
         activeLevel = null;
+        fireworkHand = null;
         path = Collections.emptyList();
         stepIndex = 0;
         waitTicks = 0;
@@ -142,9 +150,9 @@ public final class LavaSpoofState {
 
         double surfaceY = Double.NaN;
         double startFloor = Math.floor(start.y * 4.0) * 0.25;
-        for (int i = 1; i <= 12; i++) {
+        for (int i = 1; i <= 16; i++) {
             double y = startFloor + i * 0.25;
-            if (y - start.y > 2.6) {
+            if (y - start.y > 3.5) {
                 break;
             }
             AABB testBox = boxAt(baseBox, start, start.x, y, start.z);
