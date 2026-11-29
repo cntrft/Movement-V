@@ -39,24 +39,11 @@ public abstract class EntityMixin {
         }
     }
 
-    @Inject(method = "isPushedByFluid", at = @At("HEAD"), cancellable = true)
-    private void disableFluidPush(CallbackInfoReturnable<Boolean> cir) {
-        if (ModConfig.noFluidPushEnabled && (Object) this instanceof LocalPlayer) {
-            cir.setReturnValue(false);
-        }
-    }
-
+    // Шаг для неживого транспорта (лодки); для игрока и лошадей работает в LivingEntityMixin
     @Inject(method = "maxUpStep", at = @At("RETURN"), cancellable = true)
-    private void applyStepHeight(CallbackInfoReturnable<Float> cir) {
+    private void applyBoatStepHeight(CallbackInfoReturnable<Float> cir) {
         Entity self = (Entity) (Object) this;
-        if (self instanceof LocalPlayer player) {
-            if (ModConfig.stepEnabled && !player.isShiftKeyDown()) {
-                float custom = ModConfig.stepHeightTenths / 10.0F;
-                if (custom > cir.getReturnValueF()) {
-                    cir.setReturnValue(custom);
-                }
-            }
-        } else if (ModConfig.entityStepEnabled && self.getControllingPassenger() instanceof LocalPlayer) {
+        if (ModConfig.entityStepEnabled && self.getControllingPassenger() instanceof LocalPlayer) {
             if (cir.getReturnValueF() < 1.1F) {
                 cir.setReturnValue(1.1F);
             }
