@@ -2,10 +2,12 @@ package org.lavaelytraunfix.mixin;
 
 import net.minecraft.client.Minecraft;
 import org.lavaelytraunfix.ModConfig;
+import org.lavaelytraunfix.MovementFeatures;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(Minecraft.class)
 public abstract class MinecraftMixin {
@@ -14,6 +16,22 @@ public abstract class MinecraftMixin {
     private void cancelVanillaPickBlock(CallbackInfo ci) {
         Minecraft mc = (Minecraft) (Object) this;
         if (ModConfig.middleClickExtraEnabled && mc.player != null && mc.gui.screen() == null) {
+            ci.cancel();
+        }
+    }
+
+    @Inject(method = "startAttack", at = @At("HEAD"), cancellable = true, require = 0)
+    private void onStartAttackTpHit(CallbackInfoReturnable<Boolean> cir) {
+        Minecraft mc = (Minecraft) (Object) this;
+        if (MovementFeatures.tryTpHitAttack(mc)) {
+            cir.setReturnValue(false);
+        }
+    }
+
+    @Inject(method = "startUseItem", at = @At("HEAD"), cancellable = true, require = 0)
+    private void onStartUseItemTpHit(CallbackInfo ci) {
+        Minecraft mc = (Minecraft) (Object) this;
+        if (MovementFeatures.tryTpHitInteract(mc)) {
             ci.cancel();
         }
     }
