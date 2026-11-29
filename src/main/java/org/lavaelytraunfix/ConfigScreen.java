@@ -33,7 +33,6 @@ public class ConfigScreen extends Screen {
         int colW = 156;
         int rightX = leftX + colW + 4;
 
-        // 7 вкладок по ширине меню (44 * 7 + 2 * 6 = 320)
         int tabW = 44;
         int tabStartX = cx - (tabW * TAB_NAMES.length + 2 * (TAB_NAMES.length - 1)) / 2;
         for (int i = 0; i < TAB_NAMES.length; i++) {
@@ -67,6 +66,8 @@ public class ConfigScreen extends Screen {
                         if (BlinkState.active) {
                             BlinkState.flush(Minecraft.getInstance().player);
                         }
+                        AirFreezeState.disable();
+                        BedrockBreaker.reset();
                         ModConfig.enforceAntiMovedWrongly();
                         LavaSpoofState.reset();
                     }
@@ -247,6 +248,18 @@ public class ConfigScreen extends Screen {
                 "Увеличивает высоту прыжка, чтобы перепрыгивать заборы и уступы.",
                 true, () -> ModConfig.highJumpEnabled, () -> ModConfig.highJumpEnabled = !ModConfig.highJumpEnabled, jumpSlider);
         this.addRenderableWidget(jumpSlider);
+
+        boolean freezeBlocked = ModConfig.antiMovedWronglyEnabled;
+        Button freezeBtn = Button.builder(formatToggle("Зависание (Air Freeze)", AirFreezeState.active), b -> {
+            AirFreezeState.toggle(Minecraft.getInstance().player);
+            b.setMessage(formatToggle("Зависание (Air Freeze)", AirFreezeState.active));
+        }).bounds(leftX, y + 156, totalW, 20).build();
+        freezeBtn.active = !freezeBlocked;
+        freezeBtn.setTooltip(buildTooltip(
+                "Замораживает пакеты движения и удерживает в воздухе (удобно над лавой/бездной). Также работает по клавише и команде .freeze.",
+                freezeBlocked
+        ));
+        this.addRenderableWidget(freezeBtn);
     }
 
     private void buildFluidTab(int leftX, int rightX, int colW, int totalW, int y) {
@@ -279,6 +292,10 @@ public class ConfigScreen extends Screen {
                 "Увеличивает скорость плавания в воде и лаве.",
                 true, () -> ModConfig.fluidSpeedEnabled, () -> ModConfig.fluidSpeedEnabled = !ModConfig.fluidSpeedEnabled, fluidSlider);
         this.addRenderableWidget(fluidSlider);
+
+        addToggle(leftX, y + 72, totalW, "Тягун на суше (Water-Dip)",
+                "При отпускании трезубца с Тягуном на суше пакетно ныряет в ближайшую воду (до 18 бл.) и запускает рывок.",
+                true, () -> ModConfig.waterDipRiptideEnabled, () -> ModConfig.waterDipRiptideEnabled = !ModConfig.waterDipRiptideEnabled);
     }
 
     private void buildDefenseTab(int leftX, int rightX, int colW, int totalW, int y) {
@@ -574,12 +591,22 @@ public class ConfigScreen extends Screen {
                 "Пишет в клиентский чат координаты и направление создания Визера, смерти Дракона, портала в Энд и молний.",
                 false, () -> ModConfig.globalEventsEnabled, () -> ModConfig.globalEventsEnabled = !ModConfig.globalEventsEnabled);
 
+        addToggle(leftX, y + 110, colW, "XCarry (4 слота)",
+                "Оставляет предметы в 4 слотах крафта 2×2 после закрытия инвентаря (отменяет пакет закрытия).",
+                false, () -> ModConfig.xCarryEnabled, () -> ModConfig.xCarryEnabled = !ModConfig.xCarryEnabled);
+
+        addToggle(rightX, y + 110, colW, "Ломатель бедрока",
+                "Ломает бедрок под прицелом по 1 нажатию назначенной клавиши (нужны Поршень, Рычаг и Кирка в хотбаре; команда .bb).",
+                false, () -> ModConfig.bedrockBreakerEnabled, () -> ModConfig.bedrockBreakerEnabled = !ModConfig.bedrockBreakerEnabled);
+
         Button buildBtn = Button.builder(Component.literal("Профиль: Стройка"), b -> {
             if (BlinkState.active) BlinkState.flush(Minecraft.getInstance().player);
+            AirFreezeState.disable();
+            BedrockBreaker.reset();
             ModConfig.applyBuildPreset();
             ModConfig.save();
             this.rebuildWidgets();
-        }).bounds(leftX, y + 114, colW, 20).build();
+        }).bounds(leftX, y + 134, colW, 20).build();
         buildBtn.setTooltip(Tooltip.create(Component.literal(
                 "Набор для стройки: SafeWalk, быстрый присед, тормоз на элитрах, NoFall, нет коллизии, Gui Move и ракеты 15 бл/с."
         )));
@@ -587,10 +614,12 @@ public class ConfigScreen extends Screen {
 
         Button netherBtn = Button.builder(Component.literal("Профиль: Незер"), b -> {
             if (BlinkState.active) BlinkState.flush(Minecraft.getInstance().player);
+            AirFreezeState.disable();
+            BedrockBreaker.reset();
             ModConfig.applyNetherPreset();
             ModConfig.save();
             this.rebuildWidgets();
-        }).bounds(rightX, y + 114, colW, 20).build();
+        }).bounds(rightX, y + 134, colW, 20).build();
         netherBtn.setTooltip(Tooltip.create(Component.literal(
                 "Набор для Незера: взлёт из лавы, нет течения, анти-откид., нет коллизии, GUI в портале, спринт и ракеты 50 бл/с."
         )));
@@ -598,10 +627,12 @@ public class ConfigScreen extends Screen {
 
         Button travelBtn = Button.builder(Component.literal("Профиль: Полёт"), b -> {
             if (BlinkState.active) BlinkState.flush(Minecraft.getInstance().player);
+            AirFreezeState.disable();
+            BedrockBreaker.reset();
             ModConfig.applyTravelPreset();
             ModConfig.save();
             this.rebuildWidgets();
-        }).bounds(leftX, y + 136, colW, 20).build();
+        }).bounds(leftX, y + 156, colW, 20).build();
         travelBtn.setTooltip(Tooltip.create(Component.literal(
                 "Набор для перелётов: взлёт с воды/земли, автораскрытие, анти-удар стен, нет голода, быстрое плавание и HUD."
         )));
@@ -609,10 +640,12 @@ public class ConfigScreen extends Screen {
 
         Button offBtn = Button.builder(Component.literal("§cВыкл всё (" + ModConfig.countActiveFeatures() + ")"), b -> {
             if (BlinkState.active) BlinkState.flush(Minecraft.getInstance().player);
+            AirFreezeState.disable();
+            BedrockBreaker.reset();
             ModConfig.disableAll();
             ModConfig.save();
             this.rebuildWidgets();
-        }).bounds(rightX, y + 136, colW, 20).build();
+        }).bounds(rightX, y + 156, colW, 20).build();
         offBtn.setTooltip(Tooltip.create(Component.literal(
                 "Мгновенно отключает все функции (режим «Без moved wrongly» остаётся как был)."
         )));
