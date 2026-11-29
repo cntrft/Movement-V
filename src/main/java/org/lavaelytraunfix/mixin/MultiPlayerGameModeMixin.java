@@ -3,7 +3,10 @@ package org.lavaelytraunfix.mixin;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.InteractionHand;
@@ -38,6 +41,15 @@ import java.util.Locale;
 public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
 
     @Shadow
+    private int destroyDelay;
+
+    @Shadow
+    private float destroyProgress;
+
+    @Shadow
+    private boolean isDestroying;
+
+    @Shadow
     private void ensureHasSentCarriedItem() {
     }
 
@@ -59,6 +71,33 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
     @Override
     public void vv$syncCarriedItem() {
         this.ensureHasSentCarriedItem();
+    }
+
+    @Inject(method = "startDestroyBlock", at = @At("TAIL"), require = 0)
+    private void onStartDestroyBlockTail(BlockPos pos, Direction direction, CallbackInfoReturnable<Boolean> cir) {
+        if (ModConfig.noBreakDelayEnabled) {
+            this.destroyDelay = 0;
+        }
+    }
+
+    @Inject(method = "continueDestroyBlock", at = @At("TAIL"), require = 0)
+    private void onContinueDestroyBlockTail(BlockPos pos, Direction direction, CallbackInfoReturnable<Boolean> cir) {
+        if (ModConfig.noBreakDelayEnabled) {
+            this.destroyDelay = 0;
+        }
+        if (ModConfig.speedMineEnabled && this.isDestroying) {
+            float threshold = ModConfig.clamp(ModConfig.speedMinePercent, 70, 100) / 100.0F;
+            if (this.destroyProgress >= threshold && this.destroyProgress < 1.0F) {
+                LocalPlayer lp = net.minecraft.client.Minecraft.getInstance().player;
+                if (lp != null && lp.connection != null) {
+                    lp.connection.send(new ServerboundPlayerActionPacket(
+                            ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK, pos, direction
+                    ));
+                    this.destroyProgress = 1.0F;
+                    this.destroyDelay = 0;
+                }
+            }
+        }
     }
 
     @Inject(method = "attack", at = @At("HEAD"), cancellable = true)

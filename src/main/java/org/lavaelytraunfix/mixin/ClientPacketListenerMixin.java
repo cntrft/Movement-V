@@ -6,6 +6,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.protocol.game.ClientboundExplodePacket;
 import net.minecraft.network.protocol.game.ClientboundLevelEventPacket;
+import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.network.protocol.game.ClientboundSoundPacket;
 import net.minecraft.world.phys.Vec3;
@@ -29,11 +30,41 @@ public abstract class ClientPacketListenerMixin {
     private Vec3 mv$savedExplosionVelocity = null;
     @Unique
     private long mv$lastThunderMs = 0L;
+    @Unique
+    private float mv$noRotateYaw = Float.NaN;
+    @Unique
+    private float mv$noRotatePitch = Float.NaN;
 
     @Inject(method = "sendChat", at = @At("HEAD"), cancellable = true)
     private void interceptClientCommands(String message, CallbackInfo ci) {
         if (ChatCommands.handle(message)) {
             ci.cancel();
+        }
+    }
+
+    @Inject(method = "handleMovePlayer", at = @At("HEAD"), require = 0)
+    private void beforeHandleMovePlayerNoRotate(ClientboundPlayerPositionPacket packet, CallbackInfo ci) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.isSameThread() && ModConfig.noRotateEnabled && mc.player != null) {
+            this.mv$noRotateYaw = mc.player.getYRot();
+            this.mv$noRotatePitch = mc.player.getXRot();
+        } else {
+            this.mv$noRotateYaw = Float.NaN;
+        }
+    }
+
+    @Inject(method = "handleMovePlayer", at = @At("TAIL"), require = 0)
+    private void afterHandleMovePlayerNoRotate(ClientboundPlayerPositionPacket packet, CallbackInfo ci) {
+        if (Float.isNaN(this.mv$noRotateYaw)) {
+            return;
+        }
+        float yaw = this.mv$noRotateYaw;
+        float pitch = this.mv$noRotatePitch;
+        this.mv$noRotateYaw = Float.NaN;
+        LocalPlayer player = Minecraft.getInstance().player;
+        if (player != null && ModConfig.noRotateEnabled) {
+            player.setYRot(yaw);
+            player.setXRot(pitch);
         }
     }
 

@@ -8,6 +8,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import org.lavaelytraunfix.KillAura;
 import org.lavaelytraunfix.LavaSpoofState;
 import org.lavaelytraunfix.ModConfig;
 import org.lavaelytraunfix.MovementFeatures;
@@ -24,6 +25,8 @@ public abstract class LocalPlayerMixin {
 
     @Unique
     private float mv$savedSendPitch = Float.NaN;
+    @Unique
+    private float mv$savedSendYaw = Float.NaN;
     
     @Inject(method = "aiStep", at = @At("HEAD"))
     private void onAiStepHead(CallbackInfo ci) {
@@ -106,8 +109,13 @@ public abstract class LocalPlayerMixin {
                 }
             }
 
-            // Скрытый оптимальный угол для сервера во время Элитры-прыжков
-            if (MovementFeatures.isElytraBouncing(player)) {
+            // Скрытый серверный поворот для KillAura (совместим с GrimAC)
+            if (KillAura.rotationActive && ModConfig.auraEnabled) {
+                this.mv$savedSendYaw = player.getYRot();
+                this.mv$savedSendPitch = player.getXRot();
+                player.setYRot(KillAura.serverYaw);
+                player.setXRot(KillAura.serverPitch);
+            } else if (MovementFeatures.isElytraBouncing(player)) {
                 this.mv$savedSendPitch = player.getXRot();
                 player.setXRot(MovementFeatures.BOUNCE_OPTIMAL_PITCH);
             }
@@ -397,6 +405,10 @@ public abstract class LocalPlayerMixin {
     @Inject(method = "sendPosition", at = @At("TAIL"))
     private void afterSendPosition(CallbackInfo ci) {
         LocalPlayer player = (LocalPlayer) (Object) this;
+        if (!Float.isNaN(this.mv$savedSendYaw)) {
+            player.setYRot(this.mv$savedSendYaw);
+            this.mv$savedSendYaw = Float.NaN;
+        }
         if (!Float.isNaN(this.mv$savedSendPitch)) {
             player.setXRot(this.mv$savedSendPitch);
             this.mv$savedSendPitch = Float.NaN;
