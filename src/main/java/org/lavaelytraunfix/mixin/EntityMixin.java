@@ -2,8 +2,10 @@ package org.lavaelytraunfix.mixin;
 
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
+import org.lavaelytraunfix.FreeCameraState;
 import org.lavaelytraunfix.ModConfig;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -14,6 +16,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(Entity.class)
 public abstract class EntityMixin {
+
+    @Inject(method = "turn", at = @At("HEAD"), cancellable = true)
+    private void redirectThirdPersonCameraTurn(double yRot, double xRot, CallbackInfo ci) {
+        if ((Object) this instanceof LocalPlayer player && FreeCameraState.isActiveFor(player)) {
+            FreeCameraState.onMouseTurn(player, yRot, xRot);
+            ci.cancel();
+        }
+    }
 
     @Inject(method = "push(Lnet/minecraft/world/entity/Entity;)V", at = @At("HEAD"), cancellable = true)
     private void disableEntityPush(Entity other, CallbackInfo ci) {
@@ -39,7 +49,6 @@ public abstract class EntityMixin {
         }
     }
 
-    // Шаг для неживого транспорта (лодки); для игрока и лошадей работает в LivingEntityMixin
     @Inject(method = "maxUpStep", at = @At("RETURN"), cancellable = true)
     private void applyBoatStepHeight(CallbackInfoReturnable<Float> cir) {
         Entity self = (Entity) (Object) this;
@@ -50,30 +59,64 @@ public abstract class EntityMixin {
         }
     }
 
+    @Inject(method = "isDiscrete", at = @At("HEAD"), cancellable = true)
+    private void showSneakingPlayerNametag(CallbackInfoReturnable<Boolean> cir) {
+        if (ModConfig.playerNamesEnabled
+                && (Object) this instanceof Player
+                && !((Object) this instanceof LocalPlayer)) {
+            cir.setReturnValue(false);
+        }
+    }
+
+    @Inject(method = "isCurrentlyGlowing", at = @At("HEAD"), cancellable = true)
+    private void applyPlayerSpectralGlow(CallbackInfoReturnable<Boolean> cir) {
+        if (ModConfig.playerGlowEnabled
+                && (Object) this instanceof Player player
+                && !(player instanceof LocalPlayer)
+                && !player.isSpectator()) {
+            cir.setReturnValue(true);
+        }
+    }
+
+    @Inject(method = "shouldRenderAtSqrDistance", at = @At("HEAD"), cancellable = true)
+    private void extendPlayerRenderDistance(double distance, CallbackInfoReturnable<Boolean> cir) {
+        if ((ModConfig.playerNamesEnabled || ModConfig.playerGlowEnabled)
+                && (Object) this instanceof Player
+                && !((Object) this instanceof LocalPlayer)) {
+            cir.setReturnValue(true);
+        }
+    }
+
     @ModifyVariable(method = "moveRelative", at = @At("HEAD"), argsOnly = true)
-    private Vec3 boostSneakAndItemUse(Vec3 relative) {
+    private Vec3 modifyRelativeMovement(Vec3 relative) {
         if (!((Object) this instanceof LocalPlayer player)
                 || player.input == null
                 || player.isPassenger()) {
             return relative;
         }
 
+        Vec3 result = relative;
         boolean boostSneak = ModConfig.fastSneakEnabled && player.isShiftKeyDown();
         boolean boostItem = ModConfig.noSlowEnabled && player.isUsingItem()
                 && (!player.isShiftKeyDown() || ModConfig.fastSneakEnabled);
-        if (!boostSneak && !boostItem) {
-            return relative;
+        if ((boostSneak || boostItem) && (result.x * result.x + result.z * result.z >= 1.0e-6)) {
+            double rx = (player.input.keyPresses.left() ? 1.0 : 0.0) - (player.input.keyPresses.right() ? 1.0 : 0.0);
+            double rz = (player.input.keyPresses.forward() ? 1.0 : 0.0) - (player.input.keyPresses.backward() ? 1.0 : 0.0);
+            if (rx != 0.0 || rz != 0.0) {
+                result = new Vec3(rx, result.y, rz);
+            }
         }
 
-        if (relative.x * relative.x + relative.z * relative.z < 1.0e-6) {
-            return relative;
+        if (FreeCameraState.isCameraRelativeMove(player)
+                && (result.x * result.x + result.z * result.z >= 1.0e-6)) {
+            double rad = Math.toRadians(FreeCameraState.camYaw - player.getYRot());
+            double sin = Math.sin(rad);
+            double cos = Math.cos(rad);
+            double newX = result.x * cos - result.z * sin;
+            double newZ = result.z * cos + result.x * sin;
+            result = new Vec3(newX, result.y, newZ);
         }
 
-        double rx = (player.input.keyPresses.left() ? 1.0 : 0.0) - (player.input.keyPresses.right() ? 1.0 : 0.0);
-        double rz = (player.input.keyPresses.forward() ? 1.0 : 0.0) - (player.input.keyPresses.backward() ? 1.0 : 0.0);
-        if (rx == 0.0 && rz == 0.0) {
-            return relative;
-        }
-        return new Vec3(rx, relative.y, rz);
+        return result;
     }
 }
