@@ -9,6 +9,8 @@ public class MovementVClient implements ClientModInitializer {
     public static KeyMapping OPEN_MENU_KEY;
     public static KeyMapping BLINK_KEY;
     public static KeyMapping PEARL_PHASE_KEY;
+    public static KeyMapping AIR_FREEZE_KEY;
+    public static KeyMapping BEDROCK_BREAKER_KEY;
 
     @Override
     public void onInitializeClient() {
@@ -26,6 +28,18 @@ public class MovementVClient implements ClientModInitializer {
         ));
         PEARL_PHASE_KEY = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.movementv.pearl_phase",
+                InputConstants.Type.KEYBOARD,
+                InputConstants.UNKNOWN.getValue(),
+                KeyMapping.Category.MOVEMENT
+        ));
+        AIR_FREEZE_KEY = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.movementv.air_freeze",
+                InputConstants.Type.KEYBOARD,
+                InputConstants.UNKNOWN.getValue(),
+                KeyMapping.Category.MOVEMENT
+        ));
+        BEDROCK_BREAKER_KEY = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.movementv.bedrock_breaker",
                 InputConstants.Type.KEYBOARD,
                 InputConstants.UNKNOWN.getValue(),
                 KeyMapping.Category.MOVEMENT
