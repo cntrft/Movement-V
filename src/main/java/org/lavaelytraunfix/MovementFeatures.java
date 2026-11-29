@@ -3,9 +3,8 @@ package org.lavaelytraunfix;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
-import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffects;
@@ -14,16 +13,18 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.equipment.Equippable;
-import net.minecraft.world.level.Level;
-import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import java.lang.reflect.Method;
 
 public final class MovementFeatures {
+    public static final float BOUNCE_OPTIMAL_PITCH = 78.0F;
+
     private static int autoBoostCooldown = 0;
     private static int swapCooldown = 0;
+    private static int groundedTicks = 0;
+    private static int lastArmorSlot = -1;
     private static int hoverAntiKickTicks = 0;
     private static int boatAntiKickTicks = 0;
     private static int hudTicks = 0;
@@ -43,6 +44,7 @@ public final class MovementFeatures {
     public static void resetCounters() {
         autoBoostCooldown = 0;
         swapCooldown = 0;
+        groundedTicks = 0;
         hoverAntiKickTicks = 0;
         boatAntiKickTicks = 0;
         hudTicks = 0;
@@ -50,10 +52,26 @@ public final class MovementFeatures {
         prevOnGroundForReverse = false;
     }
 
+    public static boolean isElytraBouncing(LocalPlayer player) {
+        if (!ModConfig.elytraBounceEnabled
+                || LavaSpoofState.isActive()
+                || player == null
+                || !player.isAlive()
+                || player.isPassenger()
+                || player.getAbilities().flying
+                || player.isInWater()
+                || player.isInLava()
+                || player.input == null
+                || !player.input.keyPresses.jump()
+                || Minecraft.getInstance().gui.screen() != null) {
+            return false;
+        }
+        return LavaSpoofState.hasUsableElytra(player);
+    }
+
     public static void onAiStepTail(LocalPlayer player) {
         Minecraft mc = Minecraft.getInstance();
 
-       // Отложенное открытие меню по команде .mv или по назначенной клавише
         if (LavaSpoofState.openConfigNextTick) {
             LavaSpoofState.openConfigNextTick = false;
             mc.gui.setScreen(new ConfigScreen(null));
@@ -65,7 +83,6 @@ public final class MovementFeatures {
             }
         }
 
-        // Обновляем состояние нажатия прыжка ровно 1 раз за тик
         boolean jumpDown = player.input != null && player.input.keyPresses.jump();
         boolean jumpPressed = jumpDown && !LavaSpoofState.wasJumping;
         LavaSpoofState.wasJumping = jumpDown;
@@ -76,13 +93,19 @@ public final class MovementFeatures {
         if (swapCooldown > 0) swapCooldown--;
 
         if (!player.isAlive()) {
+            groundedTicks = 0;
             prevOnGroundForReverse = false;
             return;
         }
 
+        if (player.onGround() && !player.isFallFlying() && !jumpDown) {
+            groundedTicks = Math.min(groundedTicks + 1, 20);
+        } else {
+            groundedTicks = 0;
+        }
+
         boolean screenOpen = mc.gui.screen() != null;
 
-        // Во время активной пакетной подмены не вмешиваемся в физику
         if (!LavaSpoofState.isActive()) {
             handleAlwaysSprint(player);
             handleFluidFeatures(player, jumpDown);
@@ -126,56 +149,14 @@ public final class MovementFeatures {
         boolean shiftDown = player.input != null && player.input.keyPresses.shift();
         boolean forward = player.input != null && player.input.keyPresses.forward();
 
-        // 1. Ходьба по воде и лаве (Jesus)
-        if (ModConfig.jesusEnabled && !shiftDown) {
-            Level level = player.level();
-            if (inWater || inLava) {
-                BlockPos feet = player.blockPosition();
-                FluidState aboveFluid = level.getFluidState(feet.above());
-                if (!aboveFluid.isEmpty()) {
-                    Vec3 dm = player.getDeltaMovement();
-                    player.setDeltaMovement(dm.x, Math.max(dm.y, 0.14), dm.z);
-                } else {
-                    FluidState feetFluid = level.getFluidState(feet);
-                    if (!feetFluid.isEmpty()) {
-                        double surfaceY = feet.getY() + feetFluid.getHeight(level, feet);
-                        if (player.getY() < surfaceY + 0.05) {
-                            player.setPos(player.getX(), surfaceY, player.getZ());
-                        }
-                        Vec3 dm = player.getDeltaMovement();
-                        if (jumpDown) {
-                            triggerJump(player);
-                        } else {
-                            player.setDeltaMovement(dm.x, 0.0, dm.z);
-                            player.setOnGround(true);
-                            player.resetFallDistance();
-                        }
-                    }
-                }
-                return;
-            } else {
-                BlockPos below = BlockPos.containing(player.getX(), player.getY() - 0.12, player.getZ());
-                FluidState belowFluid = level.getFluidState(below);
-                FluidState curFluid = level.getFluidState(player.blockPosition());
-                Vec3 dm = player.getDeltaMovement();
-                if (!belowFluid.isEmpty() && curFluid.isEmpty() && dm.y <= 0.0) {
-                    double surfaceY = below.getY() + belowFluid.getHeight(level, below);
-                    if (player.getY() <= surfaceY + 0.15) {
-                        player.setPos(player.getX(), surfaceY, player.getZ());
-                        if (jumpDown) {
-                            triggerJump(player);
-                        } else {
-                            player.setDeltaMovement(dm.x, 0.0, dm.z);
-                            player.setOnGround(true);
-                            player.resetFallDistance();
-                        }
-                        return;
-                    }
-                }
-            }
+        // 1. Всплытие на поверхность при включённом Jesus (сама опора работает в LiquidBlockMixin)
+        if (ModConfig.jesusEnabled && !shiftDown && (inWater || inLava)) {
+            Vec3 dm = player.getDeltaMovement();
+            player.setDeltaMovement(dm.x, Math.max(dm.y, 0.16), dm.z);
+            return;
         }
 
-        // 2. Авто-быстрое плавание в воде (поза дельфина)
+        // 2. Авто-быстрое плавание в воде
         if (ModConfig.autoFastSwimEnabled && inWater && forward && !shiftDown) {
             if (!player.isSprinting()) {
                 player.setSprinting(true);
@@ -217,7 +198,7 @@ public final class MovementFeatures {
         boolean shiftDown = player.input != null && player.input.keyPresses.shift();
         Vec3 moveDir = getHorizontalMoveDir(player);
 
-        // 1. Быстрые лестницы и зависание на лестнице без Shift
+        // 1. Быстрые лестницы и зависание без Shift
         if (ModConfig.fastClimbEnabled && player.onClimbable()) {
             Vec3 dm = player.getDeltaMovement();
             if (!shiftDown) {
@@ -237,28 +218,29 @@ public final class MovementFeatures {
         }
 
         // 3. Контроль в воздухе (Air Strafe)
-        if (ModConfig.airStrafeEnabled && !player.onGround() && !inFluid && !player.onClimbable()) {
+        if (ModConfig.airStrafeEnabled && !player.onGround() && !inFluid && !player.onClimbable()
+                && !isElytraBouncing(player)) {
             Vec3 dm = player.getDeltaMovement();
             double horizSpeed = Math.hypot(dm.x, dm.z);
             if (moveDir != null) {
                 double desired = Math.max(horizSpeed, player.isSprinting() ? 0.28 : 0.21);
                 player.setDeltaMovement(moveDir.x * desired, dm.y, moveDir.z * desired);
             } else if (horizSpeed > 0.02) {
-                // Точная остановка в воздухе без пролёта мимо блока
                 player.setDeltaMovement(dm.x * 0.55, dm.y, dm.z * 0.55);
             }
         }
 
-        // 4. Мгновенный спуск (Reverse Step)
-        if (ModConfig.reverseStepEnabled && prevOnGroundForReverse && !player.onGround()
-                && !jumpDown && !inFluid && !player.onClimbable() && !shiftDown) {
+        // 4. Плавный быстрый спуск (Reverse Step)
+        if (ModConfig.reverseStepEnabled && !player.onGround()
+                && !jumpDown && !inFluid && !player.onClimbable() && !shiftDown
+                && player.fallDistance < 2.0F) {
             Vec3 dm = player.getDeltaMovement();
-            if (dm.y <= 0.0 && dm.y > -0.6) {
+            if ((prevOnGroundForReverse || dm.y < -0.05) && dm.y <= 0.0 && dm.y > -0.45) {
                 AABB box = player.getBoundingBox();
-                boolean hasFloorBelow = !player.level().noCollision(player, box.move(0.0, -1.2, 0.0))
-                        && player.level().noCollision(player, box.move(0.0, -0.05, 0.0));
+                boolean hasFloorBelow = !player.level().noCollision(player, box.move(0.0, -1.5, 0.0))
+                        && player.level().noCollision(player, box.move(0.0, -0.04, 0.0));
                 if (hasFloorBelow) {
-                    player.setDeltaMovement(dm.x, -1.0, dm.z);
+                    player.setDeltaMovement(dm.x, Math.min(dm.y - 0.22, -0.42), dm.z);
                 }
             }
         }
@@ -268,7 +250,7 @@ public final class MovementFeatures {
                 && !shiftDown && !inFluid && moveDir != null) {
             AABB footCheck = player.getBoundingBox().move(0.0, -0.5, 0.0).inflate(-0.02, 0.0, -0.02);
             if (player.level().noCollision(player, footCheck)) {
-                triggerJump(player);
+                triggerJump(player, true);
             }
         }
     }
@@ -282,39 +264,45 @@ public final class MovementFeatures {
 
         boolean inFluid = player.isInWater() || player.isInLava();
 
-        // 1. Авто-замена элитр на нагрудник (Auto Elytra Swap)
-        if (ModConfig.autoElytraSwapEnabled && swapCooldown <= 0 && !screenOpen) {
+        // 1. Авто-броня (быстрое и чёткое переключение без задержек)
+        if (ModConfig.autoElytraSwapEnabled && !screenOpen) {
             handleAutoElytraSwap(player, jumpDown, jumpPressed, inFluid);
         }
 
         boolean hasElytra = LavaSpoofState.hasUsableElytra(player);
 
-        // 2. Автораскрытие при падении (Auto Deploy)
-        if (ModConfig.autoDeployEnabled && hasElytra && !player.isFallFlying()
-                && !player.onGround() && !inFluid
-                && player.fallDistance >= 3.0F && player.getDeltaMovement().y < -0.35) {
-            sendStartGlide(player);
+        // 2. Автораскрытие в последний момент (при необходимости само меняет нагрудник на элитры)
+        if (ModConfig.autoDeployEnabled && !player.isFallFlying() && !player.onGround()
+                && !inFluid && player.fallDistance >= 3.5F && player.getDeltaMovement().y < -0.35) {
+            handleLastMomentAutoDeploy(player);
+            hasElytra = LavaSpoofState.hasUsableElytra(player);
         }
 
-        // 3. Лёгкий взлёт с ровного места (Ground Takeoff: второе нажатие Space в воздухе)
-        if (ModConfig.groundTakeoffEnabled && !screenOpen && hasElytra
-                && jumpPressed && !player.onGround() && !player.isFallFlying() && !inFluid) {
-            sendStartGlide(player);
-            Vec3 look = player.getLookAngle();
-            double launchY = Math.max(0.45, look.y * 0.5 + 0.3);
-            player.setDeltaMovement(look.x * 0.6, launchY, look.z * 0.6);
-            if (LavaSpoofState.findFireworkHand(player) != null) {
-                LavaSpoofState.startFireworkWait(player.level());
+        // 3. Лёгкий взлёт с земли (2x Прыжок в воздухе -> пакетный взлёт + фейерверк через 2 тика)
+        if (ModConfig.groundTakeoffEnabled && !ModConfig.antiMovedWronglyEnabled
+                && !screenOpen && hasElytra && jumpPressed
+                && !player.onGround() && !player.isFallFlying() && !inFluid
+                && !ModConfig.elytraBounceEnabled) {
+            InteractionHand fwHand = LavaSpoofState.findFireworkHand(player);
+            LavaSpoofState.startGroundTakeoff(player.level(), fwHand);
+            return;
+        }
+
+        // 4. Элитры-прыжки (оптимальный скрытый угол 78° применяется в LivingEntityMixin/LocalPlayerMixin)
+        if (ModConfig.elytraBounceEnabled && !screenOpen && jumpDown && !inFluid) {
+            if (!hasElytra && ModConfig.autoElytraSwapEnabled) {
+                equipElytraNow(player);
+                hasElytra = LavaSpoofState.hasUsableElytra(player);
             }
-        }
-
-        // 4. Авто-прыжки на элитрах в тоннеле (Elytra Bounce)
-        if (ModConfig.elytraBounceEnabled && !screenOpen && hasElytra && jumpDown && !inFluid) {
-            if (player.onGround()) {
-                player.setSprinting(true);
-                triggerJump(player);
-            } else if (!player.isFallFlying() && player.getDeltaMovement().y < 0.25) {
-                sendStartGlide(player);
+            if (hasElytra) {
+                if (player.input != null && player.input.keyPresses.forward()) {
+                    player.setSprinting(true);
+                }
+                if (player.onGround()) {
+                    triggerJump(player, false);
+                } else if (!player.isFallFlying()) {
+                    sendStartGlide(player);
+                }
             }
         }
 
@@ -325,14 +313,14 @@ public final class MovementFeatures {
 
         // === Функции во время активного полёта на элитрах ===
 
-        // 5. Круиз-контроль угла (Pitch Lock)
-        if (ModConfig.pitchLockEnabled) {
+        // 5. Круиз-контроль угла (Pitch Lock) — не мешает Elytra Bounce
+        if (ModConfig.pitchLockEnabled && !isElytraBouncing(player)) {
             player.setXRot(ModConfig.pitchLockAngle);
         }
 
         boolean shiftDown = player.input != null && player.input.keyPresses.shift();
 
-        // 6. Полный контроль элитр (Elytra Control / Креатив-полёт)
+        // 6. Полный контроль элитр (Elytra Control)
         if (ModConfig.elytraControlEnabled) {
             double speed = ModConfig.elytraControlSpeedBps / 20.0;
             Vec3 moveDir = getHorizontalMoveDir(player);
@@ -346,7 +334,6 @@ public final class MovementFeatures {
                 vy = -speed * 0.65;
                 hoverAntiKickTicks = 0;
             } else {
-                // Микро-снижение раз в 40 тиков, чтобы ванильный сервер не кикал за "flying"
                 hoverAntiKickTicks++;
                 if (hoverAntiKickTicks >= 40) {
                     hoverAntiKickTicks = 0;
@@ -357,11 +344,13 @@ public final class MovementFeatures {
             }
             player.setDeltaMovement(vx, vy, vz);
         } else if (ModConfig.airBrakeEnabled && shiftDown) {
-            // 7. Тормоз и зависание в воздухе (Air Brake / Hover)
+            // 7. Резкий тормоз и зависание (работает и во время фейерверка через FireworkRocketEntityMixin)
             Vec3 dm = player.getDeltaMovement();
+            double nx = Math.abs(dm.x) < 0.06 ? 0.0 : dm.x * 0.18;
+            double nz = Math.abs(dm.z) < 0.06 ? 0.0 : dm.z * 0.18;
             hoverAntiKickTicks++;
-            double vy = (hoverAntiKickTicks % 40 == 0) ? -0.04 : Math.max(-0.02, dm.y * 0.4);
-            player.setDeltaMovement(dm.x * 0.55, vy, dm.z * 0.55);
+            double ny = (hoverAntiKickTicks % 40 == 0) ? -0.04 : (Math.abs(dm.y) < 0.05 ? 0.0 : dm.y * 0.18);
+            player.setDeltaMovement(nx, ny, nz);
         } else {
             hoverAntiKickTicks = 0;
         }
@@ -369,6 +358,7 @@ public final class MovementFeatures {
         // 8. Авто-фейерверк (Auto Boost)
         if (ModConfig.autoBoostEnabled && !ModConfig.elytraControlEnabled
                 && !(ModConfig.airBrakeEnabled && shiftDown)
+                && !isElytraBouncing(player)
                 && autoBoostCooldown <= 0 && !screenOpen) {
             double speedBps = player.getDeltaMovement().length() * 20.0;
             double threshold = ModConfig.uncapFireworkSpeed && ModConfig.maxFireworkSpeedBps > 0
@@ -378,7 +368,12 @@ public final class MovementFeatures {
                 InteractionHand hand = LavaSpoofState.findFireworkHand(player);
                 Minecraft mc = Minecraft.getInstance();
                 if (hand != null && mc.gameMode != null) {
-                    mc.gameMode.useItem(player, hand);
+                    LavaSpoofState.sendingInternalUseItem = true;
+                    try {
+                        mc.gameMode.useItem(player, hand);
+                    } finally {
+                        LavaSpoofState.sendingInternalUseItem = false;
+                    }
                     autoBoostCooldown = 25;
                 }
             }
@@ -398,6 +393,176 @@ public final class MovementFeatures {
         }
     }
 
+    private static void handleLastMomentAutoDeploy(LocalPlayer player) {
+        Vec3 dm = player.getDeltaMovement();
+        double fallSpeed = -dm.y;
+        double distToGround = measureDistanceToGround(player, 20.0);
+        // Минимально возможная высота раскрытия с запасом на пинг и смену брони
+        double triggerDist = Math.max(2.6, fallSpeed * 3.8 + 1.4);
+        if (distToGround > triggerDist) {
+            return;
+        }
+
+        if (!LavaSpoofState.hasUsableElytra(player)) {
+            equipElytraNow(player);
+        }
+        if (!LavaSpoofState.hasUsableElytra(player)) {
+            return;
+        }
+
+        sendStartGlide(player);
+        if (distToGround < 3.2) {
+            player.setDeltaMovement(dm.x, Math.max(dm.y, -0.22), dm.z);
+        }
+    }
+
+    private static double measureDistanceToGround(LocalPlayer player, double maxScan) {
+        AABB box = player.getBoundingBox();
+        for (double d = 0.25; d <= maxScan; d += 0.25) {
+            if (!player.level().noCollision(player, box.move(0.0, -d, 0.0))) {
+                return d;
+            }
+        }
+        return maxScan + 1.0;
+    }
+
+    private static void handleAutoElytraSwap(
+            LocalPlayer player, boolean jumpDown, boolean jumpPressed, boolean inFluid
+    ) {
+        if (swapCooldown > 0
+                || player.containerMenu != player.inventoryMenu
+                || !player.containerMenu.getCarried().isEmpty()) {
+            return;
+        }
+
+        ItemStack chest = player.getItemBySlot(EquipmentSlot.CHEST);
+        boolean wearingElytra = chest.has(DataComponents.GLIDER);
+
+        // В воздухе при нажатии пробела — сразу надеваем элитры и активируем полёт в том же тике
+        if (!wearingElytra && !player.onGround() && !inFluid && !player.isFallFlying() && jumpPressed) {
+            if (equipElytraNow(player)) {
+                swapCooldown = 4;
+                if (!ModConfig.groundTakeoffEnabled) {
+                    sendStartGlide(player);
+                }
+            }
+            return;
+        }
+
+        // На земле после 3 устойчивых тиков без зажатого пробела возвращаем нагрудник
+        if (wearingElytra && !player.isFallFlying() && groundedTicks >= 3) {
+            if (equipChestplateNow(player)) {
+                swapCooldown = 4;
+            }
+        }
+    }
+
+    public static boolean equipElytraNow(LocalPlayer player) {
+        if (LavaSpoofState.hasUsableElytra(player)) {
+            return true;
+        }
+        if (player.containerMenu != player.inventoryMenu || !player.containerMenu.getCarried().isEmpty()) {
+            return false;
+        }
+        int slot = findUsableElytraSlot(player);
+        if (slot != -1 && swapChestWithSlot(player, slot)) {
+            lastArmorSlot = slot;
+            return true;
+        }
+        return false;
+    }
+
+    public static boolean equipChestplateNow(LocalPlayer player) {
+        if (player.containerMenu != player.inventoryMenu || !player.containerMenu.getCarried().isEmpty()) {
+            return false;
+        }
+        int slot = findChestplateSlot(player);
+        return slot != -1 && swapChestWithSlot(player, slot);
+    }
+
+    private static int findUsableElytraSlot(LocalPlayer player) {
+        for (int i = 0; i < 36; i++) {
+            ItemStack st = player.getInventory().getItem(i);
+            if (st.has(DataComponents.GLIDER)
+                    && (!st.isDamageableItem() || st.getDamageValue() < st.getMaxDamage() - 1)) {
+                return i < 9 ? 36 + i : i;
+            }
+        }
+        return -1;
+    }
+
+    private static int findChestplateSlot(LocalPlayer player) {
+        // Сначала проверяем слот, куда ранее убрали нагрудник
+        if (lastArmorSlot >= 9 && lastArmorSlot <= 44) {
+            int invIdx = lastArmorSlot >= 36 ? lastArmorSlot - 36 : lastArmorSlot;
+            ItemStack st = player.getInventory().getItem(invIdx);
+            if (isChestplateItem(st)) {
+                return lastArmorSlot;
+            }
+        }
+        for (int i = 0; i < 36; i++) {
+            if (isChestplateItem(player.getInventory().getItem(i))) {
+                return i < 9 ? 36 + i : i;
+            }
+        }
+        return -1;
+    }
+
+    private static boolean isChestplateItem(ItemStack st) {
+        if (st.isEmpty() || st.has(DataComponents.GLIDER)) {
+            return false;
+        }
+        Equippable eq = st.get(DataComponents.EQUIPPABLE);
+        return eq != null && eq.slot() == EquipmentSlot.CHEST;
+    }
+
+    private static boolean swapChestWithSlot(LocalPlayer player, int containerSlot) {
+        MultiPlayerGameMode gm = Minecraft.getInstance().gameMode;
+        if (gm == null) {
+            return false;
+        }
+        ensureClickMethod();
+        if (cachedClickMethod == null || cachedPickupEnum == null) {
+            return false;
+        }
+        try {
+            int id = player.inventoryMenu.containerId;
+            boolean chestWasEmpty = player.getItemBySlot(EquipmentSlot.CHEST).isEmpty();
+            cachedClickMethod.invoke(gm, id, containerSlot, 0, cachedPickupEnum, player);
+            cachedClickMethod.invoke(gm, id, 6, 0, cachedPickupEnum, player);
+            if (!chestWasEmpty) {
+                cachedClickMethod.invoke(gm, id, containerSlot, 0, cachedPickupEnum, player);
+            }
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static void ensureClickMethod() {
+        if (clickLookupDone) {
+            return;
+        }
+        clickLookupDone = true;
+        for (Method m : MultiPlayerGameMode.class.getMethods()) {
+            Class<?>[] p = m.getParameterTypes();
+            if (p.length == 5
+                    && p[0] == int.class && p[1] == int.class && p[2] == int.class
+                    && p[3].isEnum()
+                    && Player.class.isAssignableFrom(p[4])) {
+                Object[] constants = p[3].getEnumConstants();
+                if (constants == null) continue;
+                for (Object c : constants) {
+                    if ("PICKUP".equals(((Enum<?>) c).name())) {
+                        cachedClickMethod = m;
+                        cachedPickupEnum = c;
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
     private static void handleVehicleFeatures(LocalPlayer player, boolean jumpDown) {
         if (!player.isPassenger()) {
             boatAntiKickTicks = 0;
@@ -411,22 +576,17 @@ public final class MovementFeatures {
         boolean shiftDown = player.input != null && player.input.keyPresses.shift();
         Vec3 moveDir = getHorizontalMoveDir(player);
 
-        // 1. Ускорение транспорта (Entity Speed)
         if (ModConfig.entitySpeedEnabled && moveDir != null) {
             double speed = 0.35 * (ModConfig.entitySpeedPercent / 100.0);
             Vec3 vdm = vehicle.getDeltaMovement();
             vehicle.setDeltaMovement(moveDir.x * speed, vdm.y, moveDir.z * speed);
         }
 
-        // 2. Полёт на лодке / транспорте (Boat Fly)
         if (ModConfig.boatFlyEnabled) {
             Vec3 vdm = vehicle.getDeltaMovement();
-            double vx = moveDir != null
-                    ? moveDir.x * (ModConfig.entitySpeedEnabled ? 0.35 * (ModConfig.entitySpeedPercent / 100.0) : 0.45)
-                    : vdm.x * 0.6;
-            double vz = moveDir != null
-                    ? moveDir.z * (ModConfig.entitySpeedEnabled ? 0.35 * (ModConfig.entitySpeedPercent / 100.0) : 0.45)
-                    : vdm.z * 0.6;
+            double horizSpeed = ModConfig.entitySpeedEnabled ? 0.35 * (ModConfig.entitySpeedPercent / 100.0) : 0.45;
+            double vx = moveDir != null ? moveDir.x * horizSpeed : vdm.x * 0.6;
+            double vz = moveDir != null ? moveDir.z * horizSpeed : vdm.z * 0.6;
             double vy;
             if (jumpDown && !shiftDown) {
                 vy = 0.35;
@@ -468,7 +628,7 @@ public final class MovementFeatures {
                 player.setYRot(player.getYRot() + 0.8F * afkSign);
                 afkSign = -afkSign;
                 if (player.onGround() && !player.isShiftKeyDown()) {
-                    triggerJump(player);
+                    triggerJump(player, false);
                 }
             }
         }
@@ -495,106 +655,10 @@ public final class MovementFeatures {
         ChatCommands.sendOverlay(text);
     }
 
-    private static void handleAutoElytraSwap(
-            LocalPlayer player, boolean jumpDown, boolean jumpPressed, boolean inFluid
-    ) {
-        if (player.containerMenu != player.inventoryMenu || !player.containerMenu.getCarried().isEmpty()) {
-            return;
-        }
-
-        ItemStack chest = player.getItemBySlot(EquipmentSlot.CHEST);
-        boolean wearingElytra = chest.has(DataComponents.GLIDER);
-
-        // В воздухе при прыжке или падении надеваем элитры
-        boolean wantElytra = !player.onGround() && !inFluid && !player.isFallFlying()
-                && (jumpPressed || (ModConfig.autoDeployEnabled && player.fallDistance >= 3.0F));
-        if (wantElytra && !wearingElytra) {
-            int slot = findUsableElytraSlot(player);
-            if (slot != -1 && swapChestWithSlot(player, slot)) {
-                swapCooldown = 15;
-            }
-            return;
-        }
-
-        // На земле (не в полёте) возвращаем нагрудник
-        if (player.onGround() && !player.isFallFlying() && !jumpDown && wearingElytra) {
-            int slot = findChestplateSlot(player);
-            if (slot != -1 && swapChestWithSlot(player, slot)) {
-                swapCooldown = 15;
-            }
-        }
-    }
-
-    private static int findUsableElytraSlot(LocalPlayer player) {
-        for (int i = 0; i < 36; i++) {
-            ItemStack st = player.getInventory().getItem(i);
-            if (st.has(DataComponents.GLIDER)
-                    && (!st.isDamageableItem() || st.getDamageValue() < st.getMaxDamage() - 1)) {
-                return i < 9 ? 36 + i : i;
-            }
-        }
-        return -1;
-    }
-
-    private static int findChestplateSlot(LocalPlayer player) {
-        for (int i = 0; i < 36; i++) {
-            ItemStack st = player.getInventory().getItem(i);
-            if (st.isEmpty() || st.has(DataComponents.GLIDER)) {
-                continue;
-            }
-            Equippable eq = st.get(DataComponents.EQUIPPABLE);
-            if (eq != null && eq.slot() == EquipmentSlot.CHEST) {
-                return i < 9 ? 36 + i : i;
-            }
-        }
-        return -1;
-    }
-
-    private static boolean swapChestWithSlot(LocalPlayer player, int containerSlot) {
-        MultiPlayerGameMode gm = Minecraft.getInstance().gameMode;
-        if (gm == null) {
-            return false;
-        }
-        ensureClickMethod();
-        if (cachedClickMethod == null || cachedPickupEnum == null) {
-            return false;
-        }
-        try {
-            int id = player.inventoryMenu.containerId;
-            cachedClickMethod.invoke(gm, id, containerSlot, 0, cachedPickupEnum, player);
-            cachedClickMethod.invoke(gm, id, 6, 0, cachedPickupEnum, player);
-            cachedClickMethod.invoke(gm, id, containerSlot, 0, cachedPickupEnum, player);
-            return true;
-        } catch (Throwable ignored) {
-            return false;
-        }
-    }
-
-    private static void ensureClickMethod() {
-        if (clickLookupDone) {
-            return;
-        }
-        clickLookupDone = true;
-        for (Method m : MultiPlayerGameMode.class.getMethods()) {
-            Class<?>[] p = m.getParameterTypes();
-            if (p.length == 5
-                    && p[0] == int.class && p[1] == int.class && p[2] == int.class
-                    && p[3].isEnum()
-                    && Player.class.isAssignableFrom(p[4])) {
-                Object[] constants = p[3].getEnumConstants();
-                if (constants == null) continue;
-                for (Object c : constants) {
-                    if ("PICKUP".equals(((Enum<?>) c).name())) {
-                        cachedClickMethod = m;
-                        cachedPickupEnum = c;
-                        return;
-                    }
-                }
-            }
-        }
-    }
-
-    private static void sendStartGlide(LocalPlayer player) {
+    public static void sendStartGlide(LocalPlayer player) {
+        player.connection.send(new ServerboundMovePlayerPacket.Pos(
+                player.getX(), player.getY(), player.getZ(), false, false
+        ));
         player.connection.send(new ServerboundPlayerCommandPacket(
                 player,
                 ServerboundPlayerCommandPacket.Action.START_FALL_FLYING
@@ -603,9 +667,9 @@ public final class MovementFeatures {
         player.startFallFlying();
     }
 
-    public static void triggerJump(LocalPlayer player) {
+    public static void triggerJump(LocalPlayer player, boolean allowHighJump) {
         double jumpY = 0.42;
-        if (ModConfig.highJumpEnabled) {
+        if (allowHighJump && ModConfig.highJumpEnabled) {
             jumpY *= (ModConfig.highJumpPercent / 100.0);
         }
         Vec3 dm = player.getDeltaMovement();
