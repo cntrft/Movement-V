@@ -25,7 +25,7 @@ public abstract class EntityRendererMixin<T extends Entity, S extends EntityRend
             return;
         }
         Minecraft mc = Minecraft.getInstance();
-        if (mc.options != null && mc.options.hideGui) {
+        if (mc.gui != null && mc.gui.hud.isHidden()) {
             return;
         }
 
