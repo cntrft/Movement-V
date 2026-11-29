@@ -183,8 +183,18 @@ public final class HudRenderer {
 
     public static List<String> buildHudLines(LocalPlayer player) {
         List<String> lines = new ArrayList<>();
+        if (BlinkState.active) {
+            double dist = player.position().distanceTo(BlinkState.startPos);
+            lines.add(String.format(
+                    Locale.US,
+                    "§e§l[BLINK] §fПак: %d §7| §f%.1fм",
+                    BlinkState.QUEUE.size(), dist
+            ));
+            if (!ModConfig.hudEnabled) {
+                return lines;
+            }
+        }
         lines.add("§bVVVariousTweaks §7(Вкл: §a" + ModConfig.countActiveFeatures() + "§7)");
-
         // 1. Скорость и угол
         if (ModConfig.hudSpeedEnabled) {
             double bps = player.getDeltaMovement().length() * 20.0;
