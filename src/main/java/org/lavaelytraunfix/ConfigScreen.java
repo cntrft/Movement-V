@@ -1,6 +1,7 @@
 package org.lavaelytraunfix;
 
 import net.minecraft.client.gui.components.AbstractSliderButton;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
@@ -336,7 +337,7 @@ public class ConfigScreen extends Screen {
                 "Показывает над хотбаром текущую скорость (бл/с), угол камеры и число активных функций.",
                 false, () -> ModConfig.hudEnabled, () -> ModConfig.hudEnabled = !ModConfig.hudEnabled);
 
-        // Камера (Better Third Person) и отображение игроков
+        // Камера (Better Third Person)
         addToggle(leftX, y + 66, colW, "3-е лицо (своб.)",
                 "Свободное вращение камеры на 360° от 3-го лица без поворота стоящего персонажа; WASD идёт относительно камеры.",
                 false, () -> ModConfig.freeThirdPersonEnabled, () -> {
@@ -350,20 +351,45 @@ public class ConfigScreen extends Screen {
                 "Убирает вид спереди из переключения F5 — оставляет только 1-е лицо и 3-е лицо со спины.",
                 false, () -> ModConfig.skipFrontThirdPersonEnabled, () -> ModConfig.skipFrontThirdPersonEnabled = !ModConfig.skipFrontThirdPersonEnabled);
 
-        addToggle(leftX, y + 88, colW, "Имена игроков",
-                "Убирает ограничение дальности показа ников игроков и показывает их даже при зажатом Shift.",
-                false, () -> ModConfig.playerNamesEnabled, () -> ModConfig.playerNamesEnabled = !ModConfig.playerNamesEnabled);
+        // Ники игроков + размер
+        IntSlider nameScaleSlider = new IntSlider(
+                rightX, y + 88, colW, 20, 50, 200,
+                () -> ModConfig.playerNameScalePercent,
+                v -> ModConfig.playerNameScalePercent = v,
+                v -> "Размер: " + v + "%",
+                "Дополнительный масштаб ников игроков (50%–200% поверх автоувеличения с дистанцией).",
+                false
+        );
+        nameScaleSlider.active = ModConfig.playerNamesEnabled;
+        addToggleWithChild(leftX, y + 88, colW, "Имена игроков",
+                "Крупные и яркие ники игроков на любом расстоянии, включая присевших и скрытых за стенами.",
+                false, () -> ModConfig.playerNamesEnabled, () -> ModConfig.playerNamesEnabled = !ModConfig.playerNamesEnabled, nameScaleSlider);
+        this.addRenderableWidget(nameScaleSlider);
 
-        addToggle(rightX, y + 88, colW, "Подсветка игр.",
-                "Подсвечивает других игроков контуром спектральной стрелы (почти не влияет на FPS).",
-                false, () -> ModConfig.playerGlowEnabled, () -> ModConfig.playerGlowEnabled = !ModConfig.playerGlowEnabled);
+        // Подсветка игроков + цвет свечения
+        Button glowColorBtn = Button.builder(
+                Component.literal("Цвет: " + ModConfig.getGlowColorName()),
+                b -> {
+                    ModConfig.cycleGlowColor();
+                    b.setMessage(Component.literal("Цвет: " + ModConfig.getGlowColorName()));
+                    ModConfig.save();
+                }
+        ).bounds(rightX, y + 110, colW, 20).build();
+        glowColorBtn.active = ModConfig.playerGlowEnabled;
+        glowColorBtn.setTooltip(Tooltip.create(Component.literal(
+                "Цвет спектрального контура игроков (не влияет на FPS). «Команда» — использовать цвет сервера."
+        )));
+        addToggleWithChild(leftX, y + 110, colW, "Подсветка игр.",
+                "Подсвечивает других игроков контуром спектральной стрелы выбранного цвета (не снижает FPS).",
+                false, () -> ModConfig.playerGlowEnabled, () -> ModConfig.playerGlowEnabled = !ModConfig.playerGlowEnabled, glowColorBtn);
+        this.addRenderableWidget(glowColorBtn);
 
         // Профили в 1 клик
         Button buildBtn = Button.builder(Component.literal("Профиль: Стройка"), b -> {
             ModConfig.applyBuildPreset();
             ModConfig.save();
             this.rebuildWidgets();
-        }).bounds(leftX, y + 114, colW, 20).build();
+        }).bounds(leftX, y + 134, colW, 20).build();
         buildBtn.setTooltip(Tooltip.create(Component.literal(
                 "Набор для стройки: SafeWalk, быстрый присед, тормоз на элитрах, NoFall, нет коллизии и ракеты 15 бл/с."
         )));
@@ -373,7 +399,7 @@ public class ConfigScreen extends Screen {
             ModConfig.applyNetherPreset();
             ModConfig.save();
             this.rebuildWidgets();
-        }).bounds(rightX, y + 114, colW, 20).build();
+        }).bounds(rightX, y + 134, colW, 20).build();
         netherBtn.setTooltip(Tooltip.create(Component.literal(
                 "Набор для Незера: взлёт из лавы, нет течения, анти-откид., нет коллизии, спринт и ракеты 50 бл/с."
         )));
@@ -383,7 +409,7 @@ public class ConfigScreen extends Screen {
             ModConfig.applyTravelPreset();
             ModConfig.save();
             this.rebuildWidgets();
-        }).bounds(leftX, y + 136, colW, 20).build();
+        }).bounds(leftX, y + 156, colW, 20).build();
         travelBtn.setTooltip(Tooltip.create(Component.literal(
                 "Набор для перелётов: взлёт с воды/земли, автораскрытие, анти-удар стен, нет голода, быстрое плавание и HUD."
         )));
@@ -393,7 +419,7 @@ public class ConfigScreen extends Screen {
             ModConfig.disableAll();
             ModConfig.save();
             this.rebuildWidgets();
-        }).bounds(rightX, y + 136, colW, 20).build();
+        }).bounds(rightX, y + 156, colW, 20).build();
         offBtn.setTooltip(Tooltip.create(Component.literal(
                 "Мгновенно отключает все функции (режим «Без moved wrongly» остаётся как был)."
         )));
@@ -409,7 +435,7 @@ public class ConfigScreen extends Screen {
 
     private void addToggleWithChild(
             int x, int y, int w, String label, String desc, boolean risky,
-            BooleanSupplier getter, Runnable toggle, AbstractSliderButton child
+            BooleanSupplier getter, Runnable toggle, AbstractWidget child
     ) {
         boolean blocked = risky && ModConfig.antiMovedWronglyEnabled;
         Button btn = Button.builder(formatToggle(label, getter.getAsBoolean()), b -> {
