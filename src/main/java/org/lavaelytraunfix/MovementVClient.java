@@ -16,5 +16,6 @@ public class MovementVClient implements ClientModInitializer {
                 InputConstants.UNKNOWN.getValue(),
                 KeyMapping.Category.MOVEMENT
         ));
+        HudRenderer.register();
     }
 }
