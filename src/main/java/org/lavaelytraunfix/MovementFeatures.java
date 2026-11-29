@@ -1003,8 +1003,8 @@ public final class MovementFeatures {
         lastAfkPitch = player.getXRot();
     }
 
-    private static void handleMiniHud(LocalPlayer player) {
-        if (!ModConfig.hudEnabled) {
+   private static void handleMiniHud(LocalPlayer player) {
+        if (!ModConfig.hudEnabled || HudRenderer.isNativeHudWorking()) {
             return;
         }
         hudTicks++;
@@ -1012,13 +1012,7 @@ public final class MovementFeatures {
             return;
         }
         hudTicks = 0;
-
-        double bps = player.getDeltaMovement().length() * 20.0;
-        String text = String.format(
-                "§bMovement V §7| §f%.1f бл/с §7| §fУгол: %.0f° §7| §aВкл: %d",
-                bps, player.getXRot(), ModConfig.countActiveFeatures()
-        );
-        ChatCommands.sendOverlay(text);
+        ChatCommands.sendOverlay(HudRenderer.buildCompactOverlayLine(player));
     }
 
     public static void sendStartGlide(LocalPlayer player) {
