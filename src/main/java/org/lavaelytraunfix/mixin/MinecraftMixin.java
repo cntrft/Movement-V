@@ -1,6 +1,7 @@
 package org.lavaelytraunfix.mixin;
 
 import net.minecraft.client.Minecraft;
+import org.lavaelytraunfix.GrimModules;
 import org.lavaelytraunfix.ModConfig;
 import org.lavaelytraunfix.MovementFeatures;
 import org.spongepowered.asm.mixin.Mixin;
@@ -31,7 +32,7 @@ public abstract class MinecraftMixin {
     @Inject(method = "startUseItem", at = @At("HEAD"), cancellable = true, require = 0)
     private void onStartUseItemTpHit(CallbackInfo ci) {
         Minecraft mc = (Minecraft) (Object) this;
-        if (MovementFeatures.tryTpHitInteract(mc)) {
+        if (MovementFeatures.tryTpHitInteract(mc) || GrimModules.tryGrimAirPlace(mc)) {
             ci.cancel();
         }
     }

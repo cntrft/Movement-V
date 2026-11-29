@@ -10,6 +10,7 @@ import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.network.protocol.game.ClientboundSoundPacket;
 import net.minecraft.world.phys.Vec3;
 import org.lavaelytraunfix.ChatCommands;
+import org.lavaelytraunfix.GrimModules;
 import org.lavaelytraunfix.ModConfig;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
@@ -36,7 +37,6 @@ public abstract class ClientPacketListenerMixin {
         }
     }
 
-    // Радар глобальных событий: Визер (1023), Дракон (1028), Портал в Энд (1038)
     @Inject(method = "handleLevelEvent", at = @At("HEAD"), require = 0)
     private void onGlobalLevelEvent(ClientboundLevelEventPacket packet, CallbackInfo ci) {
         Minecraft mc = Minecraft.getInstance();
@@ -56,7 +56,6 @@ public abstract class ClientPacketListenerMixin {
         reportGlobalEvent(mc.player, label, pos.getX(), pos.getY(), pos.getZ());
     }
 
-    // Радар молний по глобальному звуку грома
     @Inject(method = "handleSoundEvent", at = @At("HEAD"), require = 0)
     private void onGlobalSoundEvent(ClientboundSoundPacket packet, CallbackInfo ci) {
         Minecraft mc = Minecraft.getInstance();
@@ -89,7 +88,7 @@ public abstract class ClientPacketListenerMixin {
 
     @Unique
     private static String compassDirection(double dx, double dz) {
-        double deg = Math.toDegrees(Math.atan2(dx, -dz)); // 0 = Север (-Z), 90 = Восток (+X)
+        double deg = Math.toDegrees(Math.atan2(dx, -dz));
         if (deg < 0.0) deg += 360.0;
         String[] dirs = {"С", "СВ", "В", "ЮВ", "Ю", "ЮЗ", "З", "СЗ"};
         int idx = (int) Math.round(deg / 45.0) % 8;
@@ -99,11 +98,20 @@ public abstract class ClientPacketListenerMixin {
     @Inject(method = "handleSetEntityMotion", at = @At("HEAD"))
     private void beforeEntityMotion(ClientboundSetEntityMotionPacket packet, CallbackInfo ci) {
         Minecraft mc = Minecraft.getInstance();
-        if (!mc.isSameThread() || !ModConfig.antiVelocityEnabled || ModConfig.velocityPercent >= 100) {
+        if (!mc.isSameThread() || !ModConfig.antiVelocityEnabled) {
             return;
         }
         LocalPlayer player = mc.player;
-        if (player != null) {
+        if (player == null) {
+            return;
+        }
+        if (ModConfig.grimAcModeEnabled) {
+            if (GrimModules.canGrimSkipVelocity(player)) {
+                this.mv$savedMotionVelocity = player.getDeltaMovement();
+            }
+            return;
+        }
+        if (ModConfig.velocityPercent < 100) {
             this.mv$savedMotionVelocity = player.getDeltaMovement();
         }
     }
@@ -124,6 +132,11 @@ public abstract class ClientPacketListenerMixin {
         if (after == before) {
             return;
         }
+        if (ModConfig.grimAcModeEnabled) {
+            player.setDeltaMovement(Vec3.ZERO);
+            GrimModules.grimVelocityFreezeTicks = 2;
+            return;
+        }
         if (ModConfig.velocityPercent <= 0) {
             player.setDeltaMovement(before);
         } else {
@@ -135,11 +148,20 @@ public abstract class ClientPacketListenerMixin {
     @Inject(method = "handleExplosion", at = @At("HEAD"))
     private void beforeExplosion(ClientboundExplodePacket packet, CallbackInfo ci) {
         Minecraft mc = Minecraft.getInstance();
-        if (!mc.isSameThread() || !ModConfig.antiVelocityEnabled || ModConfig.velocityPercent >= 100) {
+        if (!mc.isSameThread() || !ModConfig.antiVelocityEnabled) {
             return;
         }
         LocalPlayer player = mc.player;
-        if (player != null) {
+        if (player == null) {
+            return;
+        }
+        if (ModConfig.grimAcModeEnabled) {
+            if (GrimModules.canGrimSkipVelocity(player)) {
+                this.mv$savedExplosionVelocity = player.getDeltaMovement();
+            }
+            return;
+        }
+        if (ModConfig.velocityPercent < 100) {
             this.mv$savedExplosionVelocity = player.getDeltaMovement();
         }
     }
@@ -158,6 +180,11 @@ public abstract class ClientPacketListenerMixin {
         }
         Vec3 after = player.getDeltaMovement();
         if (after == before) {
+            return;
+        }
+        if (ModConfig.grimAcModeEnabled) {
+            player.setDeltaMovement(Vec3.ZERO);
+            GrimModules.grimVelocityFreezeTicks = 2;
             return;
         }
         if (ModConfig.velocityPercent <= 0) {
