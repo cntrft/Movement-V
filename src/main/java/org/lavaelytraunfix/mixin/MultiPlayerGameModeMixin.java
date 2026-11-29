@@ -16,6 +16,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.ItemEnchantments;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.lavaelytraunfix.BlinkState;
@@ -40,10 +41,23 @@ public abstract class MultiPlayerGameModeMixin {
     @Unique
     private boolean mv$stoppedSprintForCrit = false;
 
+    @Unique
+    private boolean mv$boostedKnockbackSprint = false;
+
+    @Unique
+    private Vec3 mv$bowBombReturnPos = null;
+
+    @Unique
+    private Vec3 mv$pearlBombReturnPos = null;
+
+    @Unique
+    private long mv$lastPearlBombMs = 0L;
+
     @Inject(method = "attack", at = @At("HEAD"), cancellable = true)
     private void beforeAttack(Player player, Entity target, CallbackInfo ci) {
         this.mv$silentSwapPrevSlot = -1;
         this.mv$stoppedSprintForCrit = false;
+        this.mv$boostedKnockbackSprint = false;
 
         if (ModConfig.friendProtectEnabled
                 && target instanceof Player targetPlayer
@@ -68,13 +82,12 @@ public abstract class MultiPlayerGameModeMixin {
             localPlayer.getInventory().setSelectedSlot(swapSlot);
         }
 
-        if (LavaSpoofState.isActive() || BlinkState.active) {
-            return;
-        }
+        boolean canPacketPos = !LavaSpoofState.isActive() && !BlinkState.active && !LavaSpoofState.inTpHit;
 
         // 2. Mace Smash (пакетный удар булавой с ровной земли)
         boolean didMaceSmash = false;
-        if (ModConfig.maceSmashEnabled
+        if (canPacketPos
+                && ModConfig.maceSmashEnabled
                 && !ModConfig.antiMovedWronglyEnabled
                 && localPlayer.getMainHandItem().is(Items.MACE)
                 && !localPlayer.isFallFlying()
@@ -87,7 +100,9 @@ public abstract class MultiPlayerGameModeMixin {
         }
 
         // 3. Packet Criticals (криты с места без прыжка)
-        if (!didMaceSmash
+        boolean didCrit = false;
+        if (canPacketPos
+                && !didMaceSmash
                 && ModConfig.packetCriticalsEnabled
                 && localPlayer.onGround()
                 && localPlayer.getAttackStrengthScale(0.5F) > 0.9F
@@ -111,6 +126,28 @@ public abstract class MultiPlayerGameModeMixin {
                 double z = localPlayer.getZ();
                 localPlayer.connection.send(new ServerboundMovePlayerPacket.Pos(x, y + 0.0625, z, false, false));
                 localPlayer.connection.send(new ServerboundMovePlayerPacket.Pos(x, y, z, false, false));
+                didCrit = true;
+            } finally {
+                LavaSpoofState.sendingInternalPacket = false;
+            }
+        }
+
+        // 4. Super Knockback (максимальный откид с каждого удара; не сбивает активный крит)
+        if (!didCrit
+                && ModConfig.superKnockbackEnabled
+                && !LavaSpoofState.isActive()
+                && !localPlayer.isPassenger()) {
+            LavaSpoofState.sendingInternalPacket = true;
+            try {
+                if (localPlayer.isSprinting()) {
+                    localPlayer.connection.send(new ServerboundPlayerCommandPacket(
+                            localPlayer, ServerboundPlayerCommandPacket.Action.STOP_SPRINTING
+                    ));
+                }
+                localPlayer.connection.send(new ServerboundPlayerCommandPacket(
+                        localPlayer, ServerboundPlayerCommandPacket.Action.START_SPRINTING
+                ));
+                this.mv$boostedKnockbackSprint = true;
             } finally {
                 LavaSpoofState.sendingInternalPacket = false;
             }
@@ -122,7 +159,22 @@ public abstract class MultiPlayerGameModeMixin {
         if (!(player instanceof LocalPlayer localPlayer)) {
             this.mv$silentSwapPrevSlot = -1;
             this.mv$stoppedSprintForCrit = false;
+            this.mv$boostedKnockbackSprint = false;
             return;
+        }
+
+        if (this.mv$boostedKnockbackSprint) {
+            this.mv$boostedKnockbackSprint = false;
+            if (!localPlayer.isSprinting() || ModConfig.noHungerEnabled) {
+                LavaSpoofState.sendingInternalPacket = true;
+                try {
+                    localPlayer.connection.send(new ServerboundPlayerCommandPacket(
+                            localPlayer, ServerboundPlayerCommandPacket.Action.STOP_SPRINTING
+                    ));
+                } finally {
+                    LavaSpoofState.sendingInternalPacket = false;
+                }
+            }
         }
 
         if (this.mv$stoppedSprintForCrit) {
@@ -144,6 +196,223 @@ public abstract class MultiPlayerGameModeMixin {
             this.mv$silentSwapPrevSlot = -1;
             localPlayer.getInventory().setSelectedSlot(restore);
             localPlayer.connection.send(new ServerboundSetCarriedItemPacket(restore));
+        }
+    }
+
+    // === Bow & Trident Bomb (при отпускании тетивы / трезубца) ===
+
+    @Inject(method = "releaseUsingItem", at = @At("HEAD"))
+    private void beforeReleaseProjectile(Player player, CallbackInfo ci) {
+        this.mv$bowBombReturnPos = null;
+        if (!ModConfig.bowPearlBombEnabled
+                || ModConfig.antiMovedWronglyEnabled
+                || LavaSpoofState.isActive()
+                || BlinkState.active
+                || !(player instanceof LocalPlayer lp)
+                || !lp.isAlive()
+                || lp.isPassenger()
+                || !lp.isUsingItem()) {
+            return;
+        }
+        ItemStack stack = lp.getUseItem();
+        boolean isBow = stack.is(Items.BOW);
+        boolean isThrownTrident = stack.is(Items.TRIDENT) && getEnchantLevel(stack, "riptide") == 0;
+        if (isBow || isThrownTrident) {
+            this.mv$bowBombReturnPos = performProjectileBombStart(lp, true);
+        }
+    }
+
+    @Inject(method = "releaseUsingItem", at = @At("TAIL"))
+    private void afterReleaseProjectile(Player player, CallbackInfo ci) {
+        if (this.mv$bowBombReturnPos != null) {
+            Vec3 ret = this.mv$bowBombReturnPos;
+            this.mv$bowBombReturnPos = null;
+            if (player instanceof LocalPlayer lp && lp.isAlive()) {
+                sendBombReturn(lp, ret);
+            }
+        }
+    }
+
+    // === Взлёт с воды/лавы + Pearl Bomb (при броске эндер-жемчуга) ===
+
+    @Inject(method = "useItem", at = @At("HEAD"), cancellable = true)
+    private void onUseItemHead(
+            Player player, InteractionHand hand, CallbackInfoReturnable<InteractionResult> cir
+    ) {
+        this.mv$pearlBombReturnPos = null;
+
+        if (!(player instanceof LocalPlayer localPlayer) || !localPlayer.isAlive()) {
+            return;
+        }
+
+        ItemStack stack = localPlayer.getItemInHand(hand);
+
+        // 1. Взлёт с поверхности воды/лавы по ПКМ фейерверком
+        if (!LavaSpoofState.sendingInternalUseItem
+                && ModConfig.surfaceTakeoffEnabled
+                && !ModConfig.antiMovedWronglyEnabled
+                && !LavaSpoofState.isActive()
+                && !localPlayer.isFallFlying()
+                && (localPlayer.isInWater() || localPlayer.isInLava())
+                && stack.is(Items.FIREWORK_ROCKET)) {
+            if (!LavaSpoofState.hasUsableElytra(localPlayer) && ModConfig.autoElytraSwapEnabled) {
+                MovementFeatures.equipElytraNow(localPlayer);
+            }
+            if (LavaSpoofState.hasUsableElytra(localPlayer)) {
+                Vec3 surfacePos = LavaSpoofState.findSurfaceTakeoffPos(localPlayer);
+                if (surfacePos != null) {
+                    LavaSpoofState.startSurfaceTakeoff(localPlayer.level(), surfacePos, hand);
+                    cir.setReturnValue(InteractionResult.CONSUME);
+                    return;
+                }
+            }
+        }
+
+        // 2. Pearl Bomb (ускоренный дальний бросок эндер-жемчуга)
+        if (ModConfig.bowPearlBombEnabled
+                && !ModConfig.antiMovedWronglyEnabled
+                && !LavaSpoofState.isActive()
+                && !BlinkState.active
+                && !LavaSpoofState.skipPearlBomb
+                && !localPlayer.isPassenger()
+                && stack.is(Items.ENDER_PEARL)) {
+            long now = System.currentTimeMillis();
+            if (now - this.mv$lastPearlBombMs >= 1000L) {
+                this.mv$lastPearlBombMs = now;
+                this.mv$pearlBombReturnPos = performProjectileBombStart(localPlayer, false);
+            }
+        }
+    }
+
+    @Inject(method = "useItem", at = @At("TAIL"))
+    private void onUseItemTail(
+            Player player, InteractionHand hand, CallbackInfoReturnable<InteractionResult> cir
+    ) {
+        if (this.mv$pearlBombReturnPos != null) {
+            Vec3 ret = this.mv$pearlBombReturnPos;
+            this.mv$pearlBombReturnPos = null;
+            if (player instanceof LocalPlayer lp && lp.isAlive()) {
+                sendBombReturn(lp, ret);
+            }
+        }
+    }
+
+    @Unique
+    private static Vec3 performProjectileBombStart(LocalPlayer player, boolean avoidOvershootEntity) {
+        Vec3 start = player.position();
+        Vec3 look = player.getLookAngle().normalize();
+        double desired = ModConfig.clamp(ModConfig.bowPearlBombPower, 1, 10) * 0.8; // 0.8 .. 8.0 бл/тик
+        Level level = player.level();
+        AABB baseBox = player.getBoundingBox();
+
+        // 1. Лучший вариант: шаг назад по -look и возврат в start (снаряд вылетает точно из прицела!)
+        double backDist = findMaxClearDist(level, player, baseBox, look.scale(-1.0), desired);
+        if (backDist >= desired * 0.75 && backDist >= 0.5) {
+            Vec3 backPos = start.subtract(look.scale(backDist));
+            sendBombHop(player, start, backPos, false);
+            sendBombHop(player, backPos, start, false);
+            return null;
+        }
+
+        // 2. Если сзади мешает земля/стена — комбинируем отступ назад + рывок вперёд по +look
+        double fwdLimit = Math.max(0.5, desired - backDist);
+        if (avoidOvershootEntity) {
+            fwdLimit = Math.min(fwdLimit, findEntityStopDist(level, player, look, fwdLimit));
+        }
+        double fwdDist = findMaxClearDist(level, player, baseBox, look, fwdLimit);
+
+        if (backDist + fwdDist < 0.5) {
+            // Запасной вариант: чисто горизонтальный вектор взгляда
+            Vec3 flat = new Vec3(look.x, 0.0, look.z);
+            double flatLen = flat.length();
+            if (flatLen > 1.0e-4) {
+                Vec3 flatDir = flat.scale(1.0 / flatLen);
+                double flatBack = findMaxClearDist(level, player, baseBox, flatDir.scale(-1.0), desired);
+                if (flatBack >= 0.5) {
+                    Vec3 backPos = start.subtract(flatDir.scale(flatBack));
+                    sendBombHop(player, start, backPos, false);
+                    sendBombHop(player, backPos, start, false);
+                    return null;
+                }
+                double flatFwd = findMaxClearDist(level, player, baseBox, flatDir, desired);
+                if (flatFwd >= 0.5) {
+                    Vec3 fwdPos = start.add(flatDir.scale(flatFwd));
+                    sendBombHop(player, start, fwdPos, false);
+                    return start;
+                }
+            }
+            return null;
+        }
+
+        Vec3 cur = start;
+        if (backDist >= 0.25) {
+            Vec3 backPos = start.subtract(look.scale(backDist));
+            sendBombHop(player, cur, backPos, false);
+            cur = backPos;
+        }
+        if (fwdDist >= 0.25) {
+            Vec3 fwdPos = start.add(look.scale(fwdDist));
+            sendBombHop(player, cur, fwdPos, false);
+            return start;
+        }
+        sendBombHop(player, cur, start, false);
+        return null;
+    }
+
+    @Unique
+    private static double findMaxClearDist(Level level, LocalPlayer player, AABB baseBox, Vec3 dir, double maxDist) {
+        double best = 0.0;
+        for (double d = 0.4; d <= maxDist + 0.001; d += 0.4) {
+            double clamped = Math.min(d, maxDist);
+            if (!level.noCollision(player, baseBox.move(dir.scale(clamped)))) {
+                break;
+            }
+            best = clamped;
+        }
+        return best;
+    }
+
+    @Unique
+    private static double findEntityStopDist(Level level, LocalPlayer player, Vec3 look, double maxDist) {
+        Vec3 eye = player.getEyePosition();
+        Vec3 end = eye.add(look.scale(maxDist));
+        AABB search = player.getBoundingBox().expandTowards(look.scale(maxDist)).inflate(1.0);
+        double best = maxDist;
+        for (Entity e : level.getEntities(player, search, ent -> ent instanceof LivingEntity && ent.isAlive() && !ent.isSpectator())) {
+            var hit = e.getBoundingBox().inflate(0.3).clip(eye, end);
+            if (hit.isPresent()) {
+                double d = eye.distanceTo(hit.get()) - 0.9;
+                if (d < best) {
+                    best = Math.max(0.0, d);
+                }
+            }
+        }
+        return best;
+    }
+
+    @Unique
+    private static void sendBombHop(LocalPlayer player, Vec3 from, Vec3 to, boolean onGround) {
+        LavaSpoofState.sendingInternalPacket = true;
+        try {
+            if (from.distanceToSqr(to) > 36.0) {
+                player.connection.send(new ServerboundMovePlayerPacket.StatusOnly(false, false));
+            }
+            player.connection.send(new ServerboundMovePlayerPacket.Pos(to.x, to.y, to.z, onGround, false));
+        } finally {
+            LavaSpoofState.sendingInternalPacket = false;
+        }
+    }
+
+    @Unique
+    private static void sendBombReturn(LocalPlayer player, Vec3 startPos) {
+        LavaSpoofState.sendingInternalPacket = true;
+        try {
+            player.connection.send(new ServerboundMovePlayerPacket.StatusOnly(false, false));
+            player.connection.send(new ServerboundMovePlayerPacket.Pos(
+                    startPos.x, startPos.y, startPos.z, player.onGround(), player.horizontalCollision
+            ));
+        } finally {
+            LavaSpoofState.sendingInternalPacket = false;
         }
     }
 
@@ -183,7 +452,6 @@ public abstract class MultiPlayerGameModeMixin {
     private static int chooseSilentSwapSlot(LocalPlayer player, LivingEntity target, int currentSlot) {
         ItemStack held = player.getMainHandItem();
 
-        // 1. Ломатель щитов (приоритет, если цель блокирует щитом)
         if (ModConfig.shieldBreakerEnabled && target instanceof Player tp && tp.isBlocking()) {
             if (!held.is(ItemTags.AXES)) {
                 for (int i = 0; i < 9; i++) {
@@ -195,7 +463,6 @@ public abstract class MultiPlayerGameModeMixin {
             return -1;
         }
 
-        // 2. Авто-добыча (при добивании мобов, если в руке не булава для Mace Smash)
         if (ModConfig.autoLootingEnabled
                 && !(target instanceof Player)
                 && !(ModConfig.maceSmashEnabled && held.is(Items.MACE))
@@ -215,7 +482,6 @@ public abstract class MultiPlayerGameModeMixin {
             }
         }
 
-        // 3. Свап на удар (Булава на Пробивание или меч на Заговор огня)
         if (ModConfig.breachSwapEnabled) {
             int heldBreach = held.is(Items.MACE) ? getEnchantLevel(held, "breach") : 0;
             int bestBreachSlot = -1;
@@ -268,39 +534,5 @@ public abstract class MultiPlayerGameModeMixin {
             }
         }
         return 0;
-    }
-
-    @Inject(method = "useItem", at = @At("HEAD"), cancellable = true)
-    private void onUseFireworkInLiquid(
-            Player player, InteractionHand hand, CallbackInfoReturnable<InteractionResult> cir
-    ) {
-        if (LavaSpoofState.sendingInternalUseItem
-                || !ModConfig.surfaceTakeoffEnabled
-                || ModConfig.antiMovedWronglyEnabled
-                || LavaSpoofState.isActive()
-                || !(player instanceof LocalPlayer localPlayer)
-                || localPlayer.isFallFlying()) {
-            return;
-        }
-
-        if (!localPlayer.isInWater() && !localPlayer.isInLava()) {
-            return;
-        }
-        if (!localPlayer.getItemInHand(hand).is(Items.FIREWORK_ROCKET)) {
-            return;
-        }
-
-        if (!LavaSpoofState.hasUsableElytra(localPlayer) && ModConfig.autoElytraSwapEnabled) {
-            MovementFeatures.equipElytraNow(localPlayer);
-        }
-        if (!LavaSpoofState.hasUsableElytra(localPlayer)) {
-            return;
-        }
-
-        Vec3 surfacePos = LavaSpoofState.findSurfaceTakeoffPos(localPlayer);
-        if (surfacePos != null) {
-            LavaSpoofState.startSurfaceTakeoff(localPlayer.level(), surfacePos, hand);
-            cir.setReturnValue(InteractionResult.CONSUME);
-        }
     }
 }
