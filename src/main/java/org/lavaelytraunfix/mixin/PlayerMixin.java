@@ -19,8 +19,7 @@ public abstract class PlayerMixin {
         }
 
         if (LavaSpoofState.isActive()
-                || (ModConfig.lavaSpoofEnabled && player.isInLava())
-                || (ModConfig.surfaceTakeoffEnabled && player.isInWater() && player.getXRot() < 25.0F)) {
+                || (ModConfig.lavaSpoofEnabled && player.isInLava())) {
             cir.setReturnValue(false);
         }
     }
@@ -37,6 +36,13 @@ public abstract class PlayerMixin {
                 && !player.isInLava()
                 && !player.getAbilities().flying) {
             cir.setReturnValue(true);
+        }
+    }
+
+    @Inject(method = "isPushedByFluid", at = @At("HEAD"), cancellable = true)
+    private void disableFluidPush(CallbackInfoReturnable<Boolean> cir) {
+        if (ModConfig.noFluidPushEnabled && (Object) this instanceof LocalPlayer) {
+            cir.setReturnValue(false);
         }
     }
 }
