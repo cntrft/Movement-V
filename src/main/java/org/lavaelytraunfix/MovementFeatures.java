@@ -8,7 +8,10 @@ import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
 import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
@@ -17,16 +20,22 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.equipment.Equippable;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 import java.lang.reflect.Method;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.function.Predicate;
 
 public final class MovementFeatures {
@@ -35,6 +44,7 @@ public final class MovementFeatures {
     private static int autoBoostCooldown = 0;
     private static int swapCooldown = 0;
     private static int mceCooldown = 0;
+    private static int tpHitCooldown = 0;
     private static boolean wasMiddleDown = false;
     private static boolean guiMoveHoldingKeys = false;
 
@@ -65,6 +75,7 @@ public final class MovementFeatures {
         autoBoostCooldown = 0;
         swapCooldown = 0;
         mceCooldown = 0;
+        tpHitCooldown = 0;
         wasMiddleDown = false;
         guiMoveHoldingKeys = false;
         groundedTicks = 0;
@@ -95,6 +106,279 @@ public final class MovementFeatures {
             return false;
         }
         return LavaSpoofState.hasUsableElytra(player);
+    }
+
+    /**
+     * TP-Hit (ЛКМ): удар по мобу или игроку на расстоянии 3..16 блоков через пакетный прыжок туда-обратно за 1 тик.
+     */
+    public static boolean tryTpHitAttack(Minecraft mc) {
+        if (!ModConfig.tpHitEnabled
+                || ModConfig.antiMovedWronglyEnabled
+                || LavaSpoofState.isActive()
+                || BlinkState.active
+                || tpHitCooldown > 0) {
+            return false;
+        }
+        LocalPlayer player = mc.player;
+        if (player == null || mc.gameMode == null || mc.gui.screen() != null
+                || !player.isAlive() || player.isPassenger() || player.isSpectator()) {
+            return false;
+        }
+
+        double range = ModConfig.clamp(ModConfig.tpHitRange, 5, 16);
+        Vec3 eye = player.getEyePosition();
+        Vec3 look = player.getLookAngle();
+        Vec3 end = eye.add(look.scale(range));
+        Level level = player.level();
+
+        BlockHitResult blockHit = level.clip(new ClipContext(
+                eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player
+        ));
+        double maxDistSq = blockHit.getType() != HitResult.Type.MISS
+                ? eye.distanceToSqr(blockHit.getLocation())
+                : range * range;
+
+        AABB searchBox = player.getBoundingBox().expandTowards(look.scale(range)).inflate(1.2);
+        LivingEntity bestTarget = null;
+        double bestDistSq = maxDistSq;
+
+        for (Entity entity : level.getEntities(player, searchBox, e -> e instanceof LivingEntity && e.isAlive() && !e.isSpectator())) {
+            if (ModConfig.friendProtectEnabled
+                    && entity instanceof Player tp
+                    && ModConfig.isFriend(tp.getScoreboardName())) {
+                continue;
+            }
+            Optional<Vec3> hit = entity.getBoundingBox().inflate(0.35).clip(eye, end);
+            if (hit.isPresent()) {
+                double dSq = eye.distanceToSqr(hit.get());
+                if (dSq < bestDistSq) {
+                    bestDistSq = dSq;
+                    bestTarget = (LivingEntity) entity;
+                }
+            }
+        }
+
+        // Ближние удары (<= 3.1 бл.) отдаём ванили
+        if (bestTarget == null || bestDistSq <= 9.61) {
+            return false;
+        }
+
+        Vec3 start = player.position();
+        Vec3 tpPos = findSafeTpPosNearEntity(player, start, bestTarget);
+        if (tpPos == null || start.distanceToSqr(tpPos) > 324.0) {
+            return false;
+        }
+
+        sendTpBurst(player, start, tpPos, false);
+
+        // Если включены Пакет-криты (и не перебиты Супер-откидом), делаем микро-дроп прямо у цели
+        if (ModConfig.packetCriticalsEnabled
+                && !ModConfig.superKnockbackEnabled
+                && player.getAttackStrengthScale(0.5F) > 0.9F
+                && !player.hasEffect(MobEffects.BLINDNESS)) {
+            LavaSpoofState.sendingInternalPacket = true;
+            try {
+                player.connection.send(new ServerboundMovePlayerPacket.Pos(tpPos.x, tpPos.y + 0.0625, tpPos.z, false, false));
+                player.connection.send(new ServerboundMovePlayerPacket.Pos(tpPos.x, tpPos.y, tpPos.z, false, false));
+            } finally {
+                LavaSpoofState.sendingInternalPacket = false;
+            }
+        }
+
+        LavaSpoofState.inTpHit = true;
+        try {
+            mc.gameMode.attack(player, bestTarget);
+            player.swing(InteractionHand.MAIN_HAND);
+        } finally {
+            LavaSpoofState.inTpHit = false;
+        }
+
+        sendTpBurst(player, tpPos, start, player.onGround());
+        tpHitCooldown = 4;
+        return true;
+    }
+
+    /**
+     * TP-Hit (ПКМ): нажатие на рычаги, кнопки, двери, сундуки и другие интерактивные блоки на расстоянии 4.5..16 блоков.
+     */
+    public static boolean tryTpHitInteract(Minecraft mc) {
+        if (!ModConfig.tpHitEnabled
+                || ModConfig.antiMovedWronglyEnabled
+                || LavaSpoofState.isActive()
+                || BlinkState.active
+                || tpHitCooldown > 0) {
+            return false;
+        }
+        LocalPlayer player = mc.player;
+        if (player == null || mc.gameMode == null || mc.gui.screen() != null
+                || !player.isAlive() || player.isPassenger() || player.isSpectator()
+                || player.isUsingItem()) {
+            return false;
+        }
+
+        double range = ModConfig.clamp(ModConfig.tpHitRange, 5, 16);
+        Vec3 eye = player.getEyePosition();
+        Vec3 look = player.getLookAngle();
+        Vec3 end = eye.add(look.scale(range));
+        Level level = player.level();
+
+        BlockHitResult blockHit = level.clip(new ClipContext(
+                eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player
+        ));
+        if (blockHit.getType() != HitResult.Type.BLOCK) {
+            return false;
+        }
+
+        // Обычную дистанцию (<= 4.5 бл.) оставляем ванили
+        if (eye.distanceToSqr(blockHit.getLocation()) <= 20.25) {
+            return false;
+        }
+
+        BlockPos pos = blockHit.getBlockPos();
+        BlockState state = level.getBlockState(pos);
+        if (!isInteractiveBlock(level, pos, state)) {
+            return false;
+        }
+
+        Vec3 start = player.position();
+        Vec3 tpPos = findSafeTpPosNearBlock(player, start, blockHit);
+        if (tpPos == null || start.distanceToSqr(tpPos) > 324.0) {
+            return false;
+        }
+
+        sendTpBurst(player, start, tpPos, false);
+
+        LavaSpoofState.inTpHit = true;
+        try {
+            mc.gameMode.useItemOn(player, InteractionHand.MAIN_HAND, blockHit);
+            player.swing(InteractionHand.MAIN_HAND);
+        } finally {
+            LavaSpoofState.inTpHit = false;
+        }
+
+        sendTpBurst(player, tpPos, start, player.onGround());
+        tpHitCooldown = 4;
+        return true;
+    }
+
+    private static Vec3 findSafeTpPosNearEntity(LocalPlayer player, Vec3 start, LivingEntity target) {
+        Level level = player.level();
+        AABB baseBox = player.getBoundingBox();
+        Vec3 tPos = target.position();
+        Vec3 toPlayer = start.subtract(tPos);
+        double len = toPlayer.length();
+        Vec3 dir = len > 1.0e-4 ? toPlayer.scale(1.0 / len) : new Vec3(0.0, 0.0, 1.0);
+
+        double[] offsets = {2.0, 1.4, 2.5, 0.9, 2.8};
+        for (double dist : offsets) {
+            Vec3 cand = tPos.add(dir.scale(dist));
+            if (isClearPos(level, player, baseBox, start, cand)) {
+                return cand;
+            }
+            Vec3 higher = new Vec3(cand.x, tPos.y + 0.5, cand.z);
+            if (isClearPos(level, player, baseBox, start, higher)) {
+                return higher;
+            }
+        }
+
+        Vec3 above = new Vec3(tPos.x, tPos.y + target.getBbHeight() + 0.1, tPos.z);
+        if (isClearPos(level, player, baseBox, start, above)) {
+            return above;
+        }
+        return null;
+    }
+
+    private static Vec3 findSafeTpPosNearBlock(LocalPlayer player, Vec3 start, BlockHitResult hit) {
+        Level level = player.level();
+        AABB baseBox = player.getBoundingBox();
+        Direction face = hit.getDirection();
+        Vec3 normal = new Vec3(face.getStepX(), face.getStepY(), face.getStepZ());
+        Vec3 hitLoc = hit.getLocation();
+        Vec3 blockCenter = Vec3.atCenterOf(hit.getBlockPos());
+        Vec3 toPlayer = start.subtract(hitLoc);
+        double len = toPlayer.length();
+        Vec3 backDir = len > 1.0e-4 ? toPlayer.scale(1.0 / len) : normal;
+
+        double[] dists = {0.8, 1.5, 2.3, 3.1, 3.8};
+        for (double d : dists) {
+            Vec3 cand = hitLoc.add(backDir.scale(d));
+            if (cand.distanceToSqr(blockCenter) <= 20.25 && isClearPos(level, player, baseBox, start, cand)) {
+                return cand;
+            }
+            Vec3 aligned = new Vec3(cand.x, hit.getBlockPos().getY(), cand.z);
+            if (aligned.distanceToSqr(blockCenter) <= 20.25 && isClearPos(level, player, baseBox, start, aligned)) {
+                return aligned;
+            }
+        }
+
+        Vec3 facePos = hitLoc.add(normal.scale(0.65));
+        if (isClearPos(level, player, baseBox, start, facePos)) {
+            return facePos;
+        }
+        return null;
+    }
+
+    private static boolean isClearPos(Level level, LocalPlayer player, AABB baseBox, Vec3 start, Vec3 target) {
+        return level.noCollision(player, baseBox.move(target.x - start.x, target.y - start.y, target.z - start.z));
+    }
+
+    private static boolean isInteractiveBlock(Level level, BlockPos pos, BlockState state) {
+        if (state.isAir()) {
+            return false;
+        }
+        if (state.getMenuProvider(level, pos) != null) {
+            return true;
+        }
+        String path = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
+        return path.contains("button")
+                || path.equals("lever")
+                || (path.contains("door") && !path.contains("iron_"))
+                || path.contains("fence_gate")
+                || path.equals("bell")
+                || path.equals("note_block")
+                || path.equals("repeater")
+                || path.equals("comparator")
+                || path.equals("jukebox")
+                || path.equals("ender_chest")
+                || path.contains("chest")
+                || path.equals("barrel")
+                || path.contains("shulker_box")
+                || path.contains("bed")
+                || path.equals("respawn_anchor")
+                || path.equals("crafting_table")
+                || path.contains("anvil")
+                || path.equals("enchanting_table")
+                || path.equals("grindstone")
+                || path.equals("stonecutter")
+                || path.equals("loom")
+                || path.equals("cartography_table")
+                || path.equals("smithing_table")
+                || path.equals("beacon")
+                || path.equals("lectern")
+                || path.equals("crafter");
+    }
+
+    private static void sendTpBurst(LocalPlayer player, Vec3 from, Vec3 to, boolean finalOnGround) {
+        LavaSpoofState.sendingInternalPacket = true;
+        try {
+            double distSq = from.distanceToSqr(to);
+            int statusCount;
+            if (distSq <= 72.25) {
+                statusCount = 0;
+            } else if (distSq <= 156.25) {
+                statusCount = 1;
+            } else if (distSq <= 240.25) {
+                statusCount = 2;
+            } else {
+                statusCount = 3;
+            }
+            for (int i = 0; i < statusCount; i++) {
+                player.connection.send(new ServerboundMovePlayerPacket.StatusOnly(false, false));
+            }
+            player.connection.send(new ServerboundMovePlayerPacket.Pos(to.x, to.y, to.z, finalOnGround, false));
+        } finally {
+            LavaSpoofState.sendingInternalPacket = false;
+        }
     }
 
     public static void onAiStepHead(LocalPlayer player) {
@@ -140,7 +424,6 @@ public final class MovementFeatures {
         Minecraft mc = Minecraft.getInstance();
         Screen currentScreen = mc.gui.screen();
 
-        // Открытие меню по .vt или клавише (при включённом Portal GUI работает и в кровати)
         if (LavaSpoofState.openConfigNextTick) {
             LavaSpoofState.openConfigNextTick = false;
             mc.gui.setScreen(new ConfigScreen(null));
@@ -154,7 +437,6 @@ public final class MovementFeatures {
             }
         }
 
-        // Клавиша Blink
         if (MovementVClient.BLINK_KEY != null) {
             while (MovementVClient.BLINK_KEY.consumeClick()) {
                 if (currentScreen == null && player.isAlive()) {
@@ -163,7 +445,6 @@ public final class MovementFeatures {
             }
         }
 
-        // Клавиша Авто-фазы жемчугом
         if (MovementVClient.PEARL_PHASE_KEY != null) {
             while (MovementVClient.PEARL_PHASE_KEY.consumeClick()) {
                 if (currentScreen == null && player.isAlive() && ModConfig.pearlPhaseEnabled) {
@@ -183,6 +464,7 @@ public final class MovementFeatures {
         if (autoBoostCooldown > 0) autoBoostCooldown--;
         if (swapCooldown > 0) swapCooldown--;
         if (mceCooldown > 0) mceCooldown--;
+        if (tpHitCooldown > 0) tpHitCooldown--;
         if (groundJumpWindowTicks > 0) groundJumpWindowTicks--;
 
         if (!player.isAlive()) {
@@ -231,10 +513,6 @@ public final class MovementFeatures {
         wasOnGroundLastTick = player.onGround();
     }
 
-    /**
-     * Автоматически выравнивает взгляд в ближайшую стену под углом 81.5° и бросает эндер-жемчуг
-     * для прохода сквозь стену толщиной 1 блок.
-     */
     public static boolean performPearlPhase(LocalPlayer player) {
         Minecraft mc = Minecraft.getInstance();
         if (player == null || mc.gameMode == null || !player.isAlive()) {
@@ -250,6 +528,7 @@ public final class MovementFeatures {
         player.setXRot(targetPitch);
 
         boolean thrown;
+        LavaSpoofState.skipPearlBomb = true;
         try {
             LavaSpoofState.sendingInternalPacket = true;
             try {
@@ -261,6 +540,7 @@ public final class MovementFeatures {
             }
             thrown = useItemFromAnywhere(player, mc, st -> st.is(Items.ENDER_PEARL));
         } finally {
+            LavaSpoofState.skipPearlBomb = false;
             player.setYRot(prevYaw);
             player.setXRot(prevPitch);
         }
