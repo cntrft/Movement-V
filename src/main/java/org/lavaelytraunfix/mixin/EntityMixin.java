@@ -3,10 +3,12 @@ package org.lavaelytraunfix.mixin;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.block.WebBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import org.lavaelytraunfix.LavaSpoofState;
 import org.lavaelytraunfix.FreeCameraState;
+import org.lavaelytraunfix.GrimModules;
 import org.lavaelytraunfix.ModConfig;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -44,13 +46,16 @@ public abstract class EntityMixin {
     @Inject(method = "makeStuckInBlock", at = @At("HEAD"), cancellable = true)
     private void disableBlockSlowdown(BlockState state, Vec3 motionMultiplier, CallbackInfo ci) {
         if (ModConfig.noSlowEnabled && (Object) this instanceof LocalPlayer) {
-            ci.cancel();
+            if (!ModConfig.grimAcModeEnabled || state.getBlock() instanceof WebBlock) {
+                ci.cancel();
+            }
         }
     }
 
     @Inject(method = "getBlockSpeedFactor", at = @At("RETURN"), cancellable = true)
     private void disableSoulSandHoneySlow(CallbackInfoReturnable<Float> cir) {
         if (ModConfig.noSlowEnabled
+                && !ModConfig.grimAcModeEnabled
                 && (Object) this instanceof LocalPlayer
                 && cir.getReturnValueF() < 1.0F) {
             cir.setReturnValue(1.0F);
@@ -122,7 +127,9 @@ public abstract class EntityMixin {
 
         Vec3 result = relative;
         boolean boostSneak = ModConfig.fastSneakEnabled && player.isShiftKeyDown();
-        boolean boostItem = ModConfig.noSlowEnabled && player.isUsingItem()
+        boolean allowNoSlow = ModConfig.noSlowEnabled
+                && (!ModConfig.grimAcModeEnabled || GrimModules.noSlowAllowThisTick);
+        boolean boostItem = allowNoSlow && player.isUsingItem()
                 && (!player.isShiftKeyDown() || ModConfig.fastSneakEnabled);
         if ((boostSneak || boostItem) && (result.x * result.x + result.z * result.z >= 1.0e-6)) {
             double rx = (player.input.keyPresses.left() ? 1.0 : 0.0) - (player.input.keyPresses.right() ? 1.0 : 0.0);

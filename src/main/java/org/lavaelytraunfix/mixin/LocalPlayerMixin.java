@@ -54,6 +54,7 @@ public abstract class LocalPlayerMixin {
         if (org.lavaelytraunfix.AirFreezeState.active) {
             if (!ModConfig.airFreezeEnabled
                     || ModConfig.antiMovedWronglyEnabled
+                    || ModConfig.grimAcModeEnabled
                     || player.position().distanceToSqr(org.lavaelytraunfix.AirFreezeState.freezePos) > 4.0) {
                 org.lavaelytraunfix.AirFreezeState.disable();
             } else {
@@ -91,6 +92,7 @@ public abstract class LocalPlayerMixin {
             if (jumpPressed
                     && ModConfig.lavaSpoofEnabled
                     && !ModConfig.antiMovedWronglyEnabled
+                    && !ModConfig.grimAcModeEnabled
                     && Minecraft.getInstance().gui.screen() == null
                     && !player.isFallFlying()
                     && player.isInLava()

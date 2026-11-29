@@ -10,6 +10,7 @@ import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
 import org.lavaelytraunfix.AirFreezeState;
 import org.lavaelytraunfix.BlinkState;
 import org.lavaelytraunfix.ChatCommands;
+import org.lavaelytraunfix.GrimModules;
 import org.lavaelytraunfix.LavaSpoofState;
 import org.lavaelytraunfix.ModConfig;
 import org.lavaelytraunfix.MovementFeatures;
@@ -51,9 +52,17 @@ public abstract class ClientCommonPacketListenerMixin {
             return;
         }
 
+        // Grim Velocity (GRIM_SKIP): тихий тик без пакета позиции
+        if (ModConfig.grimAcModeEnabled
+                && GrimModules.grimVelocityFreezeTicks > 0
+                && packet instanceof ServerboundMovePlayerPacket) {
+            ci.cancel();
+            return;
+        }
+
         // Air Freeze: полностью замораживаем пакеты движения
         if (AirFreezeState.active) {
-            if (!ModConfig.airFreezeEnabled || ModConfig.antiMovedWronglyEnabled) {
+            if (!ModConfig.airFreezeEnabled || ModConfig.antiMovedWronglyEnabled || ModConfig.grimAcModeEnabled) {
                 AirFreezeState.disable();
             } else if (packet instanceof ServerboundMovePlayerPacket) {
                 ci.cancel();
@@ -63,7 +72,7 @@ public abstract class ClientCommonPacketListenerMixin {
 
         // Blink: копим пакеты движения в буфер
         if (BlinkState.active) {
-            if (!ModConfig.blinkEnabled || ModConfig.antiMovedWronglyEnabled) {
+            if (!ModConfig.blinkEnabled || ModConfig.antiMovedWronglyEnabled || ModConfig.grimAcModeEnabled) {
                 BlinkState.flush(player);
             } else if (packet instanceof ServerboundMovePlayerPacket move) {
                 BlinkState.enqueue(move);
