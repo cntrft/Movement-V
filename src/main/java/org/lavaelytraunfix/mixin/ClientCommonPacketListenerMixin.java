@@ -93,6 +93,7 @@ public abstract class ClientCommonPacketListenerMixin {
                 && !player.onClimbable()
                 && !player.isPassenger()
                 && !player.getAbilities().flying
+                && player.getDeltaMovement().y < -0.1
                 && player.fallDistance > 2.0F) {
             LavaSpoofState.sendingInternalPacket = true;
             try {
