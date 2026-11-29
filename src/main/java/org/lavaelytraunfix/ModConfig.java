@@ -104,7 +104,7 @@ public final class ModConfig {
     public static boolean jesusEnabled = false;
     public static boolean noFluidPushEnabled = false;
 
-    // === Бой и Защита ===
+    // === Защита ===
     public static boolean noHungerEnabled = false;
     public static boolean noCollisionEnabled = false;
     public static boolean noFallEnabled = false;
@@ -113,9 +113,16 @@ public final class ModConfig {
     public static boolean noSlowEnabled = false;
     public static boolean noSlipEnabled = false;
     public static boolean antiAfkEnabled = false;
+
+    // === Бой ===
     public static boolean packetCriticalsEnabled = false;
+    public static boolean superKnockbackEnabled = false;
     public static boolean maceSmashEnabled = false;
     public static int maceSmashHeight = 16; // 5..19 бл.
+    public static boolean tpHitEnabled = false;
+    public static int tpHitRange = 12; // 5..16 бл.
+    public static boolean bowPearlBombEnabled = false;
+    public static int bowPearlBombPower = 5; // 1..10
     public static boolean shieldBreakerEnabled = false;
     public static boolean breachSwapEnabled = false;
     public static boolean autoLootingEnabled = false;
@@ -262,7 +269,10 @@ public final class ModConfig {
         noFluidPushEnabled = false;
 
         noSlowEnabled = false;
+
         maceSmashEnabled = false;
+        tpHitEnabled = false;
+        bowPearlBombEnabled = false;
         blinkEnabled = false;
 
         entitySpeedEnabled = false;
@@ -316,8 +326,12 @@ public final class ModConfig {
         noSlipEnabled = false;
         antiAfkEnabled = false;
         friendProtectEnabled = false;
+
         packetCriticalsEnabled = false;
+        superKnockbackEnabled = false;
         maceSmashEnabled = false;
+        tpHitEnabled = false;
+        bowPearlBombEnabled = false;
         shieldBreakerEnabled = false;
         breachSwapEnabled = false;
         autoLootingEnabled = false;
@@ -429,7 +443,10 @@ public final class ModConfig {
         if (antiAfkEnabled) c++;
         if (friendProtectEnabled) c++;
         if (packetCriticalsEnabled) c++;
+        if (superKnockbackEnabled) c++;
         if (maceSmashEnabled) c++;
+        if (tpHitEnabled) c++;
+        if (bowPearlBombEnabled) c++;
         if (shieldBreakerEnabled) c++;
         if (breachSwapEnabled) c++;
         if (autoLootingEnabled) c++;
@@ -518,13 +535,18 @@ public final class ModConfig {
             noSlowEnabled = getBool(p, "noSlowEnabled", false);
             noSlipEnabled = getBool(p, "noSlipEnabled", false);
             antiAfkEnabled = getBool(p, "antiAfkEnabled", false);
+
             packetCriticalsEnabled = getBool(p, "packetCriticalsEnabled", false);
+            superKnockbackEnabled = getBool(p, "superKnockbackEnabled", false);
             maceSmashEnabled = getBool(p, "maceSmashEnabled", false);
             maceSmashHeight = clamp(getInt(p, "maceSmashHeight", 16), 5, 19);
+            tpHitEnabled = getBool(p, "tpHitEnabled", false);
+            tpHitRange = clamp(getInt(p, "tpHitRange", 12), 5, 16);
+            bowPearlBombEnabled = getBool(p, "bowPearlBombEnabled", false);
+            bowPearlBombPower = clamp(getInt(p, "bowPearlBombPower", 5), 1, 10);
             shieldBreakerEnabled = getBool(p, "shieldBreakerEnabled", false);
             breachSwapEnabled = getBool(p, "breachSwapEnabled", false);
             autoLootingEnabled = getBool(p, "autoLootingEnabled", false);
-            // Blink при перезаходе всегда выключен для безопасности
             blinkEnabled = false;
 
             freeThirdPersonEnabled = getBool(p, "freeThirdPersonEnabled", false);
@@ -620,9 +642,15 @@ public final class ModConfig {
         setBool(p, "noSlowEnabled", noSlowEnabled);
         setBool(p, "noSlipEnabled", noSlipEnabled);
         setBool(p, "antiAfkEnabled", antiAfkEnabled);
+
         setBool(p, "packetCriticalsEnabled", packetCriticalsEnabled);
+        setBool(p, "superKnockbackEnabled", superKnockbackEnabled);
         setBool(p, "maceSmashEnabled", maceSmashEnabled);
         setInt(p, "maceSmashHeight", maceSmashHeight);
+        setBool(p, "tpHitEnabled", tpHitEnabled);
+        setInt(p, "tpHitRange", tpHitRange);
+        setBool(p, "bowPearlBombEnabled", bowPearlBombEnabled);
+        setInt(p, "bowPearlBombPower", bowPearlBombPower);
         setBool(p, "shieldBreakerEnabled", shieldBreakerEnabled);
         setBool(p, "breachSwapEnabled", breachSwapEnabled);
         setBool(p, "autoLootingEnabled", autoLootingEnabled);
@@ -662,7 +690,7 @@ public final class ModConfig {
         try {
             Files.createDirectories(CONFIG_PATH.getParent());
             try (OutputStream out = Files.newOutputStream(CONFIG_PATH)) {
-                p.store(out, "VVVariousTweaks 3.1 Config");
+                p.store(out, "VVVariousTweaks 3.2 Config");
             }
         } catch (IOException ignored) {
         }
