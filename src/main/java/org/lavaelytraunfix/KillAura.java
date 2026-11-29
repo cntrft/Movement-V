@@ -198,10 +198,8 @@ public final class KillAura {
         double bestScore = Double.MAX_VALUE;
         Vec3 eye = player.getEyePosition();
 
-        for (Entity e : player.level().entitiesForRendering()) {
-            if (e == null || e == player || !e.isAlive() || e.isSpectator()) {
-                continue;
-            }
+        AABB searchBox = player.getBoundingBox().inflate(range + 1.5);
+        for (Entity e : player.level().getEntities(player, searchBox, ent -> ent != null && ent.isAlive() && !ent.isSpectator())) {
             if (!isAllowedTarget(e)) {
                 continue;
             }
