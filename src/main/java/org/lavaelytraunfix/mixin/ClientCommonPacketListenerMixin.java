@@ -4,8 +4,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
+import org.lavaelytraunfix.AirFreezeState;
 import org.lavaelytraunfix.BlinkState;
 import org.lavaelytraunfix.ChatCommands;
 import org.lavaelytraunfix.LavaSpoofState;
@@ -26,19 +28,40 @@ public abstract class ClientCommonPacketListenerMixin {
 
     @Inject(method = "send", at = @At("HEAD"), cancellable = true)
     private void onSendPacket(Packet<?> packet, CallbackInfo ci) {
-        if (LavaSpoofState.sendingInternalPacket || LavaSpoofState.isActive()) {
+        if (LavaSpoofState.sendingInternalPacket) {
             return;
         }
 
         LocalPlayer player = Minecraft.getInstance().player;
         if (player == null || !player.isAlive()) {
-            if (BlinkState.active) {
-                BlinkState.abort();
-            }
+            if (BlinkState.active) BlinkState.abort();
+            if (AirFreezeState.active) AirFreezeState.disable();
             return;
         }
 
-        // 0. Blink (заморозка пакетов движения)
+        // XCarry: отменяем пакет закрытия собственного инвентаря (containerId == 0)
+        if (ModConfig.xCarryEnabled
+                && packet instanceof ServerboundContainerClosePacket
+                && player.containerMenu == player.inventoryMenu) {
+            ci.cancel();
+            return;
+        }
+
+        if (LavaSpoofState.isActive()) {
+            return;
+        }
+
+        // Air Freeze: полностью замораживаем пакеты движения
+        if (AirFreezeState.active) {
+            if (!ModConfig.airFreezeEnabled || ModConfig.antiMovedWronglyEnabled) {
+                AirFreezeState.disable();
+            } else if (packet instanceof ServerboundMovePlayerPacket) {
+                ci.cancel();
+                return;
+            }
+        }
+
+        // Blink: копим пакеты движения в буфер
         if (BlinkState.active) {
             if (!ModConfig.blinkEnabled || ModConfig.antiMovedWronglyEnabled) {
                 BlinkState.flush(player);
