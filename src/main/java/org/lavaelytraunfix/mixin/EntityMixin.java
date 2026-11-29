@@ -5,6 +5,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
+import org.lavaelytraunfix.LavaSpoofState;
 import org.lavaelytraunfix.FreeCameraState;
 import org.lavaelytraunfix.ModConfig;
 import org.spongepowered.asm.mixin.Mixin;
@@ -16,6 +17,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(Entity.class)
 public abstract class EntityMixin {
+
+    @Inject(method = "isInWater", at = @At("HEAD"), cancellable = true)
+    private void spoofWaterForRiptide(CallbackInfoReturnable<Boolean> cir) {
+        if (LavaSpoofState.spoofInWaterForRiptide && (Object) this instanceof LocalPlayer) {
+            cir.setReturnValue(true);
+        }
+    }
 
     @Inject(method = "turn", at = @At("HEAD"), cancellable = true)
     private void redirectThirdPersonCameraTurn(double yRot, double xRot, CallbackInfo ci) {
