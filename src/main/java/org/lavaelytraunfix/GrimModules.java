@@ -7,7 +7,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
-import net.minecraft.network.protocol.game.ServerboundSwingPacket;
+import net.minecraft.world.item.component.SwingAnimation;
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.InteractionHand;
@@ -216,7 +216,7 @@ public final class GrimModules {
                     ServerboundPlayerActionPacket.Action.SWAP_ITEM_WITH_OFFHAND, BlockPos.ZERO, Direction.DOWN
             ));
             player.connection.send(new ServerboundUseItemOnPacket(InteractionHand.OFF_HAND, wireHit, 0));
-            player.connection.send(new ServerboundSwingPacket(InteractionHand.OFF_HAND));
+            player.swing(InteractionHand.OFF_HAND, SwingAnimation.DEFAULT, false);
             player.connection.send(new ServerboundPlayerActionPacket(
                     ServerboundPlayerActionPacket.Action.SWAP_ITEM_WITH_OFFHAND, BlockPos.ZERO, Direction.DOWN
             ));
