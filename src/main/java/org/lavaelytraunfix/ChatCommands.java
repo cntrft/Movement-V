@@ -45,6 +45,8 @@ public final class ChatCommands {
                     if (BlinkState.active) {
                         BlinkState.flush(player);
                     }
+                    AirFreezeState.disable(); // <-- ДОБАВЛЕНО
+                    BedrockBreaker.reset();   // <-- ДОБАВЛЕНО
                     ModConfig.enforceAntiMovedWrongly();
                     LavaSpoofState.reset();
                 }
@@ -57,6 +59,8 @@ public final class ChatCommands {
                 if (BlinkState.active) {
                     BlinkState.flush(player);
                 }
+                AirFreezeState.disable(); // <-- ДОБАВЛЕНО
+                BedrockBreaker.reset();   // <-- ДОБАВЛЕНО
                 ModConfig.disableAll();
                 ModConfig.save();
                 feedback("Все функции выключены.");
@@ -65,6 +69,16 @@ public final class ChatCommands {
 
             case ".blink" -> {
                 BlinkState.toggle(player);
+                return true;
+            }
+
+            case ".freeze", ".airfreeze" -> { // <-- ДОБАВЛЕНО
+                AirFreezeState.toggle(player);
+                return true;
+            }
+
+            case ".bb", ".bedrock" -> { // <-- ДОБАВЛЕНО
+                BedrockBreaker.tryStart(player);
                 return true;
             }
 
@@ -84,6 +98,8 @@ public final class ChatCommands {
                 feedback("Команды VVVariousTweaks:");
                 feedback("§e.vt §7(или §e.mv§7) — открыть меню настроек");
                 feedback("§e.blink §7— вкл/выкл Блинк (заморозка пакетов)");
+                feedback("§e.freeze §7— зависание в воздухе (Air Freeze)"); // <-- ДОБАВЛЕНО
+                feedback("§e.bb §7— сломать блок бедрока под прицелом (поршень+рычаг+кирка)"); // <-- ДОБАВЛЕНО
                 feedback("§e.phase §7— авто-фаза эндер-жемчугом сквозь стену");
                 feedback("§e.friend add/remove/list/clear <ник> §7— список друзей");
                 feedback("§e.safe §7— вкл/выкл режим «Без moved wrongly»");
