@@ -34,7 +34,7 @@ public final class ChatCommands {
         }
 
         switch (cmd) {
-            case ".mv" -> {
+            case ".vt", ".mv" -> {
                 LavaSpoofState.openConfigNextTick = true;
                 return true;
             }
@@ -57,9 +57,15 @@ public final class ChatCommands {
                 return true;
             }
 
+            case ".friend", ".f" -> {
+                handleFriendCommand(parts);
+                return true;
+            }
+
             case ".help" -> {
-                feedback("Команды Movement V:");
-                feedback("§e.mv §7— открыть меню настроек");
+                feedback("Команды VVVariousTweaks:");
+                feedback("§e.vt §7(или §e.mv§7) — открыть меню настроек");
+                feedback("§e.friend add/remove/list/clear <ник> §7— список друзей");
                 feedback("§e.safe §7— вкл/выкл режим «Без moved wrongly»");
                 feedback("§e.vclip <число | up | down> §7— телепорт по вертикали сквозь блоки");
                 feedback("§e.hclip <число> §7— рывок вперёд по взгляду (до 18 бл.)");
@@ -192,6 +198,54 @@ public final class ChatCommands {
         }
     }
 
+    private static void handleFriendCommand(String[] parts) {
+        if (parts.length < 2) {
+            feedback("Использование: .friend <add | remove | list | clear> [ник]");
+            return;
+        }
+        String action = parts[1].toLowerCase(Locale.ROOT);
+        switch (action) {
+            case "add" -> {
+                if (parts.length < 3) {
+                    feedback("Укажите ник: .friend add <ник>");
+                    return;
+                }
+                if (ModConfig.addFriend(parts[2])) {
+                    ModConfig.save();
+                    feedback("Игрок §b" + parts[2] + " §fдобавлен в друзья.");
+                } else {
+                    feedback("Игрок §b" + parts[2] + " §fуже в списке друзей.");
+                }
+            }
+            case "remove", "del" -> {
+                if (parts.length < 3) {
+                    feedback("Укажите ник: .friend remove <ник>");
+                    return;
+                }
+                if (ModConfig.removeFriend(parts[2])) {
+                    ModConfig.save();
+                    feedback("Игрок §b" + parts[2] + " §fудалён из друзей.");
+                } else {
+                    feedback("Игрока §b" + parts[2] + " §fнет в списке друзей.");
+                }
+            }
+            case "list" -> {
+                List<String> list = ModConfig.getFriends();
+                if (list.isEmpty()) {
+                    feedback("Список друзей пуст.");
+                } else {
+                    feedback("Друзья (" + list.size() + "): §b" + String.join("§7, §b", list));
+                }
+            }
+            case "clear" -> {
+                ModConfig.clearFriends();
+                ModConfig.save();
+                feedback("Список друзей очищен.");
+            }
+            default -> feedback("Использование: .friend <add | remove | list | clear> [ник]");
+        }
+    }
+
     public static void sendChat(String text) {
         Minecraft mc = Minecraft.getInstance();
         if (!chatLookupDone && mc.player != null && mc.gui != null) {
@@ -221,7 +275,7 @@ public final class ChatCommands {
     }
 
     private static void feedback(String message) {
-        sendChat("§b[Movement V] §f" + message);
+        sendChat("§b[VVVariousTweaks] §f" + message);
     }
 
     private static Consumer<Component> resolveMessageSender(boolean overlay) {
