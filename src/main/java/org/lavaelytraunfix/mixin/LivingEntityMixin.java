@@ -43,24 +43,19 @@ public abstract class LivingEntityMixin {
         }
     }
 
+    // Шаг для верхового транспорта (лошади/страйдеры); плавный шаг игрока выполняется в MovementFeatures
     @Inject(method = "maxUpStep", at = @At("RETURN"), cancellable = true)
-    private void applyLivingStepHeight(CallbackInfoReturnable<Float> cir) {
+    private void applyMountStepHeight(CallbackInfoReturnable<Float> cir) {
         LivingEntity self = (LivingEntity) (Object) this;
-        if (self instanceof LocalPlayer player) {
-            if (ModConfig.stepEnabled && !player.isShiftKeyDown()) {
-                float custom = ModConfig.stepHeightTenths / 10.0F;
-                if (custom > cir.getReturnValueF()) {
-                    cir.setReturnValue(custom);
-                }
-            }
-        } else if (ModConfig.entityStepEnabled && self.getControllingPassenger() instanceof LocalPlayer) {
+        if (!(self instanceof LocalPlayer)
+                && ModConfig.entityStepEnabled
+                && self.getControllingPassenger() instanceof LocalPlayer) {
             if (cir.getReturnValueF() < 1.1F) {
                 cir.setReturnValue(1.1F);
             }
         }
     }
 
-    // Скрытый оптимальный угол для Элитры-прыжков (камера вверх/вниз остаётся свободной)
     @Inject(method = "travel", at = @At("HEAD"))
     private void beforeTravelBouncePitch(Vec3 travelVector, CallbackInfo ci) {
         if ((Object) this instanceof LocalPlayer player && MovementFeatures.isElytraBouncing(player)) {
