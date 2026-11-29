@@ -32,7 +32,6 @@ public class ConfigScreen extends Screen {
         int colW = 156;
         int rightX = leftX + colW + 4;
 
-        // 6 вкладок ровно по ширине меню (51 * 6 + 2 * 5 = 316)
         int tabW = 51;
         int tabStartX = cx - (tabW * TAB_NAMES.length + 2 * (TAB_NAMES.length - 1)) / 2;
         for (int i = 0; i < TAB_NAMES.length; i++) {
@@ -40,12 +39,12 @@ public class ConfigScreen extends Screen {
             Button tabBtn = Button.builder(Component.literal(TAB_NAMES[i]), b -> {
                 currentTab = tabIdx;
                 this.rebuildWidgets();
-            }).bounds(tabStartX + i * (tabW + 2), 12, tabW, 20).build();
+            }).bounds(tabStartX + i * (tabW + 2), 10, tabW, 20).build();
             tabBtn.active = (i != currentTab);
             this.addRenderableWidget(tabBtn);
         }
 
-        int y = 38;
+        int y = 34;
         switch (currentTab) {
             case 0 -> buildElytraTab(leftX, rightX, colW, totalW, y);
             case 1 -> buildMovementTab(leftX, rightX, colW, totalW, y);
@@ -56,7 +55,7 @@ public class ConfigScreen extends Screen {
             default -> buildElytraTab(leftX, rightX, colW, totalW, y);
         }
 
-        int bottomY = this.height - 26;
+        int bottomY = this.height - 24;
         Button safeBtn = Button.builder(
                 Component.literal("Без moved wrongly: " + (ModConfig.antiMovedWronglyEnabled ? "§aВКЛ" : "§7ВЫКЛ")),
                 b -> {
@@ -97,7 +96,7 @@ public class ConfigScreen extends Screen {
                     b.setMessage(Component.literal("Задержка: " + ModConfig.holdTicks + " тик(а)"));
                     ModConfig.save();
                 }
-        ).bounds(leftX, y + 22, colW, 20).build();
+        ).bounds(leftX, y + 21, colW, 20).build();
         holdBtn.active = !ModConfig.antiMovedWronglyEnabled;
         holdBtn.setTooltip(buildTooltip(
                 "Время удержания позиции в воздухе при подмене пакетов. Увеличьте до 4–5 при высоком пинге.",
@@ -105,20 +104,20 @@ public class ConfigScreen extends Screen {
         ));
         this.addRenderableWidget(holdBtn);
 
-        addToggle(rightX, y + 22, colW, "С земли (2xПрыж)",
+        addToggle(rightX, y + 21, colW, "С земли (2xПрыж)",
                 "Нажмите пробел 2 раза подряд на земле — взлёт с места и автозапуск фейерверка из руки.",
                 true, () -> ModConfig.groundTakeoffEnabled, () -> ModConfig.groundTakeoffEnabled = !ModConfig.groundTakeoffEnabled);
 
-        addToggle(leftX, y + 44, colW, "Автораскрытие",
+        addToggle(leftX, y + 42, colW, "Автораскрытие",
                 "Раскрывает элитры в последний безопасный момент перед землёй (при необходимости само меняет нагрудник на элитры).",
                 false, () -> ModConfig.autoDeployEnabled, () -> ModConfig.autoDeployEnabled = !ModConfig.autoDeployEnabled);
 
-        addToggle(rightX, y + 44, colW, "Тормоз (Shift)",
+        addToggle(rightX, y + 42, colW, "Тормоз (Shift)",
                 "При зажатии Shift в полёте плавно тормозит до зависания (работает даже во время фейерверка).",
                 true, () -> ModConfig.airBrakeEnabled, () -> ModConfig.airBrakeEnabled = !ModConfig.airBrakeEnabled);
 
         IntSlider ctrlSlider = new IntSlider(
-                rightX, y + 66, colW, 20, 10, 60,
+                rightX, y + 63, colW, 20, 10, 60,
                 () -> ModConfig.elytraControlSpeedBps,
                 v -> ModConfig.elytraControlSpeedBps = v,
                 v -> "Полёт: " + v + " бл/с",
@@ -126,29 +125,29 @@ public class ConfigScreen extends Screen {
                 ModConfig.antiMovedWronglyEnabled
         );
         ctrlSlider.active = ModConfig.elytraControlEnabled && !ModConfig.antiMovedWronglyEnabled;
-        addToggleWithChild(leftX, y + 66, colW, "Контроль полёта",
+        addToggleWithChild(leftX, y + 63, colW, "Контроль полёта",
                 "Свободный полёт на элитрах (WASD + Пробел/Shift) без падения и без траты фейерверков.",
                 true, () -> ModConfig.elytraControlEnabled, () -> ModConfig.elytraControlEnabled = !ModConfig.elytraControlEnabled, ctrlSlider);
         this.addRenderableWidget(ctrlSlider);
 
-        addToggle(leftX, y + 88, colW, "Элитры-прыжки",
+        addToggle(leftX, y + 84, colW, "Элитры-прыжки",
                 "Зажмите пробел для быстрого разгона под скрытым оптимальным углом (камера вверх/вниз свободна, влево/вправо меняет курс).",
                 false, () -> ModConfig.elytraBounceEnabled, () -> ModConfig.elytraBounceEnabled = !ModConfig.elytraBounceEnabled);
 
-        addToggle(rightX, y + 88, colW, "Авто-ракета",
+        addToggle(rightX, y + 84, colW, "Авто-ракета",
                 "Сам запускает фейерверк из руки во время полёта, когда скорость падает ниже порога.",
                 false, () -> ModConfig.autoBoostEnabled, () -> ModConfig.autoBoostEnabled = !ModConfig.autoBoostEnabled);
 
-        addToggle(leftX, y + 110, colW, "Анти-удар стен",
+        addToggle(leftX, y + 105, colW, "Анти-удар стен",
                 "Гасит скорость в последний момент перед столкновением со стеной, спасая от урона.",
                 false, () -> ModConfig.noKineticDamageEnabled, () -> ModConfig.noKineticDamageEnabled = !ModConfig.noKineticDamageEnabled);
 
-        addToggle(rightX, y + 110, colW, "Авто-броня",
+        addToggle(rightX, y + 105, colW, "Авто-броня",
                 "Надевает элитры при повторном прыжке в воздухе и возвращает нагрудник после приземления.",
                 false, () -> ModConfig.autoElytraSwapEnabled, () -> ModConfig.autoElytraSwapEnabled = !ModConfig.autoElytraSwapEnabled);
 
         IntSlider pitchSlider = new IntSlider(
-                rightX, y + 132, colW, 20, -45, 45,
+                rightX, y + 126, colW, 20, -45, 45,
                 () -> ModConfig.pitchLockAngle,
                 v -> ModConfig.pitchLockAngle = v,
                 v -> "Угол: " + v + "°",
@@ -156,15 +155,19 @@ public class ConfigScreen extends Screen {
                 false
         );
         pitchSlider.active = ModConfig.pitchLockEnabled;
-        addToggleWithChild(leftX, y + 132, colW, "Фикс угла",
+        addToggleWithChild(leftX, y + 126, colW, "Фикс угла",
                 "Блокирует вертикальный угол камеры на заданном значении для ровных дальних перелётов.",
                 false, () -> ModConfig.pitchLockEnabled, () -> ModConfig.pitchLockEnabled = !ModConfig.pitchLockEnabled, pitchSlider);
         this.addRenderableWidget(pitchSlider);
 
+        addToggle(leftX, y + 147, totalW, "Элитры-угол (беск. полёт Pitch40)",
+                "Автоматически меняет угол (+38° / -42°) для бесконечного полёта без фейерверков. Зажмите Shift, чтобы временно снизиться.",
+                false, () -> ModConfig.elytraPitchEnabled, () -> ModConfig.elytraPitchEnabled = !ModConfig.elytraPitchEnabled);
+
         int toggleW = 114;
-        FireworkSpeedSlider fwSlider = new FireworkSpeedSlider(leftX + toggleW + 4, y + 154, totalW - toggleW - 4, 20);
+        FireworkSpeedSlider fwSlider = new FireworkSpeedSlider(leftX + toggleW + 4, y + 168, totalW - toggleW - 4, 20);
         fwSlider.active = ModConfig.uncapFireworkSpeed;
-        addToggleWithChild(leftX, y + 154, toggleW, "Ракеты",
+        addToggleWithChild(leftX, y + 168, toggleW, "Ракеты",
                 "Своя скорость фейерверков: ускорение выше 33 бл/с или замедление (5–32 бл/с) для удобной стройки.",
                 false, () -> ModConfig.uncapFireworkSpeed, () -> ModConfig.uncapFireworkSpeed = !ModConfig.uncapFireworkSpeed, fwSlider);
         this.addRenderableWidget(fwSlider);
@@ -203,9 +206,13 @@ public class ConfigScreen extends Screen {
                 "Плавно притягивает к земле при сходе со ступенек и склонов без потери спринта.",
                 true, () -> ModConfig.reverseStepEnabled, () -> ModConfig.reverseStepEnabled = !ModConfig.reverseStepEnabled);
 
-        addToggle(leftX, y + 88, totalW, "Паркур (автопрыжок с края)",
+        addToggle(leftX, y + 88, colW, "Паркур",
                 "Автоматически нажимает пробел на самом последнем пикселе края блока.",
                 false, () -> ModConfig.parkourEnabled, () -> ModConfig.parkourEnabled = !ModConfig.parkourEnabled);
+
+        addToggle(rightX, y + 88, colW, "Gui Move",
+                "Позволяет ходить, прыгать, бегать и крутить камеру стрелками при открытом инвентаре/сундуке (не мешает чату и полям ввода).",
+                false, () -> ModConfig.guiMoveEnabled, () -> ModConfig.guiMoveEnabled = !ModConfig.guiMoveEnabled);
 
         IntSlider stepSlider = new IntSlider(
                 rightX, y + 112, colW, 20, 10, 20,
@@ -309,7 +316,6 @@ public class ConfigScreen extends Screen {
     }
 
     private void buildVisualTab(int leftX, int rightX, int colW, int totalW, int y) {
-        // 3-е лицо + порог поворота головы и тела за камерой
         IntSlider followSlider = new IntSlider(
                 rightX, y, colW, 20, 15, 180,
                 () -> ModConfig.freeCamFollowAngle,
@@ -337,7 +343,6 @@ public class ConfigScreen extends Screen {
                 "Показывает над хотбаром текущую скорость (бл/с), угол камеры и число активных функций.",
                 false, () -> ModConfig.hudEnabled, () -> ModConfig.hudEnabled = !ModConfig.hudEnabled);
 
-        // Ники игроков + размер
         IntSlider nameScaleSlider = new IntSlider(
                 rightX, y + 48, colW, 20, 50, 200,
                 () -> ModConfig.playerNameScalePercent,
@@ -352,7 +357,6 @@ public class ConfigScreen extends Screen {
                 false, () -> ModConfig.playerNamesEnabled, () -> ModConfig.playerNamesEnabled = !ModConfig.playerNamesEnabled, nameScaleSlider);
         this.addRenderableWidget(nameScaleSlider);
 
-        // Подсветка игроков + цвет свечения
         Button glowColorBtn = Button.builder(
                 Component.literal("Цвет: " + ModConfig.getGlowColorName()),
                 b -> {
@@ -369,6 +373,23 @@ public class ConfigScreen extends Screen {
                 "Подсвечивает других игроков контуром спектральной стрелы выбранного цвета (не снижает FPS).",
                 false, () -> ModConfig.playerGlowEnabled, () -> ModConfig.playerGlowEnabled = !ModConfig.playerGlowEnabled, glowColorBtn);
         this.addRenderableWidget(glowColorBtn);
+
+        Button tracerColorBtn = Button.builder(
+                Component.literal("Линия: " + ModConfig.getTracerColorName()),
+                b -> {
+                    ModConfig.cycleTracerColor();
+                    b.setMessage(Component.literal("Линия: " + ModConfig.getTracerColorName()));
+                    ModConfig.save();
+                }
+        ).bounds(rightX, y + 96, colW, 20).build();
+        tracerColorBtn.active = ModConfig.playerTracersEnabled;
+        tracerColorBtn.setTooltip(Tooltip.create(Component.literal(
+                "Цвет трейсеров. «Дистанция»: красный (<20 бл.), жёлтый (20–50 бл.), зелёный (>50 бл.)."
+        )));
+        addToggleWithChild(leftX, y + 96, colW, "Трейсеры игр.",
+                "Рисует линии от центра экрана ко всем игрокам сквозь стены (включая тех, кто сзади).",
+                false, () -> ModConfig.playerTracersEnabled, () -> ModConfig.playerTracersEnabled = !ModConfig.playerTracersEnabled, tracerColorBtn);
+        this.addRenderableWidget(tracerColorBtn);
     }
 
     private void buildOtherTab(int leftX, int rightX, int colW, int totalW, int y) {
@@ -398,14 +419,32 @@ public class ConfigScreen extends Screen {
                 "Позволяет летать на лодке (Пробел — вверх, Shift — вниз).",
                 true, () -> ModConfig.boatFlyEnabled, () -> ModConfig.boatFlyEnabled = !ModConfig.boatFlyEnabled);
 
+        // Middle Click Extra (действие на колёсико мыши)
+        Button mceModeBtn = Button.builder(
+                Component.literal("МКМ: " + ModConfig.getMiddleClickModeName()),
+                b -> {
+                    ModConfig.cycleMiddleClickMode();
+                    b.setMessage(Component.literal("МКМ: " + ModConfig.getMiddleClickModeName()));
+                    ModConfig.save();
+                }
+        ).bounds(rightX, y + 72, colW, 20).build();
+        mceModeBtn.active = ModConfig.middleClickExtraEnabled;
+        mceModeBtn.setTooltip(Tooltip.create(Component.literal(
+                "Действие на клик колёсика: Авто (ракета в полёте / пёрл на земле), Фейерверк, Эндер-жемчуг, Опыт, Взрывное зелье, Заряд ветра, Снежок/Яйцо или Тотем в левую руку."
+        )));
+        addToggleWithChild(leftX, y + 72, colW, "Средн. клик (МКМ)",
+                "Мгновенно применяет выбранный предмет по нажатию колёсика мыши (берёт из руки, хотбара или инвентаря).",
+                false, () -> ModConfig.middleClickExtraEnabled, () -> ModConfig.middleClickExtraEnabled = !ModConfig.middleClickExtraEnabled, mceModeBtn);
+        this.addRenderableWidget(mceModeBtn);
+
         // Профили в 1 клик
         Button buildBtn = Button.builder(Component.literal("Профиль: Стройка"), b -> {
             ModConfig.applyBuildPreset();
             ModConfig.save();
             this.rebuildWidgets();
-        }).bounds(leftX, y + 80, colW, 20).build();
+        }).bounds(leftX, y + 102, colW, 20).build();
         buildBtn.setTooltip(Tooltip.create(Component.literal(
-                "Набор для стройки: SafeWalk, быстрый присед, тормоз на элитрах, NoFall, нет коллизии и ракеты 15 бл/с."
+                "Набор для стройки: SafeWalk, быстрый присед, тормоз на элитрах, NoFall, нет коллизии, Gui Move и ракеты 15 бл/с."
         )));
         this.addRenderableWidget(buildBtn);
 
@@ -413,7 +452,7 @@ public class ConfigScreen extends Screen {
             ModConfig.applyNetherPreset();
             ModConfig.save();
             this.rebuildWidgets();
-        }).bounds(rightX, y + 80, colW, 20).build();
+        }).bounds(rightX, y + 102, colW, 20).build();
         netherBtn.setTooltip(Tooltip.create(Component.literal(
                 "Набор для Незера: взлёт из лавы, нет течения, анти-откид., нет коллизии, спринт и ракеты 50 бл/с."
         )));
@@ -423,7 +462,7 @@ public class ConfigScreen extends Screen {
             ModConfig.applyTravelPreset();
             ModConfig.save();
             this.rebuildWidgets();
-        }).bounds(leftX, y + 104, colW, 20).build();
+        }).bounds(leftX, y + 126, colW, 20).build();
         travelBtn.setTooltip(Tooltip.create(Component.literal(
                 "Набор для перелётов: взлёт с воды/земли, автораскрытие, анти-удар стен, нет голода, быстрое плавание и HUD."
         )));
@@ -433,7 +472,7 @@ public class ConfigScreen extends Screen {
             ModConfig.disableAll();
             ModConfig.save();
             this.rebuildWidgets();
-        }).bounds(rightX, y + 104, colW, 20).build();
+        }).bounds(rightX, y + 126, colW, 20).build();
         offBtn.setTooltip(Tooltip.create(Component.literal(
                 "Мгновенно отключает все функции (режим «Без moved wrongly» остаётся как был)."
         )));
