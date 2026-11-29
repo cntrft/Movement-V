@@ -128,7 +128,7 @@ public final class HudRenderer {
     }
 
     public static void render(Object graphics) {
-        if (!ModConfig.hudEnabled && !BlinkState.active) {
+        if (!ModConfig.hudEnabled && !BlinkState.active && !AirFreezeState.active && !BedrockBreaker.isActive()) {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
@@ -183,6 +183,12 @@ public final class HudRenderer {
 
     public static List<String> buildHudLines(LocalPlayer player) {
         List<String> lines = new ArrayList<>();
+        if (AirFreezeState.active) {
+            lines.add("§b§l[FREEZE] §fЗависание в воздухе");
+        }
+        if (BedrockBreaker.isActive()) {
+            lines.add("§6§l[BEDROCK] §fЛомаем бедрок...");
+        }
         if (BlinkState.active) {
             double dist = player.position().distanceTo(BlinkState.startPos);
             lines.add(String.format(
@@ -190,9 +196,9 @@ public final class HudRenderer {
                     "§e§l[BLINK] §fПак: %d §7| §f%.1fм",
                     BlinkState.QUEUE.size(), dist
             ));
-            if (!ModConfig.hudEnabled) {
-                return lines;
-            }
+        }
+        if (!ModConfig.hudEnabled) {
+            return lines;
         }
         lines.add("§bVVVariousTweaks §7(Вкл: §a" + ModConfig.countActiveFeatures() + "§7)");
         // 1. Скорость и угол
