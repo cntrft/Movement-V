@@ -47,7 +47,6 @@ public final class MovementFeatures {
     private static int boatAntiKickTicks = 0;
     private static int hudTicks = 0;
 
-    // Состояние Elytra Pitch (бесконечный полёт Pitch40)
     private static boolean pitch40Climbing = false;
     private static double pitch40PeakY = Double.NaN;
 
@@ -98,10 +97,6 @@ public final class MovementFeatures {
         return LavaSpoofState.hasUsableElytra(player);
     }
 
-    /**
-     * Выполняется в самом начале LocalPlayer#aiStep (до чтения ввода в KeyboardInput#tick).
-     * Обслуживает Gui Move через прямой SDL3 InputConstants.isKeyDown(int).
-     */
     public static void onAiStepHead(LocalPlayer player) {
         Minecraft mc = Minecraft.getInstance();
         Screen screen = mc.gui != null ? mc.gui.screen() : null;
@@ -126,7 +121,6 @@ public final class MovementFeatures {
         syncKeyMapping(mc.options.keyJump);
         syncKeyMapping(mc.options.keySprint);
 
-        // Стрелки клавиатуры позволяют вращать камеру прямо в инвентаре
         float turnSpeed = 4.0F;
         if (isPhysicalKeyCodeDown(InputConstants.KEY_LEFT)) {
             player.setYRot(player.getYRot() - turnSpeed);
@@ -144,14 +138,38 @@ public final class MovementFeatures {
 
     public static void onAiStepTail(LocalPlayer player) {
         Minecraft mc = Minecraft.getInstance();
+        Screen currentScreen = mc.gui.screen();
 
+        // Открытие меню по .vt или клавише (при включённом Portal GUI работает и в кровати)
         if (LavaSpoofState.openConfigNextTick) {
             LavaSpoofState.openConfigNextTick = false;
             mc.gui.setScreen(new ConfigScreen(null));
         } else if (MovementVClient.OPEN_MENU_KEY != null) {
             while (MovementVClient.OPEN_MENU_KEY.consumeClick()) {
-                if (mc.gui.screen() == null) {
-                    mc.gui.setScreen(new ConfigScreen(null));
+                boolean canOpen = currentScreen == null
+                        || (ModConfig.portalGuiEnabled && currentScreen.getClass().getSimpleName().toLowerCase(Locale.ROOT).contains("bed"));
+                if (canOpen) {
+                    mc.gui.setScreen(new ConfigScreen(currentScreen));
+                }
+            }
+        }
+
+        // Клавиша Blink
+        if (MovementVClient.BLINK_KEY != null) {
+            while (MovementVClient.BLINK_KEY.consumeClick()) {
+                if (currentScreen == null && player.isAlive()) {
+                    BlinkState.toggle(player);
+                }
+            }
+        }
+
+        // Клавиша Авто-фазы жемчугом
+        if (MovementVClient.PEARL_PHASE_KEY != null) {
+            while (MovementVClient.PEARL_PHASE_KEY.consumeClick()) {
+                if (currentScreen == null && player.isAlive() && ModConfig.pearlPhaseEnabled) {
+                    if (!performPearlPhase(player)) {
+                        ChatCommands.sendChat("§b[VVVariousTweaks] §cНет эндер-жемчуга в инвентаре.");
+                    }
                 }
             }
         }
@@ -168,6 +186,7 @@ public final class MovementFeatures {
         if (groundJumpWindowTicks > 0) groundJumpWindowTicks--;
 
         if (!player.isAlive()) {
+            BlinkState.abort();
             groundedTicks = 0;
             groundJumpWindowTicks = 0;
             wasOnGroundLastTick = false;
@@ -194,10 +213,7 @@ public final class MovementFeatures {
 
         boolean screenOpen = mc.gui.screen() != null;
 
-        // Middle Click Extra (действие на колёсико мыши)
         handleMiddleClickExtra(player, mc, screenOpen);
-
-        // Свободная камера от 3-го лица
         FreeCameraState.tick(player);
 
         if (!LavaSpoofState.isActive()) {
@@ -215,6 +231,70 @@ public final class MovementFeatures {
         wasOnGroundLastTick = player.onGround();
     }
 
+    /**
+     * Автоматически выравнивает взгляд в ближайшую стену под углом 81.5° и бросает эндер-жемчуг
+     * для прохода сквозь стену толщиной 1 блок.
+     */
+    public static boolean performPearlPhase(LocalPlayer player) {
+        Minecraft mc = Minecraft.getInstance();
+        if (player == null || mc.gameMode == null || !player.isAlive()) {
+            return false;
+        }
+
+        float prevYaw = player.getYRot();
+        float prevPitch = player.getXRot();
+        float targetYaw = detectWallYaw(player, prevYaw);
+        float targetPitch = 81.5F;
+
+        player.setYRot(targetYaw);
+        player.setXRot(targetPitch);
+
+        boolean thrown;
+        try {
+            LavaSpoofState.sendingInternalPacket = true;
+            try {
+                player.connection.send(new ServerboundMovePlayerPacket.Rot(
+                        targetYaw, targetPitch, player.onGround(), player.horizontalCollision
+                ));
+            } finally {
+                LavaSpoofState.sendingInternalPacket = false;
+            }
+            thrown = useItemFromAnywhere(player, mc, st -> st.is(Items.ENDER_PEARL));
+        } finally {
+            player.setYRot(prevYaw);
+            player.setXRot(prevPitch);
+        }
+        return thrown;
+    }
+
+    private static float detectWallYaw(LocalPlayer player, float fallbackYaw) {
+        Level level = player.level();
+        AABB box = player.getBoundingBox();
+        double rad = Math.toRadians(fallbackYaw);
+        double lookX = -Math.sin(rad);
+        double lookZ = Math.cos(rad);
+
+        double[][] dirs = {
+                {1.0, 0.0, -90.0},
+                {-1.0, 0.0, 90.0},
+                {0.0, 1.0, 0.0},
+                {0.0, -1.0, 180.0}
+        };
+
+        double bestDot = 0.25;
+        float bestYaw = fallbackYaw;
+        for (double[] d : dirs) {
+            double dot = lookX * d[0] + lookZ * d[1];
+            if (dot > bestDot) {
+                if (!level.noCollision(player, box.move(d[0] * 0.35, 0.0, d[1] * 0.35))) {
+                    bestDot = dot;
+                    bestYaw = (float) d[2];
+                }
+            }
+        }
+        return bestYaw;
+    }
+
     private static void handleMiddleClickExtra(LocalPlayer player, Minecraft mc, boolean screenOpen) {
         if (mc.options == null) {
             wasMiddleDown = false;
@@ -225,10 +305,8 @@ public final class MovementFeatures {
         boolean middlePressed = middleDown && !wasMiddleDown;
         wasMiddleDown = middleDown;
 
-        // Очищаем очередь кликов pickItem, чтобы не накапливались повторные срабатывания
         if (ModConfig.middleClickExtraEnabled && !screenOpen) {
             while (mc.options.keyPickItem.consumeClick()) {
-                // очистка буфера
             }
         }
 
@@ -240,6 +318,12 @@ public final class MovementFeatures {
         if (mode == 7) {
             if (equipOffhandItem(player, st -> st.is(Items.TOTEM_OF_UNDYING))) {
                 mceCooldown = 8;
+            }
+            return;
+        }
+        if (mode == 8) {
+            if (performPearlPhase(player)) {
+                mceCooldown = 12;
             }
             return;
         }
@@ -269,7 +353,6 @@ public final class MovementFeatures {
             return false;
         }
 
-        // 1. Уже в основной или левой руке
         if (matcher.test(player.getMainHandItem())) {
             callUseItemInternal(gm, player, InteractionHand.MAIN_HAND);
             return true;
@@ -279,12 +362,10 @@ public final class MovementFeatures {
             return true;
         }
 
-        // 2. В хотбаре (0..8) — скрытое переключение слота без дублирующих пакетов
         for (int slot = 0; slot < 9; slot++) {
             if (matcher.test(player.getInventory().getItem(slot))) {
                 int prevSlot = player.getInventory().getSelectedSlot();
                 player.getInventory().setSelectedSlot(slot);
-                // gm.useItem сам отправит ServerboundSetCarriedItemPacket для выбранного слота
                 callUseItemInternal(gm, player, InteractionHand.MAIN_HAND);
                 player.getInventory().setSelectedSlot(prevSlot);
                 player.connection.send(new ServerboundSetCarriedItemPacket(prevSlot));
@@ -292,7 +373,6 @@ public final class MovementFeatures {
             }
         }
 
-        // 3. В основном инвентаре (9..35) — временный свап в активный слот хотбара
         if (player.containerMenu != player.inventoryMenu || !player.containerMenu.getCarried().isEmpty()) {
             return false;
         }
@@ -603,7 +683,6 @@ public final class MovementFeatures {
 
         boolean shiftDown = player.input != null && player.input.keyPresses.shift();
 
-        // 5. Элитры-угол (Pitch40 — бесконечный волновой полёт без фейерверков)
         if (ModConfig.elytraPitchEnabled && !ModConfig.elytraControlEnabled
                 && !shiftDown && !isElytraBouncing(player)) {
             handleElytraPitch40(player);
@@ -615,7 +694,6 @@ public final class MovementFeatures {
             }
         }
 
-        // 6. Полный контроль элитр (Elytra Control)
         if (ModConfig.elytraControlEnabled) {
             double speed = ModConfig.elytraControlSpeedBps / 20.0;
             Vec3 moveDir = getHorizontalMoveDir(player);
@@ -649,7 +727,6 @@ public final class MovementFeatures {
             hoverAntiKickTicks = 0;
         }
 
-        // 8. Авто-фейерверк (Auto Boost)
         if (ModConfig.autoBoostEnabled && !ModConfig.elytraControlEnabled
                 && !ModConfig.elytraPitchEnabled
                 && !(ModConfig.airBrakeEnabled && shiftDown)
@@ -669,7 +746,6 @@ public final class MovementFeatures {
             }
         }
 
-        // 9. Защита от удара о стену (No Kinetic Damage)
         if (ModConfig.noKineticDamageEnabled) {
             Vec3 dm = player.getDeltaMovement();
             double speedSq = dm.lengthSqr();
@@ -1003,8 +1079,8 @@ public final class MovementFeatures {
         lastAfkPitch = player.getXRot();
     }
 
-   private static void handleMiniHud(LocalPlayer player) {
-        if (!ModConfig.hudEnabled || HudRenderer.isNativeHudWorking()) {
+    private static void handleMiniHud(LocalPlayer player) {
+        if ((!ModConfig.hudEnabled && !BlinkState.active) || HudRenderer.isNativeHudWorking()) {
             return;
         }
         hudTicks++;
@@ -1012,7 +1088,11 @@ public final class MovementFeatures {
             return;
         }
         hudTicks = 0;
-        ChatCommands.sendOverlay(HudRenderer.buildCompactOverlayLine(player));
+        if (BlinkState.active && !ModConfig.hudEnabled) {
+            ChatCommands.sendOverlay("§e[BLINK] §fПакетов: " + BlinkState.QUEUE.size());
+        } else {
+            ChatCommands.sendOverlay(HudRenderer.buildCompactOverlayLine(player));
+        }
     }
 
     public static void sendStartGlide(LocalPlayer player) {
