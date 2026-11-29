@@ -42,6 +42,9 @@ public final class ChatCommands {
             case ".safe" -> {
                 ModConfig.antiMovedWronglyEnabled = !ModConfig.antiMovedWronglyEnabled;
                 if (ModConfig.antiMovedWronglyEnabled) {
+                    if (BlinkState.active) {
+                        BlinkState.flush(player);
+                    }
                     ModConfig.enforceAntiMovedWrongly();
                     LavaSpoofState.reset();
                 }
@@ -51,9 +54,24 @@ public final class ChatCommands {
             }
 
             case ".off" -> {
+                if (BlinkState.active) {
+                    BlinkState.flush(player);
+                }
                 ModConfig.disableAll();
                 ModConfig.save();
                 feedback("Все функции выключены.");
+                return true;
+            }
+
+            case ".blink" -> {
+                BlinkState.toggle(player);
+                return true;
+            }
+
+            case ".phase" -> {
+                if (!MovementFeatures.performPearlPhase(player)) {
+                    feedback("§cВ инвентаре нет эндер-жемчуга.");
+                }
                 return true;
             }
 
@@ -65,6 +83,8 @@ public final class ChatCommands {
             case ".help" -> {
                 feedback("Команды VVVariousTweaks:");
                 feedback("§e.vt §7(или §e.mv§7) — открыть меню настроек");
+                feedback("§e.blink §7— вкл/выкл Блинк (заморозка пакетов)");
+                feedback("§e.phase §7— авто-фаза эндер-жемчугом сквозь стену");
                 feedback("§e.friend add/remove/list/clear <ник> §7— список друзей");
                 feedback("§e.safe §7— вкл/выкл режим «Без moved wrongly»");
                 feedback("§e.vclip <число | up | down> §7— телепорт по вертикали сквозь блоки");
