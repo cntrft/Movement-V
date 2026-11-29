@@ -95,6 +95,8 @@ public final class MovementFeatures {
         lastAfkPitch = Float.NaN;
         FreeCameraState.reset();
         GrimModules.reset();
+        NamiModules.reset();
+        KillAura.reset();
     }
 
     public static boolean isElytraBouncing(LocalPlayer player) {
@@ -547,6 +549,15 @@ public final class MovementFeatures {
 
         BedrockBreaker.tick(player);
         GrimModules.tick(player);
+        if (MovementVClient.KILLAURA_KEY != null) {
+            while (MovementVClient.KILLAURA_KEY.consumeClick()) {
+                if (currentScreen == null && player.isAlive()) {
+                    KillAura.toggle();
+                }
+            }
+        }
+        NamiModules.tick(player);
+        KillAura.tick(player);
 
         boolean jumpDown = player.input != null && player.input.keyPresses.jump();
         boolean jumpPressed = jumpDown && !LavaSpoofState.wasJumping;
@@ -779,7 +790,7 @@ public final class MovementFeatures {
         }
     }
 
-    private static boolean equipOffhandItem(LocalPlayer player, Predicate<ItemStack> matcher) {
+    public static boolean equipOffhandItem(LocalPlayer player, Predicate<ItemStack> matcher) {
         if (matcher.test(player.getOffhandItem())) {
             return false;
         }

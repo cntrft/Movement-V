@@ -119,6 +119,11 @@ public final class ModConfig {
     public static boolean noSlowEnabled = false;
     public static boolean noSlipEnabled = false;
     public static boolean antiAfkEnabled = false;
+    public static boolean autoTotemEnabled = false;
+    public static int autoTotemHealth = 12;
+    public static boolean autoLogEnabled = false;
+    public static int autoLogHealth = 8;
+    public static boolean noRotateEnabled = false;
 
     // === Бой ===
     public static boolean packetCriticalsEnabled = false;
@@ -133,6 +138,19 @@ public final class ModConfig {
     public static boolean breachSwapEnabled = false;
     public static boolean autoLootingEnabled = false;
     public static boolean blinkEnabled = false;
+
+    // === KillAura (Nami) ===
+    public static boolean auraEnabled = false;
+    public static int auraRangeTenths = 30; // 1.0..6.0 бл.
+    public static int auraDelayPercent = 92; // 0..100%
+    public static int auraTargetMode = 0; // 0=Игроки+Мобы, 1=Игроки, 2=Мобы, 3=Все
+    public static int auraSortMode = 0;   // 0=Ближайший, 1=Мин.ХП, 2=Прицел
+    public static int auraRotateMode = 0; // 0=Silent, 1=Hold, 2=Выкл
+    public static int auraSwapMode = 1;   // 0=Выкл, 1=С оружием, 2=Обычный, 3=Silent
+    public static int auraSprintMode = 0; // 0=Выкл, 1=Пакетный
+    public static boolean auraStanceAbuse = false;
+    public static boolean auraMultitask = true;
+    public static boolean auraSwing = true;
 
     // === Визуал и HUD ===
     public static boolean freeThirdPersonEnabled = false;
@@ -170,6 +188,10 @@ public final class ModConfig {
     public static boolean visualRangeNotifierEnabled = false;
     public static boolean xCarryEnabled = false;
     public static boolean bedrockBreakerEnabled = false;
+    public static boolean speedMineEnabled = false;
+    public static int speedMinePercent = 85;
+    public static boolean fastPlaceEnabled = false;
+    public static boolean noBreakDelayEnabled = false;
 
     static {
         load();
@@ -289,6 +311,7 @@ public final class ModConfig {
         tpHitEnabled = false;
         bowPearlBombEnabled = false;
         blinkEnabled = false;
+        auraEnabled = false;
 
         entitySpeedEnabled = false;
         entityStepEnabled = false;
@@ -359,6 +382,9 @@ public final class ModConfig {
         }
         noSlipEnabled = false;
         antiAfkEnabled = false;
+        autoTotemEnabled = false;
+        autoLogEnabled = false;
+        noRotateEnabled = false;
         friendProtectEnabled = false;
 
         packetCriticalsEnabled = false;
@@ -389,6 +415,9 @@ public final class ModConfig {
         visualRangeNotifierEnabled = false;
         xCarryEnabled = false;
         bedrockBreakerEnabled = false;
+        speedMineEnabled = false;
+        fastPlaceEnabled = false;
+        noBreakDelayEnabled = false;
         FreeCameraState.reset();
     }
 
@@ -486,6 +515,9 @@ public final class ModConfig {
         if (noSlowEnabled) c++;
         if (noSlipEnabled) c++;
         if (antiAfkEnabled) c++;
+        if (autoTotemEnabled) c++;
+        if (autoLogEnabled) c++;
+        if (noRotateEnabled) c++;
         if (friendProtectEnabled) c++;
         if (packetCriticalsEnabled) c++;
         if (superKnockbackEnabled) c++;
@@ -496,6 +528,7 @@ public final class ModConfig {
         if (breachSwapEnabled) c++;
         if (autoLootingEnabled) c++;
         if (blinkEnabled) c++;
+        if (auraEnabled) c++;
         if (hudEnabled) c++;
         if (freeThirdPersonEnabled) c++;
         if (skipFrontThirdPersonEnabled) c++;
@@ -513,6 +546,9 @@ public final class ModConfig {
         if (visualRangeNotifierEnabled) c++;
         if (xCarryEnabled) c++;
         if (bedrockBreakerEnabled) c++;
+        if (speedMineEnabled) c++;
+        if (fastPlaceEnabled) c++;
+        if (noBreakDelayEnabled) c++;
         return c;
     }
 
@@ -589,6 +625,11 @@ public final class ModConfig {
             noSlowEnabled = getBool(p, "noSlowEnabled", false);
             noSlipEnabled = getBool(p, "noSlipEnabled", false);
             antiAfkEnabled = getBool(p, "antiAfkEnabled", false);
+            autoTotemEnabled = getBool(p, "autoTotemEnabled", false);
+            autoTotemHealth = clamp(getInt(p, "autoTotemHealth", 12), 4, 20);
+            autoLogEnabled = getBool(p, "autoLogEnabled", false);
+            autoLogHealth = clamp(getInt(p, "autoLogHealth", 8), 2, 18);
+            noRotateEnabled = getBool(p, "noRotateEnabled", false);
 
             packetCriticalsEnabled = getBool(p, "packetCriticalsEnabled", false);
             superKnockbackEnabled = getBool(p, "superKnockbackEnabled", false);
@@ -602,6 +643,17 @@ public final class ModConfig {
             breachSwapEnabled = getBool(p, "breachSwapEnabled", false);
             autoLootingEnabled = getBool(p, "autoLootingEnabled", false);
             blinkEnabled = false;
+            auraEnabled = getBool(p, "auraEnabled", false);
+            auraRangeTenths = clamp(getInt(p, "auraRangeTenths", 30), 10, 60);
+            auraDelayPercent = clamp(getInt(p, "auraDelayPercent", 92), 0, 100);
+            auraTargetMode = clamp(getInt(p, "auraTargetMode", 0), 0, 3);
+            auraSortMode = clamp(getInt(p, "auraSortMode", 0), 0, 2);
+            auraRotateMode = clamp(getInt(p, "auraRotateMode", 0), 0, 2);
+            auraSwapMode = clamp(getInt(p, "auraSwapMode", 1), 0, 3);
+            auraSprintMode = clamp(getInt(p, "auraSprintMode", 0), 0, 1);
+            auraStanceAbuse = getBool(p, "auraStanceAbuse", false);
+            auraMultitask = getBool(p, "auraMultitask", true);
+            auraSwing = getBool(p, "auraSwing", true);
 
             freeThirdPersonEnabled = getBool(p, "freeThirdPersonEnabled", false);
             freeCamFollowAngle = clamp(getInt(p, "freeCamFollowAngle", 75), 15, 180);
@@ -637,6 +689,10 @@ public final class ModConfig {
             visualRangeNotifierEnabled = getBool(p, "visualRangeNotifierEnabled", false);
             xCarryEnabled = getBool(p, "xCarryEnabled", false);
             bedrockBreakerEnabled = getBool(p, "bedrockBreakerEnabled", false);
+            speedMineEnabled = getBool(p, "speedMineEnabled", false);
+            speedMinePercent = clamp(getInt(p, "speedMinePercent", 85), 70, 100);
+            fastPlaceEnabled = getBool(p, "fastPlaceEnabled", false);
+            noBreakDelayEnabled = getBool(p, "noBreakDelayEnabled", false);
 
             if (antiMovedWronglyEnabled) {
                 enforceAntiMovedWrongly();
@@ -707,6 +763,11 @@ public final class ModConfig {
         setBool(p, "noSlowEnabled", noSlowEnabled);
         setBool(p, "noSlipEnabled", noSlipEnabled);
         setBool(p, "antiAfkEnabled", antiAfkEnabled);
+        setBool(p, "autoTotemEnabled", autoTotemEnabled);
+        setInt(p, "autoTotemHealth", autoTotemHealth);
+        setBool(p, "autoLogEnabled", autoLogEnabled);
+        setInt(p, "autoLogHealth", autoLogHealth);
+        setBool(p, "noRotateEnabled", noRotateEnabled);
 
         setBool(p, "packetCriticalsEnabled", packetCriticalsEnabled);
         setBool(p, "superKnockbackEnabled", superKnockbackEnabled);
@@ -719,6 +780,17 @@ public final class ModConfig {
         setBool(p, "shieldBreakerEnabled", shieldBreakerEnabled);
         setBool(p, "breachSwapEnabled", breachSwapEnabled);
         setBool(p, "autoLootingEnabled", autoLootingEnabled);
+        setBool(p, "auraEnabled", auraEnabled);
+        setInt(p, "auraRangeTenths", auraRangeTenths);
+        setInt(p, "auraDelayPercent", auraDelayPercent);
+        setInt(p, "auraTargetMode", auraTargetMode);
+        setInt(p, "auraSortMode", auraSortMode);
+        setInt(p, "auraRotateMode", auraRotateMode);
+        setInt(p, "auraSwapMode", auraSwapMode);
+        setInt(p, "auraSprintMode", auraSprintMode);
+        setBool(p, "auraStanceAbuse", auraStanceAbuse);
+        setBool(p, "auraMultitask", auraMultitask);
+        setBool(p, "auraSwing", auraSwing);
 
         setBool(p, "freeThirdPersonEnabled", freeThirdPersonEnabled);
         setInt(p, "freeCamFollowAngle", freeCamFollowAngle);
@@ -754,11 +826,15 @@ public final class ModConfig {
         setBool(p, "visualRangeNotifierEnabled", visualRangeNotifierEnabled);
         setBool(p, "xCarryEnabled", xCarryEnabled);
         setBool(p, "bedrockBreakerEnabled", bedrockBreakerEnabled);
+        setBool(p, "speedMineEnabled", speedMineEnabled);
+        setInt(p, "speedMinePercent", speedMinePercent);
+        setBool(p, "fastPlaceEnabled", fastPlaceEnabled);
+        setBool(p, "noBreakDelayEnabled", noBreakDelayEnabled);
 
         try {
             Files.createDirectories(CONFIG_PATH.getParent());
             try (OutputStream out = Files.newOutputStream(CONFIG_PATH)) {
-                p.store(out, "VVVariousTweaks 3.5 Config");
+                p.store(out, "VVVariousTweaks 3.7 Config");
             }
         } catch (IOException ignored) {
         }

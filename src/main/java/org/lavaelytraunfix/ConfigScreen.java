@@ -15,7 +15,7 @@ import java.util.function.IntFunction;
 import java.util.function.IntSupplier;
 
 public class ConfigScreen extends Screen {
-    private static final String[] TAB_NAMES = {"Элитры", "Движ.", "Вода", "Защита", "Бой", "Визуал", "Прочее"};
+    private static final String[] TAB_NAMES = {"Элитры", "Движ.", "Вода", "Защита", "Бой", "Аура", "Визуал", "Прочее"};
     private static int currentTab = 0;
 
     private final Screen parent;
@@ -33,7 +33,7 @@ public class ConfigScreen extends Screen {
         int colW = 156;
         int rightX = leftX + colW + 4;
 
-        int tabW = 44;
+        int tabW = 38;
         int tabStartX = cx - (tabW * TAB_NAMES.length + 2 * (TAB_NAMES.length - 1)) / 2;
         for (int i = 0; i < TAB_NAMES.length; i++) {
             final int tabIdx = i;
@@ -52,8 +52,9 @@ public class ConfigScreen extends Screen {
             case 2 -> buildFluidTab(leftX, rightX, colW, totalW, y);
             case 3 -> buildDefenseTab(leftX, rightX, colW, totalW, y);
             case 4 -> buildCombatTab(leftX, rightX, colW, totalW, y);
-            case 5 -> buildVisualTab(leftX, rightX, colW, totalW, y);
-            case 6 -> buildOtherTab(leftX, rightX, colW, totalW, y);
+            case 5 -> buildAuraTab(leftX, rightX, colW, totalW, y);
+            case 6 -> buildVisualTab(leftX, rightX, colW, totalW, y);
+            case 7 -> buildOtherTab(leftX, rightX, colW, totalW, y);
             default -> buildElytraTab(leftX, rightX, colW, totalW, y);
         }
 
@@ -371,9 +372,41 @@ public class ConfigScreen extends Screen {
                 "Блокирует случайные удары по друзьям (.friend add/remove/list <ник>).",
                 false, () -> ModConfig.friendProtectEnabled, () -> ModConfig.friendProtectEnabled = !ModConfig.friendProtectEnabled);
 
-        addToggle(leftX, y + 120, totalW, "Радар игроков (VisualRange)",
+        addToggle(leftX, y + 120, colW, "Радар игроков",
                 "Оповещает в чат и звуком о каждом игроке, вошедшем в зону прорисовки (с координатами и дистанцией).",
                 false, () -> ModConfig.visualRangeNotifierEnabled, () -> ModConfig.visualRangeNotifierEnabled = !ModConfig.visualRangeNotifierEnabled);
+
+        addToggle(rightX, y + 120, colW, "NoRotate",
+                "Не даёт серверу резко дёргать вашу камеру при телепортах и откатах (безопасно для GrimAC).",
+                false, () -> ModConfig.noRotateEnabled, () -> ModConfig.noRotateEnabled = !ModConfig.noRotateEnabled);
+
+        IntSlider totemSlider = new IntSlider(
+                rightX, y + 142, colW, 20, 4, 20,
+                () -> ModConfig.autoTotemHealth,
+                v -> ModConfig.autoTotemHealth = v,
+                v -> "Тотем ХП: <=" + v,
+                "Порог здоровья (4–20), ниже которого тотем автоматически ставится в левую руку.",
+                false
+        );
+        totemSlider.active = ModConfig.autoTotemEnabled;
+        addToggleWithChild(leftX, y + 142, colW, "AutoTotem",
+                "Автоматически кладёт тотем бессмертия в левую руку при низком ХП, падении или пустой левой руке.",
+                false, () -> ModConfig.autoTotemEnabled, () -> ModConfig.autoTotemEnabled = !ModConfig.autoTotemEnabled, totemSlider);
+        this.addRenderableWidget(totemSlider);
+
+        IntSlider logSlider = new IntSlider(
+                rightX, y + 164, colW, 20, 2, 18,
+                () -> ModConfig.autoLogHealth,
+                v -> ModConfig.autoLogHealth = v,
+                v -> "Выход ХП: <=" + v,
+                "Порог здоровья (2–18) для мгновенного выхода с сервера (AutoLog).",
+                false
+        );
+        logSlider.active = ModConfig.autoLogEnabled;
+        addToggleWithChild(leftX, y + 164, colW, "AutoLog",
+                "Мгновенно отключает от сервера при падении здоровья до порога (после выхода сам отключается).",
+                false, () -> ModConfig.autoLogEnabled, () -> ModConfig.autoLogEnabled = !ModConfig.autoLogEnabled, logSlider);
+        this.addRenderableWidget(logSlider);
     }
 
     private void buildCombatTab(int leftX, int rightX, int colW, int totalW, int y) {
@@ -450,6 +483,116 @@ public class ConfigScreen extends Screen {
                 blinkBlocked
         ));
         this.addRenderableWidget(blinkBtn);
+
+        Button desyncBtn = Button.builder(Component.literal("HitboxDesync (угол блока)"), b -> {
+            NamiModules.performHitboxDesync(Minecraft.getInstance().player);
+            this.onClose();
+        }).bounds(leftX, y + 144, totalW, 20).build();
+        desyncBtn.setTooltip(Tooltip.create(Component.literal(
+                "Одноразовое микро-смещение хитбокса на угол блока (полезно в PvP). Также работает командой .desync."
+        )));
+        this.addRenderableWidget(desyncBtn);
+    }
+
+    private void buildAuraTab(int leftX, int rightX, int colW, int totalW, int y) {
+        addToggle(leftX, y, totalW, "KillAura (Nami)",
+                "Автоматическая атака целей со скрытыми серверными поворотами под GrimAC (клавиша в Управлении или команда .aura).",
+                false, () -> ModConfig.auraEnabled, () -> {
+                    ModConfig.auraEnabled = !ModConfig.auraEnabled;
+                    if (!ModConfig.auraEnabled) KillAura.reset();
+                });
+
+        IntSlider rangeSlider = new IntSlider(
+                leftX, y + 24, colW, 20, 10, 60,
+                () -> ModConfig.auraRangeTenths,
+                v -> ModConfig.auraRangeTenths = v,
+                v -> String.format("Дистанция: %.1f бл.", v / 10.0),
+                "Дальность атаки KillAura (1.0–6.0 блоков). Для GrimAC рекомендуется 3.0 бл.",
+                false
+        );
+        this.addRenderableWidget(rangeSlider);
+
+        IntSlider delaySlider = new IntSlider(
+                rightX, y + 24, colW, 20, 0, 100,
+                () -> ModConfig.auraDelayPercent,
+                v -> ModConfig.auraDelayPercent = v,
+                v -> "Заряд удара: " + v + "%",
+                "Минимальный процент заряда атаки перед ударом (рекомендуется 92%).",
+                false
+        );
+        this.addRenderableWidget(delaySlider);
+
+        String[] targetNames = {"Игроки+Мобы", "Только игроки", "Только мобы", "Все живые"};
+        Button targetBtn = Button.builder(
+                Component.literal("Цели: " + targetNames[ModConfig.clamp(ModConfig.auraTargetMode, 0, 3)]),
+                b -> {
+                    ModConfig.auraTargetMode = (ModConfig.auraTargetMode + 1) % 4;
+                    b.setMessage(Component.literal("Цели: " + targetNames[ModConfig.auraTargetMode]));
+                    ModConfig.save();
+                }
+        ).bounds(leftX, y + 48, colW, 20).build();
+        targetBtn.setTooltip(Tooltip.create(Component.literal("Кого атакует KillAura (друзья всегда защищены при включённой Защите друзей).")));
+        this.addRenderableWidget(targetBtn);
+
+        String[] sortNames = {"Ближайший", "Мин. ХП", "По прицелу"};
+        Button sortBtn = Button.builder(
+                Component.literal("Сорт.: " + sortNames[ModConfig.clamp(ModConfig.auraSortMode, 0, 2)]),
+                b -> {
+                    ModConfig.auraSortMode = (ModConfig.auraSortMode + 1) % 3;
+                    b.setMessage(Component.literal("Сорт.: " + sortNames[ModConfig.auraSortMode]));
+                    ModConfig.save();
+                }
+        ).bounds(rightX, y + 48, colW, 20).build();
+        sortBtn.setTooltip(Tooltip.create(Component.literal("Приоритет выбора цели.")));
+        this.addRenderableWidget(sortBtn);
+
+        String[] rotNames = {"Silent (скрытно)", "Hold (держать)", "Выкл"};
+        Button rotBtn = Button.builder(
+                Component.literal("Поворот: " + rotNames[ModConfig.clamp(ModConfig.auraRotateMode, 0, 2)]),
+                b -> {
+                    ModConfig.auraRotateMode = (ModConfig.auraRotateMode + 1) % 3;
+                    b.setMessage(Component.literal("Поворот: " + rotNames[ModConfig.auraRotateMode]));
+                    ModConfig.save();
+                }
+        ).bounds(leftX, y + 72, colW, 20).build();
+        rotBtn.setTooltip(Tooltip.create(Component.literal("Silent — скрытый серверный поворот без тряски камеры; Hold — удерживает прицел на цели.")));
+        this.addRenderableWidget(rotBtn);
+
+        String[] swapNames = {"Выкл", "С оружием", "Обычный", "Silent"};
+        Button swapBtn = Button.builder(
+                Component.literal("Оружие: " + swapNames[ModConfig.clamp(ModConfig.auraSwapMode, 0, 3)]),
+                b -> {
+                    ModConfig.auraSwapMode = (ModConfig.auraSwapMode + 1) % 4;
+                    b.setMessage(Component.literal("Оружие: " + swapNames[ModConfig.auraSwapMode]));
+                    ModConfig.save();
+                }
+        ).bounds(rightX, y + 72, colW, 20).build();
+        swapBtn.setTooltip(Tooltip.create(Component.literal("С оружием — бьёт только с мечом/топором/булавой в руке; Обычный/Silent — сам берёт лучшее оружие из хотбара.")));
+        this.addRenderableWidget(swapBtn);
+
+        String[] sprintNames = {"Выкл", "Пакетный"};
+        Button sprintBtn = Button.builder(
+                Component.literal("Стоп спринт: " + sprintNames[ModConfig.clamp(ModConfig.auraSprintMode, 0, 1)]),
+                b -> {
+                    ModConfig.auraSprintMode = (ModConfig.auraSprintMode + 1) % 2;
+                    b.setMessage(Component.literal("Стоп спринт: " + sprintNames[ModConfig.auraSprintMode]));
+                    ModConfig.save();
+                }
+        ).bounds(leftX, y + 96, colW, 20).build();
+        sprintBtn.setTooltip(Tooltip.create(Component.literal("Пакетно сбрасывает спринт перед ударом (W-tap).")));
+        this.addRenderableWidget(sprintBtn);
+
+        addToggle(rightX, y + 96, colW, "StanceAbuse",
+                "Проверяет альтернативные высоты глаз (1.62/1.27/0.40) для более точного доставания цели под GrimAC.",
+                false, () -> ModConfig.auraStanceAbuse, () -> ModConfig.auraStanceAbuse = !ModConfig.auraStanceAbuse);
+
+        addToggle(leftX, y + 120, colW, "Multitask",
+                "Разрешает бить цель, пока вы едите или используете предмет в левой руке.",
+                false, () -> ModConfig.auraMultitask, () -> ModConfig.auraMultitask = !ModConfig.auraMultitask);
+
+        addToggle(rightX, y + 120, colW, "Взмах (Swing)",
+                "Отправлять анимацию взмаха рукой при ударе.",
+                false, () -> ModConfig.auraSwing, () -> ModConfig.auraSwing = !ModConfig.auraSwing);
     }
 
     private void buildVisualTab(int leftX, int rightX, int colW, int totalW, int y) {
@@ -633,56 +776,71 @@ public class ConfigScreen extends Screen {
                 "Ломает бедрок под прицелом по 1 нажатию назначенной клавиши (нужны Поршень, Рычаг и Кирка в хотбаре; команда .bb).",
                 false, () -> ModConfig.bedrockBreakerEnabled, () -> ModConfig.bedrockBreakerEnabled = !ModConfig.bedrockBreakerEnabled);
 
-        Button buildBtn = Button.builder(Component.literal("Профиль: Стройка"), b -> {
+        addToggle(leftX, y + 131, colW, "FastPlace",
+                "Убирает задержку при удержании ПКМ (быстрая установка блоков и использование предметов).",
+                false, () -> ModConfig.fastPlaceEnabled, () -> ModConfig.fastPlaceEnabled = !ModConfig.fastPlaceEnabled);
+
+        addToggle(rightX, y + 131, colW, "NoBreakDelay",
+                "Убирает ванильную паузу между ломанием соседних блоков.",
+                false, () -> ModConfig.noBreakDelayEnabled, () -> ModConfig.noBreakDelayEnabled = !ModConfig.noBreakDelayEnabled);
+
+        IntSlider mineSlider = new IntSlider(
+                rightX, y + 152, colW, 20, 70, 100,
+                () -> ModConfig.speedMinePercent,
+                v -> ModConfig.speedMinePercent = v,
+                v -> "Долом: " + v + "%",
+                "Процент прогресса ломания (70%–100%), на котором SpeedMine пакетно завершает слом блока.",
+                false
+        );
+        mineSlider.active = ModConfig.speedMineEnabled;
+        addToggleWithChild(leftX, y + 152, colW, "SpeedMine",
+                "Ускоренное ломание блоков: доламывает блок пакетом STOP_DESTROY_BLOCK раньше срока.",
+                false, () -> ModConfig.speedMineEnabled, () -> ModConfig.speedMineEnabled = !ModConfig.speedMineEnabled, mineSlider);
+        this.addRenderableWidget(mineSlider);
+
+        int pW = 76;
+        Button buildBtn = Button.builder(Component.literal("Стройка"), b -> {
             if (BlinkState.active) BlinkState.flush(Minecraft.getInstance().player);
             AirFreezeState.disable();
             BedrockBreaker.reset();
             ModConfig.applyBuildPreset();
             ModConfig.save();
             this.rebuildWidgets();
-        }).bounds(leftX, y + 134, colW, 20).build();
-        buildBtn.setTooltip(Tooltip.create(Component.literal(
-                "Набор для стройки: SafeWalk, быстрый присед, тормоз на элитрах, NoFall, нет коллизии, Gui Move и ракеты 15 бл/с."
-        )));
+        }).bounds(leftX, y + 174, pW, 20).build();
+        buildBtn.setTooltip(Tooltip.create(Component.literal("Профиль для стройки.")));
         this.addRenderableWidget(buildBtn);
 
-        Button netherBtn = Button.builder(Component.literal("Профиль: Незер"), b -> {
+        Button netherBtn = Button.builder(Component.literal("Незер"), b -> {
             if (BlinkState.active) BlinkState.flush(Minecraft.getInstance().player);
             AirFreezeState.disable();
             BedrockBreaker.reset();
             ModConfig.applyNetherPreset();
             ModConfig.save();
             this.rebuildWidgets();
-        }).bounds(rightX, y + 134, colW, 20).build();
-        netherBtn.setTooltip(Tooltip.create(Component.literal(
-                "Набор для Незера: взлёт из лавы, нет течения, анти-откид., нет коллизии, GUI в портале, спринт и ракеты 50 бл/с."
-        )));
+        }).bounds(leftX + (pW + 4), y + 174, pW, 20).build();
+        netherBtn.setTooltip(Tooltip.create(Component.literal("Профиль для Незера.")));
         this.addRenderableWidget(netherBtn);
 
-        Button travelBtn = Button.builder(Component.literal("Профиль: Полёт"), b -> {
+        Button travelBtn = Button.builder(Component.literal("Полёт"), b -> {
             if (BlinkState.active) BlinkState.flush(Minecraft.getInstance().player);
             AirFreezeState.disable();
             BedrockBreaker.reset();
             ModConfig.applyTravelPreset();
             ModConfig.save();
             this.rebuildWidgets();
-        }).bounds(leftX, y + 156, colW, 20).build();
-        travelBtn.setTooltip(Tooltip.create(Component.literal(
-                "Набор для перелётов: взлёт с воды/земли, автораскрытие, анти-удар стен, нет голода, быстрое плавание и HUD."
-        )));
+        }).bounds(leftX + (pW + 4) * 2, y + 174, pW, 20).build();
+        travelBtn.setTooltip(Tooltip.create(Component.literal("Профиль для перелётов.")));
         this.addRenderableWidget(travelBtn);
 
-        Button offBtn = Button.builder(Component.literal("§cВыкл всё (" + ModConfig.countActiveFeatures() + ")"), b -> {
+        Button offBtn = Button.builder(Component.literal("§cВыкл (" + ModConfig.countActiveFeatures() + ")"), b -> {
             if (BlinkState.active) BlinkState.flush(Minecraft.getInstance().player);
             AirFreezeState.disable();
             BedrockBreaker.reset();
             ModConfig.disableAll();
             ModConfig.save();
             this.rebuildWidgets();
-        }).bounds(rightX, y + 156, colW, 20).build();
-        offBtn.setTooltip(Tooltip.create(Component.literal(
-                "Мгновенно отключает все функции (режимы защиты остаются как были)."
-        )));
+        }).bounds(leftX + (pW + 4) * 3, y + 174, pW, 20).build();
+        offBtn.setTooltip(Tooltip.create(Component.literal("Мгновенно отключает все функции.")));
         this.addRenderableWidget(offBtn);
     }
 

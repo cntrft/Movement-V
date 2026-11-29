@@ -106,6 +106,16 @@ public final class ChatCommands {
                 return true;
             }
 
+            case ".desync", ".hitboxdesync" -> {
+                NamiModules.performHitboxDesync(player);
+                return true;
+            }
+
+            case ".aura", ".ka", ".killaura" -> {
+                KillAura.toggle();
+                return true;
+            }
+
             case ".phase" -> {
                 if (!MovementFeatures.performPearlPhase(player)) {
                     feedback("§cВ инвентаре нет эндер-жемчуга.");
@@ -126,6 +136,8 @@ public final class ChatCommands {
                 feedback("§e.blink §7— вкл/выкл Блинк (заморозка пакетов)");
                 feedback("§e.freeze §7— зависание в воздухе (Air Freeze)");
                 feedback("§e.bb §7— сломать блок бедрока под прицелом (поршень+рычаг+кирка)");
+                feedback("§e.desync §7— HitboxDesync (микро-смещение на угол блока)");
+                feedback("§e.aura §7— вкл/выкл KillAura");
                 feedback("§e.phase §7— авто-фаза эндер-жемчугом сквозь стену");
                 feedback("§e.friend add/remove/list/clear <ник> §7— список друзей");
                 feedback("§e.vclip <число | up | down> §7— телепорт по вертикали сквозь блоки");
