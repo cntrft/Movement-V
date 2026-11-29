@@ -15,7 +15,7 @@ import java.util.function.IntFunction;
 import java.util.function.IntSupplier;
 
 public class ConfigScreen extends Screen {
-    private static final String[] TAB_NAMES = {"Элитры", "Движ.", "Вода", "Бой/Защ", "Визуал", "Прочее"};
+    private static final String[] TAB_NAMES = {"Элитры", "Движ.", "Вода", "Защита", "Бой", "Визуал", "Прочее"};
     private static int currentTab = 0;
 
     private final Screen parent;
@@ -33,7 +33,8 @@ public class ConfigScreen extends Screen {
         int colW = 156;
         int rightX = leftX + colW + 4;
 
-        int tabW = 51;
+        // 7 вкладок по ширине меню (44 * 7 + 2 * 6 = 320)
+        int tabW = 44;
         int tabStartX = cx - (tabW * TAB_NAMES.length + 2 * (TAB_NAMES.length - 1)) / 2;
         for (int i = 0; i < TAB_NAMES.length; i++) {
             final int tabIdx = i;
@@ -51,8 +52,9 @@ public class ConfigScreen extends Screen {
             case 1 -> buildMovementTab(leftX, rightX, colW, totalW, y);
             case 2 -> buildFluidTab(leftX, rightX, colW, totalW, y);
             case 3 -> buildDefenseTab(leftX, rightX, colW, totalW, y);
-            case 4 -> buildVisualTab(leftX, rightX, colW, totalW, y);
-            case 5 -> buildOtherTab(leftX, rightX, colW, totalW, y);
+            case 4 -> buildCombatTab(leftX, rightX, colW, totalW, y);
+            case 5 -> buildVisualTab(leftX, rightX, colW, totalW, y);
+            case 6 -> buildOtherTab(leftX, rightX, colW, totalW, y);
             default -> buildElytraTab(leftX, rightX, colW, totalW, y);
         }
 
@@ -288,24 +290,24 @@ public class ConfigScreen extends Screen {
                 "Отключает выталкивание от мобов и других игроков — вас невозможно сдвинуть.",
                 false, () -> ModConfig.noCollisionEnabled, () -> ModConfig.noCollisionEnabled = !ModConfig.noCollisionEnabled);
 
-        addToggle(leftX, y + 21, colW, "Без ур. падения",
+        addToggle(leftX, y + 24, colW, "Без ур. падения",
                 "Отменяет урон от падения с высоты с помощью пакетного сброса (NoFall).",
                 false, () -> ModConfig.noFallEnabled, () -> ModConfig.noFallEnabled = !ModConfig.noFallEnabled);
 
-        addToggle(rightX, y + 21, colW, "NoSlow",
+        addToggle(rightX, y + 24, colW, "NoSlow",
                 "Убирает замедление при еде, луке, проходе через паутину, песок душ, мёд и кусты.",
                 true, () -> ModConfig.noSlowEnabled, () -> ModConfig.noSlowEnabled = !ModConfig.noSlowEnabled);
 
-        addToggle(leftX, y + 42, colW, "Нет скольжения",
+        addToggle(leftX, y + 48, colW, "Нет скольжения",
                 "Убирает скольжение на обычном, плотном и синем льду (No Slip).",
                 false, () -> ModConfig.noSlipEnabled, () -> ModConfig.noSlipEnabled = !ModConfig.noSlipEnabled);
 
-        addToggle(rightX, y + 42, colW, "Анти-АФК",
+        addToggle(rightX, y + 48, colW, "Анти-АФК",
                 "Раз в минуту слегка поворачивает камеру и прыгает на месте, чтобы не кикало за АФК.",
                 false, () -> ModConfig.antiAfkEnabled, () -> ModConfig.antiAfkEnabled = !ModConfig.antiAfkEnabled);
 
         IntSlider velSlider = new IntSlider(
-                rightX, y + 63, colW, 20, 0, 100,
+                rightX, y + 72, colW, 20, 0, 100,
                 () -> ModConfig.velocityPercent,
                 v -> ModConfig.velocityPercent = v,
                 v -> "Откидывание: " + v + "%",
@@ -313,21 +315,27 @@ public class ConfigScreen extends Screen {
                 false
         );
         velSlider.active = ModConfig.antiVelocityEnabled;
-        addToggleWithChild(leftX, y + 63, colW, "Анти-откид.",
+        addToggleWithChild(leftX, y + 72, colW, "Анти-откид.",
                 "Уменьшает или полностью отменяет откидывание от ударов мобов и взрывов.",
                 false, () -> ModConfig.antiVelocityEnabled, () -> ModConfig.antiVelocityEnabled = !ModConfig.antiVelocityEnabled, velSlider);
         this.addRenderableWidget(velSlider);
 
-        addToggle(leftX, y + 84, colW, "Защита друзей (" + ModConfig.getFriends().size() + ")",
+        addToggle(leftX, y + 96, totalW, "Защита друзей от ударов (" + ModConfig.getFriends().size() + ")",
                 "Блокирует случайные удары по друзьям (.friend add/remove/list <ник>).",
                 false, () -> ModConfig.friendProtectEnabled, () -> ModConfig.friendProtectEnabled = !ModConfig.friendProtectEnabled);
+    }
 
-        addToggle(rightX, y + 84, colW, "Пакет-криты",
+    private void buildCombatTab(int leftX, int rightX, int colW, int totalW, int y) {
+        addToggle(leftX, y, colW, "Пакет-криты",
                 "Критические удары (1.5x) с места без прыжка через микро-сдвиг 0.0625. Работает даже на бегу.",
                 false, () -> ModConfig.packetCriticalsEnabled, () -> ModConfig.packetCriticalsEnabled = !ModConfig.packetCriticalsEnabled);
 
+        addToggle(rightX, y, colW, "Супер-откид",
+                "Максимальный откид с каждого удара (скрытый сброс спринта). При активных Пакет-критах на земле уступает криту.",
+                false, () -> ModConfig.superKnockbackEnabled, () -> ModConfig.superKnockbackEnabled = !ModConfig.superKnockbackEnabled);
+
         IntSlider maceSlider = new IntSlider(
-                rightX, y + 105, colW, 20, 5, 19,
+                rightX, y + 24, colW, 20, 5, 19,
                 () -> ModConfig.maceSmashHeight,
                 v -> ModConfig.maceSmashHeight = v,
                 v -> "Булава: " + v + " бл.",
@@ -335,20 +343,48 @@ public class ConfigScreen extends Screen {
                 ModConfig.antiMovedWronglyEnabled
         );
         maceSlider.active = ModConfig.maceSmashEnabled && !ModConfig.antiMovedWronglyEnabled;
-        addToggleWithChild(leftX, y + 105, colW, "Удар булавой",
+        addToggleWithChild(leftX, y + 24, colW, "Удар булавой",
                 "Симулирует падение с высоты перед ударом булавой (нужен свободный воздух над головой).",
                 true, () -> ModConfig.maceSmashEnabled, () -> ModConfig.maceSmashEnabled = !ModConfig.maceSmashEnabled, maceSlider);
         this.addRenderableWidget(maceSlider);
 
-        addToggle(leftX, y + 126, colW, "Ломатель щитов",
+        IntSlider tpHitSlider = new IntSlider(
+                rightX, y + 48, colW, 20, 5, 16,
+                () -> ModConfig.tpHitRange,
+                v -> ModConfig.tpHitRange = v,
+                v -> "Дальн.: " + v + " бл.",
+                "Максимальная дальность удара по мобам/игрокам и клика по рычагам/кнопкам (5–16 блоков).",
+                ModConfig.antiMovedWronglyEnabled
+        );
+        tpHitSlider.active = ModConfig.tpHitEnabled && !ModConfig.antiMovedWronglyEnabled;
+        addToggleWithChild(leftX, y + 48, colW, "TP-Hit (рука)",
+                "Удар по мобам/игрокам и клик по кнопкам/рычагам/дверям до 16 блоков пакетным прыжком туда-обратно за 1 тик.",
+                true, () -> ModConfig.tpHitEnabled, () -> ModConfig.tpHitEnabled = !ModConfig.tpHitEnabled, tpHitSlider);
+        this.addRenderableWidget(tpHitSlider);
+
+        IntSlider bombSlider = new IntSlider(
+                rightX, y + 72, colW, 20, 1, 10,
+                () -> ModConfig.bowPearlBombPower,
+                v -> ModConfig.bowPearlBombPower = v,
+                v -> "Сила: " + v + "/10",
+                "Сила пакетного рывка для стрел, трезубцев и эндер-жемчуга (1–10). Чем выше — тем больше урон и дальность.",
+                ModConfig.antiMovedWronglyEnabled
+        );
+        bombSlider.active = ModConfig.bowPearlBombEnabled && !ModConfig.antiMovedWronglyEnabled;
+        addToggleWithChild(leftX, y + 72, colW, "Bow/Pearl Bomb",
+                "Добавляет пакетный рывок в момент выстрела из лука/трезубца (огромный урон) или броска жемчуга (дальность 2–3x).",
+                true, () -> ModConfig.bowPearlBombEnabled, () -> ModConfig.bowPearlBombEnabled = !ModConfig.bowPearlBombEnabled, bombSlider);
+        this.addRenderableWidget(bombSlider);
+
+        addToggle(leftX, y + 96, colW, "Ломатель щитов",
                 "Если цель держит щит, на 1 тик скрыто подставляет топор из хотбара и возвращает слот.",
                 false, () -> ModConfig.shieldBreakerEnabled, () -> ModConfig.shieldBreakerEnabled = !ModConfig.shieldBreakerEnabled);
 
-        addToggle(rightX, y + 126, colW, "Свап на удар",
+        addToggle(rightX, y + 96, colW, "Свап на удар",
                 "При ударе на 1 тик скрыто подставляет булаву с Пробиванием или меч с Заговором огня из хотбара.",
                 false, () -> ModConfig.breachSwapEnabled, () -> ModConfig.breachSwapEnabled = !ModConfig.breachSwapEnabled);
 
-        addToggle(leftX, y + 147, colW, "Авто-добыча",
+        addToggle(leftX, y + 120, colW, "Авто-добыча",
                 "При добивании мобов на 1 тик скрыто подставляет меч с Добычей из хотбара.",
                 false, () -> ModConfig.autoLootingEnabled, () -> ModConfig.autoLootingEnabled = !ModConfig.autoLootingEnabled);
 
@@ -356,7 +392,7 @@ public class ConfigScreen extends Screen {
         Button blinkBtn = Button.builder(formatToggle("Блинк (Blink)", BlinkState.active), b -> {
             BlinkState.toggle(Minecraft.getInstance().player);
             b.setMessage(formatToggle("Блинк (Blink)", BlinkState.active));
-        }).bounds(rightX, y + 147, colW, 20).build();
+        }).bounds(rightX, y + 120, colW, 20).build();
         blinkBtn.active = !blinkBlocked;
         blinkBtn.setTooltip(buildTooltip(
                 "Замораживает пакеты движения до выключения (также работает по клавише в Управлении и команде .blink).",
