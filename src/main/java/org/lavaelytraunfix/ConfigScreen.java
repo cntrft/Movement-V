@@ -1,5 +1,6 @@
 package org.lavaelytraunfix;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
@@ -14,7 +15,7 @@ import java.util.function.IntFunction;
 import java.util.function.IntSupplier;
 
 public class ConfigScreen extends Screen {
-    private static final String[] TAB_NAMES = {"Элитры", "Движ.", "Вода", "Защита", "Визуал", "Прочее"};
+    private static final String[] TAB_NAMES = {"Элитры", "Движ.", "Вода", "Бой/Защ", "Визуал", "Прочее"};
     private static int currentTab = 0;
 
     private final Screen parent;
@@ -61,6 +62,9 @@ public class ConfigScreen extends Screen {
                 b -> {
                     ModConfig.antiMovedWronglyEnabled = !ModConfig.antiMovedWronglyEnabled;
                     if (ModConfig.antiMovedWronglyEnabled) {
+                        if (BlinkState.active) {
+                            BlinkState.flush(Minecraft.getInstance().player);
+                        }
                         ModConfig.enforceAntiMovedWrongly();
                         LavaSpoofState.reset();
                     }
@@ -284,24 +288,24 @@ public class ConfigScreen extends Screen {
                 "Отключает выталкивание от мобов и других игроков — вас невозможно сдвинуть.",
                 false, () -> ModConfig.noCollisionEnabled, () -> ModConfig.noCollisionEnabled = !ModConfig.noCollisionEnabled);
 
-        addToggle(leftX, y + 24, colW, "Без ур. падения",
+        addToggle(leftX, y + 21, colW, "Без ур. падения",
                 "Отменяет урон от падения с высоты с помощью пакетного сброса (NoFall).",
                 false, () -> ModConfig.noFallEnabled, () -> ModConfig.noFallEnabled = !ModConfig.noFallEnabled);
 
-        addToggle(rightX, y + 24, colW, "NoSlow",
+        addToggle(rightX, y + 21, colW, "NoSlow",
                 "Убирает замедление при еде, луке, проходе через паутину, песок душ, мёд и кусты.",
                 true, () -> ModConfig.noSlowEnabled, () -> ModConfig.noSlowEnabled = !ModConfig.noSlowEnabled);
 
-        addToggle(leftX, y + 48, colW, "Нет скольжения",
+        addToggle(leftX, y + 42, colW, "Нет скольжения",
                 "Убирает скольжение на обычном, плотном и синем льду (No Slip).",
                 false, () -> ModConfig.noSlipEnabled, () -> ModConfig.noSlipEnabled = !ModConfig.noSlipEnabled);
 
-        addToggle(rightX, y + 48, colW, "Анти-АФК",
+        addToggle(rightX, y + 42, colW, "Анти-АФК",
                 "Раз в минуту слегка поворачивает камеру и прыгает на месте, чтобы не кикало за АФК.",
                 false, () -> ModConfig.antiAfkEnabled, () -> ModConfig.antiAfkEnabled = !ModConfig.antiAfkEnabled);
 
         IntSlider velSlider = new IntSlider(
-                rightX, y + 72, colW, 20, 0, 100,
+                rightX, y + 63, colW, 20, 0, 100,
                 () -> ModConfig.velocityPercent,
                 v -> ModConfig.velocityPercent = v,
                 v -> "Откидывание: " + v + "%",
@@ -309,14 +313,56 @@ public class ConfigScreen extends Screen {
                 false
         );
         velSlider.active = ModConfig.antiVelocityEnabled;
-        addToggleWithChild(leftX, y + 72, colW, "Анти-откид.",
+        addToggleWithChild(leftX, y + 63, colW, "Анти-откид.",
                 "Уменьшает или полностью отменяет откидывание от ударов мобов и взрывов.",
                 false, () -> ModConfig.antiVelocityEnabled, () -> ModConfig.antiVelocityEnabled = !ModConfig.antiVelocityEnabled, velSlider);
         this.addRenderableWidget(velSlider);
 
-        addToggle(leftX, y + 96, totalW, "Защита друзей от ударов (" + ModConfig.getFriends().size() + ")",
-                "Блокирует случайные удары по игрокам из списка друзей. Управление в чате: .friend add/remove/list <ник>.",
+        addToggle(leftX, y + 84, colW, "Защита друзей (" + ModConfig.getFriends().size() + ")",
+                "Блокирует случайные удары по друзьям (.friend add/remove/list <ник>).",
                 false, () -> ModConfig.friendProtectEnabled, () -> ModConfig.friendProtectEnabled = !ModConfig.friendProtectEnabled);
+
+        addToggle(rightX, y + 84, colW, "Пакет-криты",
+                "Критические удары (1.5x) с места без прыжка через микро-сдвиг 0.0625. Работает даже на бегу.",
+                false, () -> ModConfig.packetCriticalsEnabled, () -> ModConfig.packetCriticalsEnabled = !ModConfig.packetCriticalsEnabled);
+
+        IntSlider maceSlider = new IntSlider(
+                rightX, y + 105, colW, 20, 5, 19,
+                () -> ModConfig.maceSmashHeight,
+                v -> ModConfig.maceSmashHeight = v,
+                v -> "Булава: " + v + " бл.",
+                "Высота пакетного скачка вверх для удара булавой с ровной земли (5–19 блоков).",
+                ModConfig.antiMovedWronglyEnabled
+        );
+        maceSlider.active = ModConfig.maceSmashEnabled && !ModConfig.antiMovedWronglyEnabled;
+        addToggleWithChild(leftX, y + 105, colW, "Удар булавой",
+                "Симулирует падение с высоты перед ударом булавой (нужен свободный воздух над головой).",
+                true, () -> ModConfig.maceSmashEnabled, () -> ModConfig.maceSmashEnabled = !ModConfig.maceSmashEnabled, maceSlider);
+        this.addRenderableWidget(maceSlider);
+
+        addToggle(leftX, y + 126, colW, "Ломатель щитов",
+                "Если цель держит щит, на 1 тик скрыто подставляет топор из хотбара и возвращает слот.",
+                false, () -> ModConfig.shieldBreakerEnabled, () -> ModConfig.shieldBreakerEnabled = !ModConfig.shieldBreakerEnabled);
+
+        addToggle(rightX, y + 126, colW, "Свап на удар",
+                "При ударе на 1 тик скрыто подставляет булаву с Пробиванием или меч с Заговором огня из хотбара.",
+                false, () -> ModConfig.breachSwapEnabled, () -> ModConfig.breachSwapEnabled = !ModConfig.breachSwapEnabled);
+
+        addToggle(leftX, y + 147, colW, "Авто-добыча",
+                "При добивании мобов на 1 тик скрыто подставляет меч с Добычей из хотбара.",
+                false, () -> ModConfig.autoLootingEnabled, () -> ModConfig.autoLootingEnabled = !ModConfig.autoLootingEnabled);
+
+        boolean blinkBlocked = ModConfig.antiMovedWronglyEnabled;
+        Button blinkBtn = Button.builder(formatToggle("Блинк (Blink)", BlinkState.active), b -> {
+            BlinkState.toggle(Minecraft.getInstance().player);
+            b.setMessage(formatToggle("Блинк (Blink)", BlinkState.active));
+        }).bounds(rightX, y + 147, colW, 20).build();
+        blinkBtn.active = !blinkBlocked;
+        blinkBtn.setTooltip(buildTooltip(
+                "Замораживает пакеты движения до выключения (также работает по клавише в Управлении и команде .blink).",
+                blinkBlocked
+        ));
+        this.addRenderableWidget(blinkBtn);
     }
 
     private void buildVisualTab(int leftX, int rightX, int colW, int totalW, int y) {
@@ -343,7 +389,6 @@ public class ConfigScreen extends Screen {
                 "Убирает вид спереди из переключения F5 — оставляет только 1-е лицо и 3-е лицо со спины.",
                 false, () -> ModConfig.skipFrontThirdPersonEnabled, () -> ModConfig.skipFrontThirdPersonEnabled = !ModConfig.skipFrontThirdPersonEnabled);
 
-        // Расширенные ники игроков + размер + ХП + Дистанция
         IntSlider nameScaleSlider = new IntSlider(
                 rightX, y + 42, colW, 20, 50, 200,
                 () -> ModConfig.playerNameScalePercent,
@@ -372,7 +417,6 @@ public class ConfigScreen extends Screen {
                 "Показывает расстояние до игрока в блоках [42м] рядом с ником.",
                 ModConfig.playerNamesEnabled, () -> ModConfig.playerNamesDistEnabled, () -> ModConfig.playerNamesDistEnabled = !ModConfig.playerNamesDistEnabled);
 
-        // Подсветка и Трейсеры
         Button glowColorBtn = Button.builder(
                 Component.literal("Цвет: " + ModConfig.getGlowColorName()),
                 b -> {
@@ -407,7 +451,6 @@ public class ConfigScreen extends Screen {
                 false, () -> ModConfig.playerTracersEnabled, () -> ModConfig.playerTracersEnabled = !ModConfig.playerTracersEnabled, tracerColorBtn);
         this.addRenderableWidget(tracerColorBtn);
 
-        // Информативный HUD + настраиваемые блоки
         Button hudBtn = Button.builder(formatToggle("Инфо-HUD", ModConfig.hudEnabled), b -> {
             ModConfig.hudEnabled = !ModConfig.hudEnabled;
             ModConfig.save();
@@ -454,17 +497,21 @@ public class ConfigScreen extends Screen {
                 true, () -> ModConfig.entitySpeedEnabled, () -> ModConfig.entitySpeedEnabled = !ModConfig.entitySpeedEnabled, entSlider);
         this.addRenderableWidget(entSlider);
 
-        addToggle(leftX, y + 24, colW, "Шаг транспорта",
+        addToggle(leftX, y + 22, colW, "Шаг транспорта",
                 "Позволяет лодкам и лошадям плавно заезжать на блоки высотой 1 блок.",
                 true, () -> ModConfig.entityStepEnabled, () -> ModConfig.entityStepEnabled = !ModConfig.entityStepEnabled);
 
-        addToggle(rightX, y + 24, colW, "Прыжок лошади",
+        addToggle(rightX, y + 22, colW, "Прыжок лошади",
                 "Всегда заряжает прыжок лошади на 100% с первого нажатия пробела.",
                 false, () -> ModConfig.maxHorseJumpEnabled, () -> ModConfig.maxHorseJumpEnabled = !ModConfig.maxHorseJumpEnabled);
 
-        addToggle(leftX, y + 48, totalW, "Полёт на лодке",
+        addToggle(leftX, y + 44, colW, "Полёт на лодке",
                 "Позволяет летать на лодке (Пробел — вверх, Shift — вниз).",
                 true, () -> ModConfig.boatFlyEnabled, () -> ModConfig.boatFlyEnabled = !ModConfig.boatFlyEnabled);
+
+        addToggle(rightX, y + 44, colW, "GUI в портале",
+                "Позволяет открывать инвентарь, чат и меню внутри портала Незера и меню мода в кровати.",
+                false, () -> ModConfig.portalGuiEnabled, () -> ModConfig.portalGuiEnabled = !ModConfig.portalGuiEnabled);
 
         Button mceModeBtn = Button.builder(
                 Component.literal("МКМ: " + ModConfig.getMiddleClickModeName()),
@@ -473,51 +520,63 @@ public class ConfigScreen extends Screen {
                     b.setMessage(Component.literal("МКМ: " + ModConfig.getMiddleClickModeName()));
                     ModConfig.save();
                 }
-        ).bounds(rightX, y + 72, colW, 20).build();
+        ).bounds(rightX, y + 66, colW, 20).build();
         mceModeBtn.active = ModConfig.middleClickExtraEnabled;
         mceModeBtn.setTooltip(Tooltip.create(Component.literal(
-                "Действие на клик колёсика: Авто (ракета в полёте / пёрл на земле), Фейерверк, Эндер-жемчуг, Опыт, Взрывное зелье, Заряд ветра, Снежок/Яйцо или Тотем в левую руку."
+                "Действие на клик колёсика: Авто (ракета/пёрл), Фейерверк, Жемчуг, Опыт, Взрывное зелье, Заряд ветра, Снежок/Яйцо, Тотем в левую или Фаза жемчугом."
         )));
-        addToggleWithChild(leftX, y + 72, colW, "Средн. клик (МКМ)",
+        addToggleWithChild(leftX, y + 66, colW, "Средн. клик (МКМ)",
                 "Мгновенно применяет выбранный предмет по нажатию колёсика мыши (берёт из руки, хотбара или инвентаря).",
                 false, () -> ModConfig.middleClickExtraEnabled, () -> ModConfig.middleClickExtraEnabled = !ModConfig.middleClickExtraEnabled, mceModeBtn);
         this.addRenderableWidget(mceModeBtn);
 
+        addToggle(leftX, y + 88, colW, "Авто-фаза (кл.)",
+                "Разрешает запуск авто-фазы эндер-жемчугом сквозь 1-блоковую стену по назначенной клавише (или используйте .phase / МКМ).",
+                false, () -> ModConfig.pearlPhaseEnabled, () -> ModConfig.pearlPhaseEnabled = !ModConfig.pearlPhaseEnabled);
+
+        addToggle(rightX, y + 88, colW, "Радар событий",
+                "Пишет в клиентский чат координаты и направление создания Визера, смерти Дракона, портала в Энд и молний.",
+                false, () -> ModConfig.globalEventsEnabled, () -> ModConfig.globalEventsEnabled = !ModConfig.globalEventsEnabled);
+
         Button buildBtn = Button.builder(Component.literal("Профиль: Стройка"), b -> {
+            if (BlinkState.active) BlinkState.flush(Minecraft.getInstance().player);
             ModConfig.applyBuildPreset();
             ModConfig.save();
             this.rebuildWidgets();
-        }).bounds(leftX, y + 102, colW, 20).build();
+        }).bounds(leftX, y + 114, colW, 20).build();
         buildBtn.setTooltip(Tooltip.create(Component.literal(
                 "Набор для стройки: SafeWalk, быстрый присед, тормоз на элитрах, NoFall, нет коллизии, Gui Move и ракеты 15 бл/с."
         )));
         this.addRenderableWidget(buildBtn);
 
         Button netherBtn = Button.builder(Component.literal("Профиль: Незер"), b -> {
+            if (BlinkState.active) BlinkState.flush(Minecraft.getInstance().player);
             ModConfig.applyNetherPreset();
             ModConfig.save();
             this.rebuildWidgets();
-        }).bounds(rightX, y + 102, colW, 20).build();
+        }).bounds(rightX, y + 114, colW, 20).build();
         netherBtn.setTooltip(Tooltip.create(Component.literal(
-                "Набор для Незера: взлёт из лавы, нет течения, анти-откид., нет коллизии, спринт и ракеты 50 бл/с."
+                "Набор для Незера: взлёт из лавы, нет течения, анти-откид., нет коллизии, GUI в портале, спринт и ракеты 50 бл/с."
         )));
         this.addRenderableWidget(netherBtn);
 
         Button travelBtn = Button.builder(Component.literal("Профиль: Полёт"), b -> {
+            if (BlinkState.active) BlinkState.flush(Minecraft.getInstance().player);
             ModConfig.applyTravelPreset();
             ModConfig.save();
             this.rebuildWidgets();
-        }).bounds(leftX, y + 126, colW, 20).build();
+        }).bounds(leftX, y + 136, colW, 20).build();
         travelBtn.setTooltip(Tooltip.create(Component.literal(
                 "Набор для перелётов: взлёт с воды/земли, автораскрытие, анти-удар стен, нет голода, быстрое плавание и HUD."
         )));
         this.addRenderableWidget(travelBtn);
 
         Button offBtn = Button.builder(Component.literal("§cВыкл всё (" + ModConfig.countActiveFeatures() + ")"), b -> {
+            if (BlinkState.active) BlinkState.flush(Minecraft.getInstance().player);
             ModConfig.disableAll();
             ModConfig.save();
             this.rebuildWidgets();
-        }).bounds(rightX, y + 126, colW, 20).build();
+        }).bounds(rightX, y + 136, colW, 20).build();
         offBtn.setTooltip(Tooltip.create(Component.literal(
                 "Мгновенно отключает все функции (режим «Без moved wrongly» остаётся как был)."
         )));
