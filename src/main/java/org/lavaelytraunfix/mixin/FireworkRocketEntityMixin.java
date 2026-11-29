@@ -24,9 +24,22 @@ public abstract class FireworkRocketEntityMixin {
     private void adjustFireworkVelocity(
             LivingEntity entity, Vec3 vanillaNewDelta, Operation<Void> original
     ) {
-        if (!(entity instanceof LocalPlayer player)
-                || !player.isFallFlying()
-                || !ModConfig.uncapFireworkSpeed) {
+        if (!(entity instanceof LocalPlayer player) || !player.isFallFlying()) {
+            original.call(entity, vanillaNewDelta);
+            return;
+        }
+
+        // Резкий тормоз по Shift перебивает тягу даже во время активного фейерверка
+        if (ModConfig.airBrakeEnabled && player.input != null && player.input.keyPresses.shift()) {
+            Vec3 dm = player.getDeltaMovement();
+            double nx = Math.abs(dm.x) < 0.06 ? 0.0 : dm.x * 0.18;
+            double ny = Math.abs(dm.y) < 0.05 ? 0.0 : dm.y * 0.18;
+            double nz = Math.abs(dm.z) < 0.06 ? 0.0 : dm.z * 0.18;
+            original.call(entity, new Vec3(nx, ny, nz));
+            return;
+        }
+
+        if (!ModConfig.uncapFireworkSpeed) {
             original.call(entity, vanillaNewDelta);
             return;
         }
@@ -44,18 +57,14 @@ public abstract class FireworkRocketEntityMixin {
         double newForward;
 
         if (ModConfig.maxFireworkSpeedBps <= 0) {
-            // Без лимита: быстрый старт до 30 бл/с, дальше чистое ускорение без торможения
             newForward = forward < 1.5
                     ? forward + 0.1 + (1.5 - forward) * 0.5
                     : forward + 0.1;
         } else {
             double targetBpt = ModConfig.maxFireworkSpeedBps / 20.0;
             if (ModConfig.maxFireworkSpeedBps > 33 && forward >= targetBpt) {
-                // В режиме ускорения (>33 бл/с) не тормозим, если уже летите быстрее (например, в пике)
                 newForward = forward;
             } else {
-                // Для любых скоростей 5..100 бл/с: компенсирует сопротивление воздуха (0.99),
-                // а ниже 33 бл/с мягко стабилизирует (притормаживает) до удобной скорости стройки
                 newForward = forward * 0.5 + targetBpt * 0.5101;
             }
         }
