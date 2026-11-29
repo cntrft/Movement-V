@@ -86,7 +86,7 @@ public class ConfigScreen extends Screen {
                 true, () -> ModConfig.lavaSpoofEnabled, () -> ModConfig.lavaSpoofEnabled = !ModConfig.lavaSpoofEnabled);
 
         addToggle(rightX, y, colW, "С воды/лавы",
-                "Взлёт с поверхности воды или лавы по 1 нажатию пробела с автозапуском 1 фейерверка из руки.",
+                "Взлёт с поверхности воды или лавы по 1 нажатию ПКМ фейерверком.",
                 true, () -> ModConfig.surfaceTakeoffEnabled, () -> ModConfig.surfaceTakeoffEnabled = !ModConfig.surfaceTakeoffEnabled);
 
         Button holdBtn = Button.builder(
