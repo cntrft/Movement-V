@@ -5,7 +5,6 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
-import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -20,10 +19,12 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.lavaelytraunfix.BlinkState;
+import org.lavaelytraunfix.CarriedItemSync;
 import org.lavaelytraunfix.LavaSpoofState;
 import org.lavaelytraunfix.ModConfig;
 import org.lavaelytraunfix.MovementFeatures;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -33,7 +34,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import java.util.Locale;
 
 @Mixin(MultiPlayerGameMode.class)
-public abstract class MultiPlayerGameModeMixin {
+public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
+
+    @Shadow
+    private void ensureHasSentCarriedItem() {
+    }
 
     @Unique
     private int mv$silentSwapPrevSlot = -1;
@@ -50,8 +55,10 @@ public abstract class MultiPlayerGameModeMixin {
     @Unique
     private Vec3 mv$pearlBombReturnPos = null;
 
-    @Unique
-    private long mv$lastPearlBombMs = 0L;
+    @Override
+    public void vv$syncCarriedItem() {
+        this.ensureHasSentCarriedItem();
+    }
 
     @Inject(method = "attack", at = @At("HEAD"), cancellable = true)
     private void beforeAttack(Player player, Entity target, CallbackInfo ci) {
@@ -76,7 +83,7 @@ public abstract class MultiPlayerGameModeMixin {
 
         // 1. Silent Swap: Ломатель щитов -> Авто-добыча -> Свап на Breach/Огонь
         int currentSlot = localPlayer.getInventory().getSelectedSlot();
-        int swapSlot = chooseSilentSwapSlot(localPlayer, livingTarget, currentSlot);
+        int swapSlot = chooseSilentSwapSlot(localPlayer, livingTarget);
         if (swapSlot != -1 && swapSlot != currentSlot) {
             this.mv$silentSwapPrevSlot = currentSlot;
             localPlayer.getInventory().setSelectedSlot(swapSlot);
@@ -84,12 +91,14 @@ public abstract class MultiPlayerGameModeMixin {
 
         boolean canPacketPos = !LavaSpoofState.isActive() && !BlinkState.active && !LavaSpoofState.inTpHit;
 
-        // 2. Mace Smash (пакетный удар булавой с ровной земли)
+        // 2. Mace Smash (только если цель уязвима и удар заряжен)
         boolean didMaceSmash = false;
         if (canPacketPos
                 && ModConfig.maceSmashEnabled
                 && !ModConfig.antiMovedWronglyEnabled
                 && localPlayer.getMainHandItem().is(Items.MACE)
+                && livingTarget.hurtTime == 0
+                && localPlayer.getAttackStrengthScale(0.5F) > 0.85F
                 && !localPlayer.isFallFlying()
                 && !localPlayer.isInWater()
                 && !localPlayer.isInLava()
@@ -195,11 +204,12 @@ public abstract class MultiPlayerGameModeMixin {
             int restore = this.mv$silentSwapPrevSlot;
             this.mv$silentSwapPrevSlot = -1;
             localPlayer.getInventory().setSelectedSlot(restore);
-            localPlayer.connection.send(new ServerboundSetCarriedItemPacket(restore));
+            // Синхронизируем carriedIndex внутри MultiPlayerGameMode без рассинхрона хотбара
+            this.ensureHasSentCarriedItem();
         }
     }
 
-    // === Bow & Trident Bomb (при отпускании тетивы / трезубца) ===
+    // === Bow & Trident Bomb (с проверкой минимального натяжения) ===
 
     @Inject(method = "releaseUsingItem", at = @At("HEAD"))
     private void beforeReleaseProjectile(Player player, CallbackInfo ci) {
@@ -215,8 +225,9 @@ public abstract class MultiPlayerGameModeMixin {
             return;
         }
         ItemStack stack = lp.getUseItem();
-        boolean isBow = stack.is(Items.BOW);
-        boolean isThrownTrident = stack.is(Items.TRIDENT) && getEnchantLevel(stack, "riptide") == 0;
+        int usedTicks = lp.getTicksUsingItem();
+        boolean isBow = stack.is(Items.BOW) && usedTicks >= 3;
+        boolean isThrownTrident = stack.is(Items.TRIDENT) && usedTicks >= 10 && getEnchantLevel(stack, "riptide") == 0;
         if (isBow || isThrownTrident) {
             this.mv$bowBombReturnPos = performProjectileBombStart(lp, true);
         }
@@ -233,7 +244,7 @@ public abstract class MultiPlayerGameModeMixin {
         }
     }
 
-    // === Взлёт с воды/лавы + Pearl Bomb (при броске эндер-жемчуга) ===
+    // === Взлёт с воды/лавы + Pearl Bomb (с проверкой нативного кулдауна жемчуга) ===
 
     @Inject(method = "useItem", at = @At("HEAD"), cancellable = true)
     private void onUseItemHead(
@@ -247,7 +258,6 @@ public abstract class MultiPlayerGameModeMixin {
 
         ItemStack stack = localPlayer.getItemInHand(hand);
 
-        // 1. Взлёт с поверхности воды/лавы по ПКМ фейерверком
         if (!LavaSpoofState.sendingInternalUseItem
                 && ModConfig.surfaceTakeoffEnabled
                 && !ModConfig.antiMovedWronglyEnabled
@@ -268,19 +278,15 @@ public abstract class MultiPlayerGameModeMixin {
             }
         }
 
-        // 2. Pearl Bomb (ускоренный дальний бросок эндер-жемчуга)
         if (ModConfig.bowPearlBombEnabled
                 && !ModConfig.antiMovedWronglyEnabled
                 && !LavaSpoofState.isActive()
                 && !BlinkState.active
                 && !LavaSpoofState.skipPearlBomb
                 && !localPlayer.isPassenger()
-                && stack.is(Items.ENDER_PEARL)) {
-            long now = System.currentTimeMillis();
-            if (now - this.mv$lastPearlBombMs >= 1000L) {
-                this.mv$lastPearlBombMs = now;
-                this.mv$pearlBombReturnPos = performProjectileBombStart(localPlayer, false);
-            }
+                && stack.is(Items.ENDER_PEARL)
+                && !localPlayer.getCooldowns().isOnCooldown(stack)) {
+            this.mv$pearlBombReturnPos = performProjectileBombStart(localPlayer, false);
         }
     }
 
@@ -301,20 +307,18 @@ public abstract class MultiPlayerGameModeMixin {
     private static Vec3 performProjectileBombStart(LocalPlayer player, boolean avoidOvershootEntity) {
         Vec3 start = player.position();
         Vec3 look = player.getLookAngle().normalize();
-        double desired = ModConfig.clamp(ModConfig.bowPearlBombPower, 1, 10) * 0.8; // 0.8 .. 8.0 бл/тик
+        double desired = ModConfig.clamp(ModConfig.bowPearlBombPower, 1, 10) * 0.8;
         Level level = player.level();
         AABB baseBox = player.getBoundingBox();
 
-        // 1. Лучший вариант: шаг назад по -look и возврат в start (снаряд вылетает точно из прицела!)
         double backDist = findMaxClearDist(level, player, baseBox, look.scale(-1.0), desired);
         if (backDist >= desired * 0.75 && backDist >= 0.5) {
             Vec3 backPos = start.subtract(look.scale(backDist));
             sendBombHop(player, start, backPos, false);
-            sendBombHop(player, backPos, start, false);
+            sendBombHop(player, backPos, start, player.onGround());
             return null;
         }
 
-        // 2. Если сзади мешает земля/стена — комбинируем отступ назад + рывок вперёд по +look
         double fwdLimit = Math.max(0.5, desired - backDist);
         if (avoidOvershootEntity) {
             fwdLimit = Math.min(fwdLimit, findEntityStopDist(level, player, look, fwdLimit));
@@ -322,7 +326,6 @@ public abstract class MultiPlayerGameModeMixin {
         double fwdDist = findMaxClearDist(level, player, baseBox, look, fwdLimit);
 
         if (backDist + fwdDist < 0.5) {
-            // Запасной вариант: чисто горизонтальный вектор взгляда
             Vec3 flat = new Vec3(look.x, 0.0, look.z);
             double flatLen = flat.length();
             if (flatLen > 1.0e-4) {
@@ -331,7 +334,7 @@ public abstract class MultiPlayerGameModeMixin {
                 if (flatBack >= 0.5) {
                     Vec3 backPos = start.subtract(flatDir.scale(flatBack));
                     sendBombHop(player, start, backPos, false);
-                    sendBombHop(player, backPos, start, false);
+                    sendBombHop(player, backPos, start, player.onGround());
                     return null;
                 }
                 double flatFwd = findMaxClearDist(level, player, baseBox, flatDir, desired);
@@ -355,7 +358,7 @@ public abstract class MultiPlayerGameModeMixin {
             sendBombHop(player, cur, fwdPos, false);
             return start;
         }
-        sendBombHop(player, cur, start, false);
+        sendBombHop(player, cur, start, player.onGround());
         return null;
     }
 
@@ -394,7 +397,7 @@ public abstract class MultiPlayerGameModeMixin {
     private static void sendBombHop(LocalPlayer player, Vec3 from, Vec3 to, boolean onGround) {
         LavaSpoofState.sendingInternalPacket = true;
         try {
-            if (from.distanceToSqr(to) > 36.0) {
+            if (from.distanceToSqr(to) > 49.0) {
                 player.connection.send(new ServerboundMovePlayerPacket.StatusOnly(false, false));
             }
             player.connection.send(new ServerboundMovePlayerPacket.Pos(to.x, to.y, to.z, onGround, false));
@@ -407,7 +410,6 @@ public abstract class MultiPlayerGameModeMixin {
     private static void sendBombReturn(LocalPlayer player, Vec3 startPos) {
         LavaSpoofState.sendingInternalPacket = true;
         try {
-            player.connection.send(new ServerboundMovePlayerPacket.StatusOnly(false, false));
             player.connection.send(new ServerboundMovePlayerPacket.Pos(
                     startPos.x, startPos.y, startPos.z, player.onGround(), player.horizontalCollision
             ));
@@ -449,7 +451,7 @@ public abstract class MultiPlayerGameModeMixin {
     }
 
     @Unique
-    private static int chooseSilentSwapSlot(LocalPlayer player, LivingEntity target, int currentSlot) {
+    private static int chooseSilentSwapSlot(LocalPlayer player, LivingEntity target) {
         ItemStack held = player.getMainHandItem();
 
         if (ModConfig.shieldBreakerEnabled && target instanceof Player tp && tp.isBlocking()) {
