@@ -9,6 +9,8 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.core.BlockPos;
+import net.minecraft.tags.FluidTags;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -32,7 +34,9 @@ public final class LavaSpoofState {
         POST_START_WAIT,
         RETURNING,
         FINAL_SYNC,
-        DIRECT_CLIP
+        DIRECT_CLIP,
+        RIPTIDE_GOING,
+        RIPTIDE_HOLD
     }
 
     public static Phase phase = Phase.IDLE;
@@ -45,6 +49,9 @@ public final class LavaSpoofState {
     public static boolean sendingInternalUseItem = false;
     public static boolean inTpHit = false;
     public static boolean skipPearlBomb = false;
+    public static boolean sendingInternalRelease = false;
+    public static boolean spoofInWaterForRiptide = false;
+    public static Vec3 riptideWaterPos = Vec3.ZERO;
 
     public static Level activeLevel = null;
     public static Level lastLevel = null;
@@ -106,6 +113,60 @@ public final class LavaSpoofState {
         stepIndex = 0;
         waitTicks = start.distanceToSqr(waypoints.get(0)) > 72.25 ? 1 : 0;
         phase = Phase.DIRECT_CLIP;
+    }
+
+    public static void startRiptideDip(Level level, Vec3 start, Vec3 waterPos) {
+        activeLevel = level;
+        startPos = start;
+        lastSentPos = start;
+        riptideWaterPos = waterPos;
+        waitTicks = 0;
+        phase = Phase.RIPTIDE_GOING;
+    }
+
+    public static Vec3 findWaterDipPos(LocalPlayer player) {
+        Level level = player.level();
+        Vec3 start = player.position();
+        AABB baseBox = player.getBoundingBox();
+        BlockPos origin = player.blockPosition();
+        int minY = level.getMinY();
+        int maxY = level.getMaxY() - 2;
+
+        Vec3 bestPos = null;
+        double bestDistSq = 324.0; // радиус 18 блоков
+
+        for (int r = 0; r <= 18; r++) {
+            for (int dx = -r; dx <= r; dx++) {
+                for (int dy = -r; dy <= r; dy++) {
+                    for (int dz = -r; dz <= r; dz++) {
+                        if (Math.max(Math.abs(dx), Math.max(Math.abs(dy), Math.abs(dz))) != r) {
+                            continue;
+                        }
+                        int y = origin.getY() + dy;
+                        if (y < minY || y > maxY) continue;
+                        BlockPos bp = origin.offset(dx, dy, dz);
+                        if (!level.getFluidState(bp).is(FluidTags.WATER)) continue;
+
+                        double cx = bp.getX() + 0.5;
+                        double cz = bp.getZ() + 0.5;
+                        double[] ys = {bp.getY(), bp.getY() - 0.8};
+                        for (double cy : ys) {
+                            double dSq = start.distanceToSqr(cx, cy, cz);
+                            if (dSq >= bestDistSq) continue;
+                            AABB testBox = boxAt(baseBox, start, cx, cy, cz);
+                            if (level.noCollision(player, testBox)) {
+                                bestDistSq = dSq;
+                                bestPos = new Vec3(cx, cy, cz);
+                            }
+                        }
+                    }
+                }
+            }
+            if (bestPos != null) {
+                return bestPos;
+            }
+        }
+        return null;
     }
 
     public static void reset() {
