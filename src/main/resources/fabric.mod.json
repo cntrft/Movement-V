@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "id": "lavaelytraunfix",
-  "version": "2.1.0",
-  "name": "Movement V",
-  "description": "Movement V 2.1: client-side movement suite with tooltips, keybind and anti-moved-wrongly mode for 26.3.",
+  "version": "3.0.0",
+  "name": "VVVariousTweaks",
+  "description": "VVVariousTweaks 3.0: movement tweaks, extended player nametags with friends system and informative HUD for 26.3.",
   "environment": "client",
   "entrypoints": {
     "client": [
