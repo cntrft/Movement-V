@@ -6,8 +6,11 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
+import org.lavaelytraunfix.BlinkState;
+import org.lavaelytraunfix.ChatCommands;
 import org.lavaelytraunfix.LavaSpoofState;
 import org.lavaelytraunfix.ModConfig;
+import org.lavaelytraunfix.MovementFeatures;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -29,10 +32,28 @@ public abstract class ClientCommonPacketListenerMixin {
 
         LocalPlayer player = Minecraft.getInstance().player;
         if (player == null || !player.isAlive()) {
+            if (BlinkState.active) {
+                BlinkState.abort();
+            }
             return;
         }
 
-        // 1. Максимальный прыжок лошади / верблюда / маунта
+        // 0. Blink (заморозка пакетов движения)
+        if (BlinkState.active) {
+            if (!ModConfig.blinkEnabled || ModConfig.antiMovedWronglyEnabled) {
+                BlinkState.flush(player);
+            } else if (packet instanceof ServerboundMovePlayerPacket move) {
+                BlinkState.enqueue(move);
+                ci.cancel();
+                if (BlinkState.QUEUE.size() >= BlinkState.MAX_QUEUED_PACKETS) {
+                    BlinkState.flush(player);
+                    ChatCommands.sendChat("§b[VVVariousTweaks] §eБлинк: достигнут лимит 400 пакетов, выполнен сброс.");
+                }
+                return;
+            }
+        }
+
+        // 1. Максимальный прыжок лошади / маунта
         if (ModConfig.maxHorseJumpEnabled
                 && packet instanceof ServerboundPlayerCommandPacket cmd
                 && cmd.getAction() == ServerboundPlayerCommandPacket.Action.START_RIDING_JUMP
@@ -63,7 +84,7 @@ public abstract class ClientCommonPacketListenerMixin {
             return;
         }
 
-        // 3. NoFall (выполняется раньше NoHunger, чтобы сбрасывать урон от падения)
+        // 3. NoFall
         if (ModConfig.noFallEnabled
                 && !move.isOnGround()
                 && !player.isFallFlying()
@@ -83,11 +104,11 @@ public abstract class ClientCommonPacketListenerMixin {
             return;
         }
 
-        // 4. Безопасный NoHunger (не мешает закрытию элитр и сбрасывает падение)
+        // 4. Безопасный NoHunger
         if (ModConfig.noHungerEnabled && move.isOnGround()) {
             if (player.isFallFlying()
                     || LavaSpoofState.elytraLandGraceTicks > 0
-                    || org.lavaelytraunfix.MovementFeatures.isElytraBouncing(player)
+                    || MovementFeatures.isElytraBouncing(player)
                     || player.isInWater()
                     || player.isInLava()
                     || player.onClimbable()
