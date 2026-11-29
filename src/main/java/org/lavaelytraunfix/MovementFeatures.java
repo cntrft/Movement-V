@@ -1,29 +1,43 @@
 package org.lavaelytraunfix;
 
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
+import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
+import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.equipment.Equippable;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import java.lang.reflect.Method;
+import java.util.Locale;
+import java.util.function.Predicate;
 
 public final class MovementFeatures {
     public static final float BOUNCE_OPTIMAL_PITCH = 78.0F;
 
     private static int autoBoostCooldown = 0;
     private static int swapCooldown = 0;
+    private static int mceCooldown = 0;
+    private static boolean wasMiddleDown = false;
+    private static boolean guiMoveHoldingKeys = false;
+
     private static int groundedTicks = 0;
     private static int groundJumpWindowTicks = 0;
     private static boolean wasOnGroundLastTick = false;
@@ -32,6 +46,10 @@ public final class MovementFeatures {
     private static int hoverAntiKickTicks = 0;
     private static int boatAntiKickTicks = 0;
     private static int hudTicks = 0;
+
+    // Состояние Elytra Pitch (бесконечный полёт Pitch40)
+    private static boolean pitch40Climbing = false;
+    private static double pitch40PeakY = Double.NaN;
 
     private static int afkIdleTicks = 0;
     private static float lastAfkYaw = Float.NaN;
@@ -42,15 +60,25 @@ public final class MovementFeatures {
     private static Method cachedClickMethod = null;
     private static Object cachedPickupEnum = null;
 
+    private static boolean keyDownLookupDone = false;
+    private static Method cachedIsKeyDown = null;
+    private static int cachedKeyDownMode = 0; // 1=(Window,int), 2=(Window,Key), 3=(long,int)
+    private static Method cachedWindowHandle = null;
+
     private MovementFeatures() {}
 
     public static void resetCounters() {
         autoBoostCooldown = 0;
         swapCooldown = 0;
+        mceCooldown = 0;
+        wasMiddleDown = false;
+        guiMoveHoldingKeys = false;
         groundedTicks = 0;
         groundJumpWindowTicks = 0;
         wasOnGroundLastTick = false;
         smoothStepTargetY = Double.NaN;
+        pitch40Climbing = false;
+        pitch40PeakY = Double.NaN;
         hoverAntiKickTicks = 0;
         boatAntiKickTicks = 0;
         hudTicks = 0;
@@ -75,6 +103,50 @@ public final class MovementFeatures {
         return LavaSpoofState.hasUsableElytra(player);
     }
 
+    /**
+     * Выполняется в самом начале LocalPlayer#aiStep (до чтения ввода в KeyboardInput#tick).
+     * Обслуживает Gui Move.
+     */
+    public static void onAiStepHead(LocalPlayer player) {
+        Minecraft mc = Minecraft.getInstance();
+        Screen screen = mc.gui != null ? mc.gui.screen() : null;
+
+        if (!ModConfig.guiMoveEnabled || screen == null || !player.isAlive() || isTypingScreen(screen)) {
+            if (guiMoveHoldingKeys && screen != null) {
+                releaseGuiMoveKeys(mc);
+            }
+            guiMoveHoldingKeys = false;
+            return;
+        }
+
+        if (mc.options == null) {
+            return;
+        }
+
+        guiMoveHoldingKeys = true;
+        syncKeyMapping(mc, mc.options.keyUp);
+        syncKeyMapping(mc, mc.options.keyDown);
+        syncKeyMapping(mc, mc.options.keyLeft);
+        syncKeyMapping(mc, mc.options.keyRight);
+        syncKeyMapping(mc, mc.options.keyJump);
+        syncKeyMapping(mc, mc.options.keySprint);
+
+        // Стрелки клавиатуры позволяют вращать камеру прямо в инвентаре
+        float turnSpeed = 4.0F;
+        if (isPhysicalKeyCodeDown(mc, InputConstants.KEY_LEFT)) {
+            player.setYRot(player.getYRot() - turnSpeed);
+        }
+        if (isPhysicalKeyCodeDown(mc, InputConstants.KEY_RIGHT)) {
+            player.setYRot(player.getYRot() + turnSpeed);
+        }
+        if (isPhysicalKeyCodeDown(mc, InputConstants.KEY_UP)) {
+            player.setXRot(Mth.clamp(player.getXRot() - turnSpeed, -90.0F, 90.0F));
+        }
+        if (isPhysicalKeyCodeDown(mc, InputConstants.KEY_DOWN)) {
+            player.setXRot(Mth.clamp(player.getXRot() + turnSpeed, -90.0F, 90.0F));
+        }
+    }
+
     public static void onAiStepTail(LocalPlayer player) {
         Minecraft mc = Minecraft.getInstance();
 
@@ -97,6 +169,7 @@ public final class MovementFeatures {
 
         if (autoBoostCooldown > 0) autoBoostCooldown--;
         if (swapCooldown > 0) swapCooldown--;
+        if (mceCooldown > 0) mceCooldown--;
         if (groundJumpWindowTicks > 0) groundJumpWindowTicks--;
 
         if (!player.isAlive()) {
@@ -104,10 +177,11 @@ public final class MovementFeatures {
             groundJumpWindowTicks = 0;
             wasOnGroundLastTick = false;
             smoothStepTargetY = Double.NaN;
+            pitch40Climbing = false;
+            pitch40PeakY = Double.NaN;
             return;
         }
 
-        // Отличаем первый прыжок с земли от второго нажатия пробела в воздухе
         boolean firstJumpFromGround = jumpPressed && wasOnGroundLastTick;
         boolean midAirJumpPressed = jumpPressed && !wasOnGroundLastTick && !player.onGround();
 
@@ -125,7 +199,10 @@ public final class MovementFeatures {
 
         boolean screenOpen = mc.gui.screen() != null;
 
-        // Обновляем свободную камеру от 3-го лица
+        // Middle Click Extra (действие на колёсико мыши)
+        handleMiddleClickExtra(player, mc, screenOpen);
+
+        // Свободная камера от 3-го лица
         FreeCameraState.tick(player);
 
         if (!LavaSpoofState.isActive()) {
@@ -141,6 +218,104 @@ public final class MovementFeatures {
 
         handleMiniHud(player);
         wasOnGroundLastTick = player.onGround();
+    }
+
+    private static void handleMiddleClickExtra(LocalPlayer player, Minecraft mc, boolean screenOpen) {
+        boolean middleDown = mc.options != null && mc.options.keyPickItem.isDown();
+        boolean middlePressed = middleDown && !wasMiddleDown;
+        wasMiddleDown = middleDown;
+
+        if (!ModConfig.middleClickExtraEnabled || !middlePressed || screenOpen || mceCooldown > 0) {
+            return;
+        }
+
+        int mode = ModConfig.middleClickMode;
+        if (mode == 7) {
+            // Тотем в левую руку
+            if (equipOffhandItem(player, st -> st.is(Items.TOTEM_OF_UNDYING))) {
+                mceCooldown = 4;
+            }
+            return;
+        }
+
+        Predicate<ItemStack> matcher = switch (mode) {
+            case 0 -> player.isFallFlying()
+                    ? st -> st.is(Items.FIREWORK_ROCKET)
+                    : st -> st.is(Items.ENDER_PEARL);
+            case 1 -> st -> st.is(Items.FIREWORK_ROCKET);
+            case 2 -> st -> st.is(Items.ENDER_PEARL);
+            case 3 -> st -> st.is(Items.EXPERIENCE_BOTTLE);
+            case 4 -> st -> st.is(Items.SPLASH_POTION);
+            case 5 -> st -> st.is(Items.WIND_CHARGE);
+            case 6 -> st -> st.is(Items.SNOWBALL) || st.is(Items.EGG);
+            default -> st -> false;
+        };
+
+        if (useItemFromAnywhere(player, mc, matcher)) {
+            mceCooldown = 4;
+        }
+    }
+
+    private static boolean useItemFromAnywhere(LocalPlayer player, Minecraft mc, Predicate<ItemStack> matcher) {
+        MultiPlayerGameMode gm = mc.gameMode;
+        if (gm == null) {
+            return false;
+        }
+
+        // 1. Уже в основной или левой руке
+        if (matcher.test(player.getMainHandItem())) {
+            gm.useItem(player, InteractionHand.MAIN_HAND);
+            return true;
+        }
+        if (matcher.test(player.getOffhandItem())) {
+            gm.useItem(player, InteractionHand.OFF_HAND);
+            return true;
+        }
+
+        // 2. В хотбаре (0..8) — скрытое переключение слота без мелькания
+        for (int slot = 0; slot < 9; slot++) {
+            if (matcher.test(player.getInventory().getItem(slot))) {
+                int prevSlot = player.getInventory().getSelectedSlot();
+                player.getInventory().setSelectedSlot(slot);
+                player.connection.send(new ServerboundSetCarriedItemPacket(slot));
+                gm.useItem(player, InteractionHand.MAIN_HAND);
+                player.getInventory().setSelectedSlot(prevSlot);
+                player.connection.send(new ServerboundSetCarriedItemPacket(prevSlot));
+                return true;
+            }
+        }
+
+        // 3. В основном инвентаре (9..35) — временный свап в активный слот хотбара
+        if (player.containerMenu != player.inventoryMenu || !player.containerMenu.getCarried().isEmpty()) {
+            return false;
+        }
+        for (int slot = 9; slot < 36; slot++) {
+            if (matcher.test(player.getInventory().getItem(slot))) {
+                int hotbarContainerSlot = 36 + player.getInventory().getSelectedSlot();
+                if (swapContainerSlots(player, slot, hotbarContainerSlot)) {
+                    gm.useItem(player, InteractionHand.MAIN_HAND);
+                    swapContainerSlots(player, slot, hotbarContainerSlot);
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean equipOffhandItem(LocalPlayer player, Predicate<ItemStack> matcher) {
+        if (matcher.test(player.getOffhandItem())) {
+            return false;
+        }
+        if (player.containerMenu != player.inventoryMenu || !player.containerMenu.getCarried().isEmpty()) {
+            return false;
+        }
+        for (int i = 0; i < 36; i++) {
+            if (matcher.test(player.getInventory().getItem(i))) {
+                int containerSlot = i < 9 ? 36 + i : i;
+                return swapContainerSlots(player, containerSlot, 45);
+            }
+        }
+        return false;
     }
 
     private static void handleAlwaysSprint(LocalPlayer player) {
@@ -219,10 +394,8 @@ public final class MovementFeatures {
         boolean shiftDown = player.input != null && player.input.keyPresses.shift();
         Vec3 moveDir = getHorizontalMoveDir(player);
 
-        // 1. Плавный Авто-шаг (Step) — поднимает за 2–3 тика вместо резкого телепорта
         handleSmoothStep(player, moveDir, jumpDown, shiftDown, inFluid);
 
-        // 2. Быстрые лестницы и зависание без Shift
         if (ModConfig.fastClimbEnabled && player.onClimbable()) {
             Vec3 dm = player.getDeltaMovement();
             if (!shiftDown) {
@@ -234,7 +407,6 @@ public final class MovementFeatures {
             }
         }
 
-        // 3. Лазание по стенам (Spider)
         if (ModConfig.spiderEnabled && !inFluid && !player.onClimbable()
                 && Double.isNaN(smoothStepTargetY)
                 && player.horizontalCollision && moveDir != null && !shiftDown) {
@@ -242,7 +414,6 @@ public final class MovementFeatures {
             player.setDeltaMovement(dm.x, Math.max(dm.y, 0.22), dm.z);
         }
 
-        // 4. Контроль в воздухе (Air Strafe)
         if (ModConfig.airStrafeEnabled && !player.onGround() && !inFluid && !player.onClimbable()
                 && Double.isNaN(smoothStepTargetY) && !isElytraBouncing(player)) {
             Vec3 dm = player.getDeltaMovement();
@@ -255,7 +426,6 @@ public final class MovementFeatures {
             }
         }
 
-        // 5. Ещё более плавный быстрый спуск (Reverse Step)
         if (ModConfig.reverseStepEnabled && !player.onGround()
                 && Double.isNaN(smoothStepTargetY)
                 && !jumpDown && !inFluid && !player.onClimbable() && !shiftDown
@@ -271,7 +441,6 @@ public final class MovementFeatures {
             }
         }
 
-        // 6. Автопрыжок с края (Parkour)
         if (ModConfig.parkourEnabled && !screenOpen && player.onGround() && !jumpDown
                 && !shiftDown && !inFluid && moveDir != null && Double.isNaN(smoothStepTargetY)) {
             AABB footCheck = player.getBoundingBox().move(0.0, -0.5, 0.0).inflate(-0.02, 0.0, -0.02);
@@ -292,7 +461,6 @@ public final class MovementFeatures {
         Level level = player.level();
         AABB box = player.getBoundingBox();
 
-        // Если уже в процессе плавного шага — продолжаем мягкий подъём
         if (!Double.isNaN(smoothStepTargetY)) {
             double rem = smoothStepTargetY - player.getY();
             if (rem <= 0.01) {
@@ -308,7 +476,6 @@ public final class MovementFeatures {
             double nz = player.getZ();
             double ny = player.getY() + lift;
 
-            // На последнем тике мягко переносим на уступ, чтобы не терять спринт
             if (rem <= 0.35) {
                 double nudge = 0.08;
                 if (level.noCollision(player, box.move(moveDir.x * nudge, lift, moveDir.z * nudge))) {
@@ -335,16 +502,14 @@ public final class MovementFeatures {
             return;
         }
 
-        // Проверяем препятствие прямо перед игроком (в пределах 0.22 блока)
         double probe = 0.22;
         if (level.noCollision(player, box.move(moveDir.x * probe, 0.02, moveDir.z * probe))) {
             return;
         }
 
-        // Ищем минимальную высоту уступа > 0.6 (ступеньки и полублоки обрабатывает ваниль)
         for (double dy = 0.625; dy <= maxStep + 0.001; dy += 0.0625) {
             if (!level.noCollision(player, box.move(0.0, dy, 0.0))) {
-                break; // Упёрлись в потолок
+                break;
             }
             if (level.noCollision(player, box.move(moveDir.x * probe, dy, moveDir.z * probe))) {
                 smoothStepTargetY = player.getY() + dy;
@@ -366,26 +531,25 @@ public final class MovementFeatures {
             LocalPlayer player, boolean jumpDown, boolean midAirJumpPressed, boolean screenOpen
     ) {
         if (player.isPassenger() || player.getAbilities().flying) {
+            pitch40Climbing = false;
+            pitch40PeakY = Double.NaN;
             return;
         }
 
         boolean inFluid = player.isInWater() || player.isInLava();
 
-        // 1. Авто-броня: срабатывает только при повторном нажатии пробела в воздухе
         if (ModConfig.autoElytraSwapEnabled && !screenOpen) {
             handleAutoElytraSwap(player, midAirJumpPressed, inFluid);
         }
 
         boolean hasElytra = LavaSpoofState.hasUsableElytra(player);
 
-        // 2. Автораскрытие в последний момент (при необходимости само меняет нагрудник на элитры)
         if (ModConfig.autoDeployEnabled && !player.isFallFlying() && !player.onGround()
                 && !inFluid && player.fallDistance >= 3.5F && player.getDeltaMovement().y < -0.35) {
             handleLastMomentAutoDeploy(player);
             hasElytra = LavaSpoofState.hasUsableElytra(player);
         }
 
-        // 3. С земли (2x Прыжок): запускается ТОЛЬКО при втором нажатии пробела подряд (в пределах 12 тиков)
         if (ModConfig.groundTakeoffEnabled && !ModConfig.antiMovedWronglyEnabled
                 && !screenOpen && hasElytra && midAirJumpPressed
                 && groundJumpWindowTicks > 0
@@ -397,7 +561,6 @@ public final class MovementFeatures {
             return;
         }
 
-        // 4. Элитры-прыжки (оптимальный скрытый угол 78°)
         if (ModConfig.elytraBounceEnabled && !screenOpen && jumpDown && !inFluid) {
             if (!hasElytra && ModConfig.autoElytraSwapEnabled) {
                 equipElytraNow(player);
@@ -417,15 +580,25 @@ public final class MovementFeatures {
 
         if (!player.isFallFlying()) {
             hoverAntiKickTicks = 0;
+            pitch40Climbing = false;
+            pitch40PeakY = Double.NaN;
             return;
         }
 
-        // 5. Круиз-контроль угла (Pitch Lock)
-        if (ModConfig.pitchLockEnabled && !isElytraBouncing(player)) {
-            player.setXRot(ModConfig.pitchLockAngle);
-        }
-
         boolean shiftDown = player.input != null && player.input.keyPresses.shift();
+
+        // 5. Элитры-угол (Pitch40 — бесконечный волновой полёт без фейерверков)
+        if (ModConfig.elytraPitchEnabled && !ModConfig.elytraControlEnabled
+                && !shiftDown && !isElytraBouncing(player)) {
+            handleElytraPitch40(player);
+        } else {
+            pitch40Climbing = false;
+            pitch40PeakY = Double.NaN;
+            // Круиз-контроль угла (Pitch Lock)
+            if (ModConfig.pitchLockEnabled && !isElytraBouncing(player)) {
+                player.setXRot(ModConfig.pitchLockAngle);
+            }
+        }
 
         // 6. Полный контроль элитр (Elytra Control)
         if (ModConfig.elytraControlEnabled) {
@@ -451,7 +624,6 @@ public final class MovementFeatures {
             }
             player.setDeltaMovement(vx, vy, vz);
         } else if (ModConfig.airBrakeEnabled && shiftDown) {
-            // 7. Плавный, но уверенный тормоз и зависание (0.42 за тик)
             Vec3 dm = player.getDeltaMovement();
             double nx = Math.abs(dm.x) < 0.04 ? 0.0 : dm.x * 0.42;
             double nz = Math.abs(dm.z) < 0.04 ? 0.0 : dm.z * 0.42;
@@ -464,6 +636,7 @@ public final class MovementFeatures {
 
         // 8. Авто-фейерверк (Auto Boost)
         if (ModConfig.autoBoostEnabled && !ModConfig.elytraControlEnabled
+                && !ModConfig.elytraPitchEnabled
                 && !(ModConfig.airBrakeEnabled && shiftDown)
                 && !isElytraBouncing(player)
                 && autoBoostCooldown <= 0 && !screenOpen) {
@@ -498,6 +671,43 @@ public final class MovementFeatures {
                 }
             }
         }
+    }
+
+    private static void handleElytraPitch40(LocalPlayer player) {
+        Vec3 dm = player.getDeltaMovement();
+        double speed = dm.length();
+        double curY = player.getY();
+
+        if (Double.isNaN(pitch40PeakY)) {
+            pitch40PeakY = curY;
+            pitch40Climbing = speed >= 1.75;
+        }
+
+        if (!pitch40Climbing) {
+            // Фаза пикирования (+38°) до набора энергии (или авто-выход перед землёй)
+            player.setXRot(approachAngle(player.getXRot(), 38.0F, 6.0F));
+            boolean nearGround = measureDistanceToGround(player, 9.0) <= 8.5;
+            if (speed >= 1.82
+                    || (curY <= pitch40PeakY - 19.0 && speed >= 1.48)
+                    || (nearGround && speed >= 1.05)) {
+                pitch40Climbing = true;
+            }
+        } else {
+            // Фаза набора высоты (-42°) до исчерпания вертикальной тяги
+            player.setXRot(approachAngle(player.getXRot(), -42.0F, 8.0F));
+            if (player.getXRot() <= -34.0F && (dm.y <= 0.04 || speed <= 0.72)) {
+                pitch40PeakY = curY;
+                pitch40Climbing = false;
+            }
+        }
+    }
+
+    private static float approachAngle(float current, float target, float maxStep) {
+        float diff = target - current;
+        if (Math.abs(diff) <= maxStep) {
+            return target;
+        }
+        return current + Math.signum(diff) * maxStep;
     }
 
     private static void handleLastMomentAutoDeploy(LocalPlayer player) {
@@ -569,7 +779,7 @@ public final class MovementFeatures {
             return false;
         }
         int slot = findUsableElytraSlot(player);
-        if (slot != -1 && swapChestWithSlot(player, slot)) {
+        if (slot != -1 && swapContainerSlots(player, slot, 6)) {
             lastArmorSlot = slot;
             return true;
         }
@@ -581,7 +791,7 @@ public final class MovementFeatures {
             return false;
         }
         int slot = findChestplateSlot(player);
-        return slot != -1 && swapChestWithSlot(player, slot);
+        return slot != -1 && swapContainerSlots(player, slot, 6);
     }
 
     private static int findUsableElytraSlot(LocalPlayer player) {
@@ -619,9 +829,9 @@ public final class MovementFeatures {
         return eq != null && eq.slot() == EquipmentSlot.CHEST;
     }
 
-    private static boolean swapChestWithSlot(LocalPlayer player, int containerSlot) {
+    private static boolean swapContainerSlots(LocalPlayer player, int slotA, int slotB) {
         MultiPlayerGameMode gm = Minecraft.getInstance().gameMode;
-        if (gm == null) {
+        if (gm == null || slotA == slotB) {
             return false;
         }
         ensureClickMethod();
@@ -630,11 +840,10 @@ public final class MovementFeatures {
         }
         try {
             int id = player.inventoryMenu.containerId;
-            boolean chestWasEmpty = player.getItemBySlot(EquipmentSlot.CHEST).isEmpty();
-            cachedClickMethod.invoke(gm, id, containerSlot, 0, cachedPickupEnum, player);
-            cachedClickMethod.invoke(gm, id, 6, 0, cachedPickupEnum, player);
-            if (!chestWasEmpty) {
-                cachedClickMethod.invoke(gm, id, containerSlot, 0, cachedPickupEnum, player);
+            cachedClickMethod.invoke(gm, id, slotA, 0, cachedPickupEnum, player);
+            cachedClickMethod.invoke(gm, id, slotB, 0, cachedPickupEnum, player);
+            if (!player.inventoryMenu.getCarried().isEmpty()) {
+                cachedClickMethod.invoke(gm, id, slotA, 0, cachedPickupEnum, player);
             }
             return true;
         } catch (Throwable ignored) {
@@ -662,6 +871,103 @@ public final class MovementFeatures {
                         return;
                     }
                 }
+            }
+        }
+    }
+
+    private static boolean isTypingScreen(Screen screen) {
+        if (screen instanceof ChatScreen) {
+            return true;
+        }
+        if (screen.getFocused() instanceof EditBox) {
+            return true;
+        }
+        String name = screen.getClass().getSimpleName().toLowerCase(Locale.ROOT);
+        return name.contains("sign")
+                || name.contains("book")
+                || name.contains("commandblock")
+                || name.contains("structureblock")
+                || name.contains("jigsaw");
+    }
+
+    private static void releaseGuiMoveKeys(Minecraft mc) {
+        if (mc.options == null) return;
+        mc.options.keyUp.setDown(false);
+        mc.options.keyDown.setDown(false);
+        mc.options.keyLeft.setDown(false);
+        mc.options.keyRight.setDown(false);
+        mc.options.keyJump.setDown(false);
+        mc.options.keySprint.setDown(false);
+    }
+
+    private static void syncKeyMapping(Minecraft mc, KeyMapping mapping) {
+        if (mapping == null) return;
+        InputConstants.Key key = InputConstants.getKey(mapping.saveString());
+        if (key.getType() == InputConstants.Type.KEYBOARD && key.getValue() != InputConstants.UNKNOWN.getValue()) {
+            mapping.setDown(isPhysicalKeyDown(mc, key));
+        } else {
+            mapping.setDown(false);
+        }
+    }
+
+    private static boolean isPhysicalKeyCodeDown(Minecraft mc, int keyCode) {
+        return isPhysicalKeyDown(mc, InputConstants.Type.KEYBOARD.getOrCreate(keyCode));
+    }
+
+    private static boolean isPhysicalKeyDown(Minecraft mc, InputConstants.Key key) {
+        ensureKeyDownMethod();
+        if (cachedIsKeyDown == null || mc.getWindow() == null) {
+            return false;
+        }
+        try {
+            Object result = switch (cachedKeyDownMode) {
+                case 1 -> cachedIsKeyDown.invoke(null, mc.getWindow(), key.getValue());
+                case 2 -> cachedIsKeyDown.invoke(null, mc.getWindow(), key);
+                case 3 -> cachedWindowHandle != null
+                        ? cachedIsKeyDown.invoke(null, cachedWindowHandle.invoke(mc.getWindow()), key.getValue())
+                        : Boolean.FALSE;
+                default -> Boolean.FALSE;
+            };
+            return Boolean.TRUE.equals(result);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static void ensureKeyDownMethod() {
+        if (keyDownLookupDone) {
+            return;
+        }
+        keyDownLookupDone = true;
+        for (Method m : InputConstants.class.getMethods()) {
+            if (!m.getName().equals("isKeyDown") || m.getParameterCount() != 2) {
+                continue;
+            }
+            Class<?>[] p = m.getParameterTypes();
+            if (p[0] != long.class && p[1] == int.class) {
+                cachedIsKeyDown = m;
+                cachedKeyDownMode = 1;
+                return;
+            }
+            if (p[0] != long.class && p[1] == InputConstants.Key.class) {
+                cachedIsKeyDown = m;
+                cachedKeyDownMode = 2;
+                return;
+            }
+            if (p[0] == long.class && p[1] == int.class) {
+                cachedIsKeyDown = m;
+                cachedKeyDownMode = 3;
+                Object win = Minecraft.getInstance().getWindow();
+                if (win != null) {
+                    for (Method wm : win.getClass().getMethods()) {
+                        if (wm.getParameterCount() == 0 && wm.getReturnType() == long.class
+                                && (wm.getName().equals("handle") || wm.getName().equals("getWindow"))) {
+                            cachedWindowHandle = wm;
+                            break;
+                        }
+                    }
+                }
+                return;
             }
         }
     }
