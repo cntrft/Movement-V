@@ -43,6 +43,7 @@ public abstract class LocalPlayerMixin {
             LavaSpoofState.lastLevel = player.level();
             LavaSpoofState.reset();
             LavaSpoofState.resetNoHungerTracking();
+            org.lavaelytraunfix.BlinkState.abort();
             MovementFeatures.resetCounters();
         }
 
