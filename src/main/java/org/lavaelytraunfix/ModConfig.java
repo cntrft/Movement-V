@@ -88,11 +88,13 @@ public final class ModConfig {
     public static boolean boatFlyEnabled = false;
     public static boolean hudEnabled = false;
     public static boolean freeThirdPersonEnabled = false;
+    // 15..175° — порог поворота головы и тела за камерой, 180° — полный 360° обзор без поворота
+    public static int freeCamFollowAngle = 75;
     public static boolean skipFrontThirdPersonEnabled = false;
     public static boolean playerNamesEnabled = false;
-    public static int playerNameScalePercent = 100; // 50..200%
+    public static int playerNameScalePercent = 100;
     public static boolean playerGlowEnabled = false;
-    public static int playerGlowColorIndex = 0; // индекс в GLOW_COLOR_VALUES
+    public static int playerGlowColorIndex = 0;
 
     static {
         load();
@@ -362,6 +364,7 @@ public final class ModConfig {
             boatFlyEnabled = getBool(p, "boatFlyEnabled");
             hudEnabled = getBool(p, "hudEnabled");
             freeThirdPersonEnabled = getBool(p, "freeThirdPersonEnabled");
+            freeCamFollowAngle = clamp(getInt(p, "freeCamFollowAngle", 75), 15, 180);
             skipFrontThirdPersonEnabled = getBool(p, "skipFrontThirdPersonEnabled");
             playerNamesEnabled = getBool(p, "playerNamesEnabled");
             playerNameScalePercent = clamp(getInt(p, "playerNameScalePercent", 100), 50, 200);
@@ -433,6 +436,7 @@ public final class ModConfig {
         setBool(p, "boatFlyEnabled", boatFlyEnabled);
         setBool(p, "hudEnabled", hudEnabled);
         setBool(p, "freeThirdPersonEnabled", freeThirdPersonEnabled);
+        setInt(p, "freeCamFollowAngle", freeCamFollowAngle);
         setBool(p, "skipFrontThirdPersonEnabled", skipFrontThirdPersonEnabled);
         setBool(p, "playerNamesEnabled", playerNamesEnabled);
         setInt(p, "playerNameScalePercent", playerNameScalePercent);
@@ -442,7 +446,7 @@ public final class ModConfig {
         try {
             Files.createDirectories(CONFIG_PATH.getParent());
             try (OutputStream out = Files.newOutputStream(CONFIG_PATH)) {
-                p.store(out, "Movement V 2.4 Config");
+                p.store(out, "Movement V 2.5 Config");
             }
         } catch (IOException ignored) {
         }
