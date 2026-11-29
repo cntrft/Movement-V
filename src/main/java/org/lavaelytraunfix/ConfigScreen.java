@@ -20,7 +20,7 @@ public class ConfigScreen extends Screen {
     private final Screen parent;
 
     public ConfigScreen(Screen parent) {
-        super(Component.literal("Movement V"));
+        super(Component.literal("VVVariousTweaks"));
         this.parent = parent;
     }
 
@@ -313,6 +313,10 @@ public class ConfigScreen extends Screen {
                 "Уменьшает или полностью отменяет откидывание от ударов мобов и взрывов.",
                 false, () -> ModConfig.antiVelocityEnabled, () -> ModConfig.antiVelocityEnabled = !ModConfig.antiVelocityEnabled, velSlider);
         this.addRenderableWidget(velSlider);
+
+        addToggle(leftX, y + 96, totalW, "Защита друзей от ударов (" + ModConfig.getFriends().size() + ")",
+                "Блокирует случайные удары по игрокам из списка друзей. Управление в чате: .friend add/remove/list <ник>.",
+                false, () -> ModConfig.friendProtectEnabled, () -> ModConfig.friendProtectEnabled = !ModConfig.friendProtectEnabled);
     }
 
     private void buildVisualTab(int leftX, int rightX, int colW, int totalW, int y) {
@@ -335,16 +339,13 @@ public class ConfigScreen extends Screen {
                 }, followSlider);
         this.addRenderableWidget(followSlider);
 
-        addToggle(leftX, y + 24, colW, "Без 2-го вида F5",
+        addToggle(leftX, y + 21, totalW, "Без 2-го вида F5 (вид спереди)",
                 "Убирает вид спереди из переключения F5 — оставляет только 1-е лицо и 3-е лицо со спины.",
                 false, () -> ModConfig.skipFrontThirdPersonEnabled, () -> ModConfig.skipFrontThirdPersonEnabled = !ModConfig.skipFrontThirdPersonEnabled);
 
-        addToggle(rightX, y + 24, colW, "Мини-HUD",
-                "Показывает над хотбаром текущую скорость (бл/с), угол камеры и число активных функций.",
-                false, () -> ModConfig.hudEnabled, () -> ModConfig.hudEnabled = !ModConfig.hudEnabled);
-
+        // Расширенные ники игроков + размер + ХП + Дистанция
         IntSlider nameScaleSlider = new IntSlider(
-                rightX, y + 48, colW, 20, 50, 200,
+                rightX, y + 42, colW, 20, 50, 200,
                 () -> ModConfig.playerNameScalePercent,
                 v -> ModConfig.playerNameScalePercent = v,
                 v -> "Размер: " + v + "%",
@@ -352,11 +353,26 @@ public class ConfigScreen extends Screen {
                 false
         );
         nameScaleSlider.active = ModConfig.playerNamesEnabled;
-        addToggleWithChild(leftX, y + 48, colW, "Имена игроков",
-                "Крупные и яркие ники игроков на любом расстоянии, включая присевших и скрытых за стенами.",
-                false, () -> ModConfig.playerNamesEnabled, () -> ModConfig.playerNamesEnabled = !ModConfig.playerNamesEnabled, nameScaleSlider);
+        Button namesBtn = Button.builder(formatToggle("Имена игроков", ModConfig.playerNamesEnabled), b -> {
+            ModConfig.playerNamesEnabled = !ModConfig.playerNamesEnabled;
+            ModConfig.save();
+            this.rebuildWidgets();
+        }).bounds(leftX, y + 42, colW, 20).build();
+        namesBtn.setTooltip(Tooltip.create(Component.literal(
+                "Крупные и яркие ники игроков на любом расстоянии и сквозь стены. Друзья (.friend add <ник>) помечаются бирюзовой ★."
+        )));
+        this.addRenderableWidget(namesBtn);
         this.addRenderableWidget(nameScaleSlider);
 
+        addSubToggle(leftX, y + 63, colW, "ХП в никах",
+                "Показывает точное здоровье и золотые сердца поглощения рядом с ником игрока.",
+                ModConfig.playerNamesEnabled, () -> ModConfig.playerNamesHealthEnabled, () -> ModConfig.playerNamesHealthEnabled = !ModConfig.playerNamesHealthEnabled);
+
+        addSubToggle(rightX, y + 63, colW, "Дистанция ников",
+                "Показывает расстояние до игрока в блоках [42м] рядом с ником.",
+                ModConfig.playerNamesEnabled, () -> ModConfig.playerNamesDistEnabled, () -> ModConfig.playerNamesDistEnabled = !ModConfig.playerNamesDistEnabled);
+
+        // Подсветка и Трейсеры
         Button glowColorBtn = Button.builder(
                 Component.literal("Цвет: " + ModConfig.getGlowColorName()),
                 b -> {
@@ -364,12 +380,12 @@ public class ConfigScreen extends Screen {
                     b.setMessage(Component.literal("Цвет: " + ModConfig.getGlowColorName()));
                     ModConfig.save();
                 }
-        ).bounds(rightX, y + 72, colW, 20).build();
+        ).bounds(rightX, y + 84, colW, 20).build();
         glowColorBtn.active = ModConfig.playerGlowEnabled;
         glowColorBtn.setTooltip(Tooltip.create(Component.literal(
-                "Цвет спектрального контура игроков (не влияет на FPS). «Команда» — использовать цвет сервера."
+                "Цвет спектрального контура игроков (друзья всегда подсвечиваются бирюзовым)."
         )));
-        addToggleWithChild(leftX, y + 72, colW, "Подсветка игр.",
+        addToggleWithChild(leftX, y + 84, colW, "Подсветка игр.",
                 "Подсвечивает других игроков контуром спектральной стрелы выбранного цвета (не снижает FPS).",
                 false, () -> ModConfig.playerGlowEnabled, () -> ModConfig.playerGlowEnabled = !ModConfig.playerGlowEnabled, glowColorBtn);
         this.addRenderableWidget(glowColorBtn);
@@ -381,15 +397,46 @@ public class ConfigScreen extends Screen {
                     b.setMessage(Component.literal("Линия: " + ModConfig.getTracerColorName()));
                     ModConfig.save();
                 }
-        ).bounds(rightX, y + 96, colW, 20).build();
+        ).bounds(rightX, y + 105, colW, 20).build();
         tracerColorBtn.active = ModConfig.playerTracersEnabled;
         tracerColorBtn.setTooltip(Tooltip.create(Component.literal(
-                "Цвет трейсеров. «Дистанция»: красный (<20 бл.), жёлтый (20–50 бл.), зелёный (>50 бл.)."
+                "Цвет трейсеров. «Дистанция»: красный (<20 бл.), жёлтый (20–50 бл.), зелёный (>50 бл.). Друзья — бирюзовые."
         )));
-        addToggleWithChild(leftX, y + 96, colW, "Трейсеры игр.",
+        addToggleWithChild(leftX, y + 105, colW, "Трейсеры игр.",
                 "Рисует линии от центра экрана ко всем игрокам сквозь стены (включая тех, кто сзади).",
                 false, () -> ModConfig.playerTracersEnabled, () -> ModConfig.playerTracersEnabled = !ModConfig.playerTracersEnabled, tracerColorBtn);
         this.addRenderableWidget(tracerColorBtn);
+
+        // Информативный HUD + настраиваемые блоки
+        Button hudBtn = Button.builder(formatToggle("Инфо-HUD", ModConfig.hudEnabled), b -> {
+            ModConfig.hudEnabled = !ModConfig.hudEnabled;
+            ModConfig.save();
+            this.rebuildWidgets();
+        }).bounds(leftX, y + 126, colW, 20).build();
+        hudBtn.setTooltip(Tooltip.create(Component.literal(
+                "Информативная панель в углу экрана с настраиваемыми блоками: скорость, координаты, прочность брони/элитр, FPS/пинг и зелья."
+        )));
+        this.addRenderableWidget(hudBtn);
+
+        addSubToggle(rightX, y + 126, colW, "HUD: Скор./Угол",
+                "Показывает текущую скорость (бл/с) и угол наклона камеры.",
+                ModConfig.hudEnabled, () -> ModConfig.hudSpeedEnabled, () -> ModConfig.hudSpeedEnabled = !ModConfig.hudSpeedEnabled);
+
+        addSubToggle(leftX, y + 147, colW, "HUD: Координаты",
+                "Показывает XYZ и автоматический пересчёт координат Обычный мир ↔ Незер.",
+                ModConfig.hudEnabled, () -> ModConfig.hudCoordsEnabled, () -> ModConfig.hudCoordsEnabled = !ModConfig.hudCoordsEnabled);
+
+        addSubToggle(rightX, y + 147, colW, "HUD: Броня/Эл.",
+                "Показывает прочность брони и элитр (мигает красным, когда осталось мало прочности).",
+                ModConfig.hudEnabled, () -> ModConfig.hudArmorEnabled, () -> ModConfig.hudArmorEnabled = !ModConfig.hudArmorEnabled);
+
+        addSubToggle(leftX, y + 168, colW, "HUD: FPS и Пинг",
+                "Показывает текущий FPS и пинг до сервера в миллисекундах.",
+                ModConfig.hudEnabled, () -> ModConfig.hudFpsPingEnabled, () -> ModConfig.hudFpsPingEnabled = !ModConfig.hudFpsPingEnabled);
+
+        addSubToggle(rightX, y + 168, colW, "HUD: Зелья",
+                "Показывает активные эффекты зелий с уровнем и обратным таймером.",
+                ModConfig.hudEnabled, () -> ModConfig.hudPotionsEnabled, () -> ModConfig.hudPotionsEnabled = !ModConfig.hudPotionsEnabled);
     }
 
     private void buildOtherTab(int leftX, int rightX, int colW, int totalW, int y) {
@@ -419,7 +466,6 @@ public class ConfigScreen extends Screen {
                 "Позволяет летать на лодке (Пробел — вверх, Shift — вниз).",
                 true, () -> ModConfig.boatFlyEnabled, () -> ModConfig.boatFlyEnabled = !ModConfig.boatFlyEnabled);
 
-        // Middle Click Extra (действие на колёсико мыши)
         Button mceModeBtn = Button.builder(
                 Component.literal("МКМ: " + ModConfig.getMiddleClickModeName()),
                 b -> {
@@ -437,7 +483,6 @@ public class ConfigScreen extends Screen {
                 false, () -> ModConfig.middleClickExtraEnabled, () -> ModConfig.middleClickExtraEnabled = !ModConfig.middleClickExtraEnabled, mceModeBtn);
         this.addRenderableWidget(mceModeBtn);
 
-        // Профили в 1 клик
         Button buildBtn = Button.builder(Component.literal("Профиль: Стройка"), b -> {
             ModConfig.applyBuildPreset();
             ModConfig.save();
@@ -484,6 +529,20 @@ public class ConfigScreen extends Screen {
             BooleanSupplier getter, Runnable toggle
     ) {
         addToggleWithChild(x, y, w, label, desc, risky, getter, toggle, null);
+    }
+
+    private void addSubToggle(
+            int x, int y, int w, String label, String desc, boolean parentEnabled,
+            BooleanSupplier getter, Runnable toggle
+    ) {
+        Button btn = Button.builder(formatToggle(label, getter.getAsBoolean()), b -> {
+            toggle.run();
+            b.setMessage(formatToggle(label, getter.getAsBoolean()));
+            ModConfig.save();
+        }).bounds(x, y, w, 20).build();
+        btn.active = parentEnabled;
+        btn.setTooltip(Tooltip.create(Component.literal(desc)));
+        this.addRenderableWidget(btn);
     }
 
     private void addToggleWithChild(
