@@ -17,6 +17,16 @@ public final class ModConfig {
     public static final int MAX_FIREWORK_BPS = 100;
     public static final int SAFE_MAX_FIREWORK_BPS = 33;
 
+    public static final String[] GLOW_COLOR_NAMES = {
+            "§fБелый", "§bГолубой", "§cКрасный", "§aЗелёный", "§eЖёлтый",
+            "§dРозовый", "§9Синий", "§6Оранжевый", "§5Фиолетовый", "§7Команда"
+    };
+
+    public static final int[] GLOW_COLOR_VALUES = {
+            0xFFFFFF, 0x55FFFF, 0xFF5555, 0x55FF55, 0xFFFF55,
+            0xFF55FF, 0x5555FF, 0xFFAA00, 0xAA55FF, -1
+    };
+
     public static boolean antiMovedWronglyEnabled = false;
 
     // === Элитры ===
@@ -80,7 +90,9 @@ public final class ModConfig {
     public static boolean freeThirdPersonEnabled = false;
     public static boolean skipFrontThirdPersonEnabled = false;
     public static boolean playerNamesEnabled = false;
+    public static int playerNameScalePercent = 100; // 50..200%
     public static boolean playerGlowEnabled = false;
+    public static int playerGlowColorIndex = 0; // индекс в GLOW_COLOR_VALUES
 
     static {
         load();
@@ -95,6 +107,18 @@ public final class ModConfig {
             case 4 -> 5;
             default -> 2;
         };
+    }
+
+    public static void cycleGlowColor() {
+        playerGlowColorIndex = (playerGlowColorIndex + 1) % GLOW_COLOR_VALUES.length;
+    }
+
+    public static int getGlowColorRgb() {
+        return GLOW_COLOR_VALUES[clamp(playerGlowColorIndex, 0, GLOW_COLOR_VALUES.length - 1)];
+    }
+
+    public static String getGlowColorName() {
+        return GLOW_COLOR_NAMES[clamp(playerGlowColorIndex, 0, GLOW_COLOR_NAMES.length - 1)];
     }
 
     public static void enforceAntiMovedWrongly() {
@@ -340,7 +364,9 @@ public final class ModConfig {
             freeThirdPersonEnabled = getBool(p, "freeThirdPersonEnabled");
             skipFrontThirdPersonEnabled = getBool(p, "skipFrontThirdPersonEnabled");
             playerNamesEnabled = getBool(p, "playerNamesEnabled");
+            playerNameScalePercent = clamp(getInt(p, "playerNameScalePercent", 100), 50, 200);
             playerGlowEnabled = getBool(p, "playerGlowEnabled");
+            playerGlowColorIndex = clamp(getInt(p, "playerGlowColorIndex", 0), 0, GLOW_COLOR_VALUES.length - 1);
 
             if (antiMovedWronglyEnabled) {
                 enforceAntiMovedWrongly();
@@ -409,12 +435,14 @@ public final class ModConfig {
         setBool(p, "freeThirdPersonEnabled", freeThirdPersonEnabled);
         setBool(p, "skipFrontThirdPersonEnabled", skipFrontThirdPersonEnabled);
         setBool(p, "playerNamesEnabled", playerNamesEnabled);
+        setInt(p, "playerNameScalePercent", playerNameScalePercent);
         setBool(p, "playerGlowEnabled", playerGlowEnabled);
+        setInt(p, "playerGlowColorIndex", playerGlowColorIndex);
 
         try {
             Files.createDirectories(CONFIG_PATH.getParent());
             try (OutputStream out = Files.newOutputStream(CONFIG_PATH)) {
-                p.store(out, "Movement V 2.3 Config");
+                p.store(out, "Movement V 2.4 Config");
             }
         } catch (IOException ignored) {
         }
