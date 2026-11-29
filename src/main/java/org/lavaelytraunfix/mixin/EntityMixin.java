@@ -78,6 +78,19 @@ public abstract class EntityMixin {
         }
     }
 
+    @Inject(method = "getTeamColor", at = @At("HEAD"), cancellable = true)
+    private void applyCustomPlayerGlowColor(CallbackInfoReturnable<Integer> cir) {
+        if (ModConfig.playerGlowEnabled
+                && (Object) this instanceof Player player
+                && !(player instanceof LocalPlayer)
+                && !player.isSpectator()) {
+            int color = ModConfig.getGlowColorRgb();
+            if (color >= 0) {
+                cir.setReturnValue(color);
+            }
+        }
+    }
+
     @Inject(method = "shouldRenderAtSqrDistance", at = @At("HEAD"), cancellable = true)
     private void extendPlayerRenderDistance(double distance, CallbackInfoReturnable<Boolean> cir) {
         if ((ModConfig.playerNamesEnabled || ModConfig.playerGlowEnabled)
