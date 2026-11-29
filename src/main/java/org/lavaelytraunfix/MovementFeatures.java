@@ -13,6 +13,7 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.equipment.Equippable;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
@@ -24,6 +25,9 @@ public final class MovementFeatures {
     private static int autoBoostCooldown = 0;
     private static int swapCooldown = 0;
     private static int groundedTicks = 0;
+    private static int groundJumpWindowTicks = 0;
+    private static boolean wasOnGroundLastTick = false;
+    private static double smoothStepTargetY = Double.NaN;
     private static int lastArmorSlot = -1;
     private static int hoverAntiKickTicks = 0;
     private static int boatAntiKickTicks = 0;
@@ -34,7 +38,6 @@ public final class MovementFeatures {
     private static float lastAfkPitch = Float.NaN;
     private static int afkSign = 1;
 
-    private static boolean prevOnGroundForReverse = false;
     private static boolean clickLookupDone = false;
     private static Method cachedClickMethod = null;
     private static Object cachedPickupEnum = null;
@@ -45,11 +48,14 @@ public final class MovementFeatures {
         autoBoostCooldown = 0;
         swapCooldown = 0;
         groundedTicks = 0;
+        groundJumpWindowTicks = 0;
+        wasOnGroundLastTick = false;
+        smoothStepTargetY = Double.NaN;
         hoverAntiKickTicks = 0;
         boatAntiKickTicks = 0;
         hudTicks = 0;
         afkIdleTicks = 0;
-        prevOnGroundForReverse = false;
+        FreeCameraState.reset();
     }
 
     public static boolean isElytraBouncing(LocalPlayer player) {
@@ -91,11 +97,24 @@ public final class MovementFeatures {
 
         if (autoBoostCooldown > 0) autoBoostCooldown--;
         if (swapCooldown > 0) swapCooldown--;
+        if (groundJumpWindowTicks > 0) groundJumpWindowTicks--;
 
         if (!player.isAlive()) {
             groundedTicks = 0;
-            prevOnGroundForReverse = false;
+            groundJumpWindowTicks = 0;
+            wasOnGroundLastTick = false;
+            smoothStepTargetY = Double.NaN;
             return;
+        }
+
+        // Отличаем первый прыжок с земли от второго нажатия пробела в воздухе
+        boolean firstJumpFromGround = jumpPressed && wasOnGroundLastTick;
+        boolean midAirJumpPressed = jumpPressed && !wasOnGroundLastTick && !player.onGround();
+
+        if (firstJumpFromGround) {
+            groundJumpWindowTicks = 12;
+        } else if (player.onGround() && !jumpDown) {
+            groundJumpWindowTicks = 0;
         }
 
         if (player.onGround() && !player.isFallFlying() && !jumpDown) {
@@ -106,17 +125,22 @@ public final class MovementFeatures {
 
         boolean screenOpen = mc.gui.screen() != null;
 
+        // Обновляем свободную камеру от 3-го лица
+        FreeCameraState.tick(player);
+
         if (!LavaSpoofState.isActive()) {
             handleAlwaysSprint(player);
             handleFluidFeatures(player, jumpDown);
             handleMovementHelpers(player, jumpDown, screenOpen);
-            handleElytraFeatures(player, jumpDown, jumpPressed, screenOpen);
+            handleElytraFeatures(player, jumpDown, midAirJumpPressed, screenOpen);
             handleVehicleFeatures(player, jumpDown);
             handleAntiAfk(player, screenOpen);
+        } else {
+            smoothStepTargetY = Double.NaN;
         }
 
         handleMiniHud(player);
-        prevOnGroundForReverse = player.onGround();
+        wasOnGroundLastTick = player.onGround();
     }
 
     private static void handleAlwaysSprint(LocalPlayer player) {
@@ -149,14 +173,12 @@ public final class MovementFeatures {
         boolean shiftDown = player.input != null && player.input.keyPresses.shift();
         boolean forward = player.input != null && player.input.keyPresses.forward();
 
-        // 1. Всплытие на поверхность при включённом Jesus (сама опора работает в LiquidBlockMixin)
         if (ModConfig.jesusEnabled && !shiftDown && (inWater || inLava)) {
             Vec3 dm = player.getDeltaMovement();
             player.setDeltaMovement(dm.x, Math.max(dm.y, 0.16), dm.z);
             return;
         }
 
-        // 2. Авто-быстрое плавание в воде
         if (ModConfig.autoFastSwimEnabled && inWater && forward && !shiftDown) {
             if (!player.isSprinting()) {
                 player.setSprinting(true);
@@ -166,13 +188,11 @@ public final class MovementFeatures {
             }
         }
 
-        // 3. Быстрое погружение при зажатом Shift
         if (ModConfig.fastSinkEnabled && (inWater || inLava) && shiftDown && !player.onGround()) {
             Vec3 dm = player.getDeltaMovement();
             player.setDeltaMovement(dm.x, Math.min(dm.y, -0.35), dm.z);
         }
 
-        // 4. Ускорение в воде и лаве
         if (ModConfig.fluidSpeedEnabled && (inWater || inLava)) {
             Vec3 moveDir = getHorizontalMoveDir(player);
             if (moveDir != null) {
@@ -191,6 +211,7 @@ public final class MovementFeatures {
 
     private static void handleMovementHelpers(LocalPlayer player, boolean jumpDown, boolean screenOpen) {
         if (player.isPassenger() || player.isFallFlying() || player.getAbilities().flying) {
+            smoothStepTargetY = Double.NaN;
             return;
         }
 
@@ -198,7 +219,10 @@ public final class MovementFeatures {
         boolean shiftDown = player.input != null && player.input.keyPresses.shift();
         Vec3 moveDir = getHorizontalMoveDir(player);
 
-        // 1. Быстрые лестницы и зависание без Shift
+        // 1. Плавный Авто-шаг (Step) — поднимает за 2–3 тика вместо резкого телепорта
+        handleSmoothStep(player, moveDir, jumpDown, shiftDown, inFluid);
+
+        // 2. Быстрые лестницы и зависание без Shift
         if (ModConfig.fastClimbEnabled && player.onClimbable()) {
             Vec3 dm = player.getDeltaMovement();
             if (!shiftDown) {
@@ -210,16 +234,17 @@ public final class MovementFeatures {
             }
         }
 
-        // 2. Лазание по стенам (Spider)
+        // 3. Лазание по стенам (Spider)
         if (ModConfig.spiderEnabled && !inFluid && !player.onClimbable()
+                && Double.isNaN(smoothStepTargetY)
                 && player.horizontalCollision && moveDir != null && !shiftDown) {
             Vec3 dm = player.getDeltaMovement();
             player.setDeltaMovement(dm.x, Math.max(dm.y, 0.22), dm.z);
         }
 
-        // 3. Контроль в воздухе (Air Strafe)
+        // 4. Контроль в воздухе (Air Strafe)
         if (ModConfig.airStrafeEnabled && !player.onGround() && !inFluid && !player.onClimbable()
-                && !isElytraBouncing(player)) {
+                && Double.isNaN(smoothStepTargetY) && !isElytraBouncing(player)) {
             Vec3 dm = player.getDeltaMovement();
             double horizSpeed = Math.hypot(dm.x, dm.z);
             if (moveDir != null) {
@@ -230,24 +255,25 @@ public final class MovementFeatures {
             }
         }
 
-        // 4. Плавный быстрый спуск (Reverse Step)
+        // 5. Ещё более плавный быстрый спуск (Reverse Step)
         if (ModConfig.reverseStepEnabled && !player.onGround()
+                && Double.isNaN(smoothStepTargetY)
                 && !jumpDown && !inFluid && !player.onClimbable() && !shiftDown
                 && player.fallDistance < 2.0F) {
             Vec3 dm = player.getDeltaMovement();
-            if ((prevOnGroundForReverse || dm.y < -0.05) && dm.y <= 0.0 && dm.y > -0.45) {
+            if ((wasOnGroundLastTick || dm.y < -0.04) && dm.y <= 0.0 && dm.y > -0.34) {
                 AABB box = player.getBoundingBox();
                 boolean hasFloorBelow = !player.level().noCollision(player, box.move(0.0, -1.5, 0.0))
                         && player.level().noCollision(player, box.move(0.0, -0.04, 0.0));
                 if (hasFloorBelow) {
-                    player.setDeltaMovement(dm.x, Math.min(dm.y - 0.22, -0.42), dm.z);
+                    player.setDeltaMovement(dm.x, Math.max(-0.34, dm.y - 0.14), dm.z);
                 }
             }
         }
 
-        // 5. Автопрыжок с края (Parkour)
+        // 6. Автопрыжок с края (Parkour)
         if (ModConfig.parkourEnabled && !screenOpen && player.onGround() && !jumpDown
-                && !shiftDown && !inFluid && moveDir != null) {
+                && !shiftDown && !inFluid && moveDir != null && Double.isNaN(smoothStepTargetY)) {
             AABB footCheck = player.getBoundingBox().move(0.0, -0.5, 0.0).inflate(-0.02, 0.0, -0.02);
             if (player.level().noCollision(player, footCheck)) {
                 triggerJump(player, true);
@@ -255,8 +281,89 @@ public final class MovementFeatures {
         }
     }
 
+    private static void handleSmoothStep(
+            LocalPlayer player, Vec3 moveDir, boolean jumpDown, boolean shiftDown, boolean inFluid
+    ) {
+        if (!ModConfig.stepEnabled || shiftDown || jumpDown || inFluid || player.onClimbable() || moveDir == null) {
+            smoothStepTargetY = Double.NaN;
+            return;
+        }
+
+        Level level = player.level();
+        AABB box = player.getBoundingBox();
+
+        // Если уже в процессе плавного шага — продолжаем мягкий подъём
+        if (!Double.isNaN(smoothStepTargetY)) {
+            double rem = smoothStepTargetY - player.getY();
+            if (rem <= 0.01) {
+                smoothStepTargetY = Double.NaN;
+                return;
+            }
+            double lift = Math.min(0.35, rem);
+            if (!level.noCollision(player, box.move(0.0, lift, 0.0))) {
+                smoothStepTargetY = Double.NaN;
+                return;
+            }
+            double nx = player.getX();
+            double nz = player.getZ();
+            double ny = player.getY() + lift;
+
+            // На последнем тике мягко переносим на уступ, чтобы не терять спринт
+            if (rem <= 0.35) {
+                double nudge = 0.08;
+                if (level.noCollision(player, box.move(moveDir.x * nudge, lift, moveDir.z * nudge))) {
+                    nx += moveDir.x * nudge;
+                    nz += moveDir.z * nudge;
+                }
+                smoothStepTargetY = Double.NaN;
+            }
+
+            player.setPos(nx, ny, nz);
+            Vec3 dm = player.getDeltaMovement();
+            double horiz = Math.max(Math.hypot(dm.x, dm.z), player.isSprinting() ? 0.24 : 0.18);
+            player.setDeltaMovement(moveDir.x * horiz, 0.0, moveDir.z * horiz);
+            player.resetFallDistance();
+            return;
+        }
+
+        if (!player.onGround()) {
+            return;
+        }
+
+        double maxStep = ModConfig.stepHeightTenths / 10.0;
+        if (maxStep <= 0.6) {
+            return;
+        }
+
+        // Проверяем препятствие прямо перед игроком (в пределах 0.22 блока)
+        double probe = 0.22;
+        if (level.noCollision(player, box.move(moveDir.x * probe, 0.02, moveDir.z * probe))) {
+            return;
+        }
+
+        // Ищем минимальную высоту уступа > 0.6 (ступеньки и полублоки обрабатывает ваниль)
+        for (double dy = 0.625; dy <= maxStep + 0.001; dy += 0.0625) {
+            if (!level.noCollision(player, box.move(0.0, dy, 0.0))) {
+                break; // Упёрлись в потолок
+            }
+            if (level.noCollision(player, box.move(moveDir.x * probe, dy, moveDir.z * probe))) {
+                smoothStepTargetY = player.getY() + dy;
+                double firstLift = Math.min(0.35, dy);
+                player.setPos(player.getX(), player.getY() + firstLift, player.getZ());
+                Vec3 dm = player.getDeltaMovement();
+                double horiz = Math.max(Math.hypot(dm.x, dm.z), player.isSprinting() ? 0.24 : 0.18);
+                player.setDeltaMovement(moveDir.x * horiz, 0.0, moveDir.z * horiz);
+                player.resetFallDistance();
+                if (dy <= 0.35) {
+                    smoothStepTargetY = Double.NaN;
+                }
+                return;
+            }
+        }
+    }
+
     private static void handleElytraFeatures(
-            LocalPlayer player, boolean jumpDown, boolean jumpPressed, boolean screenOpen
+            LocalPlayer player, boolean jumpDown, boolean midAirJumpPressed, boolean screenOpen
     ) {
         if (player.isPassenger() || player.getAbilities().flying) {
             return;
@@ -264,9 +371,9 @@ public final class MovementFeatures {
 
         boolean inFluid = player.isInWater() || player.isInLava();
 
-        // 1. Авто-броня (быстрое и чёткое переключение без задержек)
+        // 1. Авто-броня: срабатывает только при повторном нажатии пробела в воздухе
         if (ModConfig.autoElytraSwapEnabled && !screenOpen) {
-            handleAutoElytraSwap(player, jumpDown, jumpPressed, inFluid);
+            handleAutoElytraSwap(player, midAirJumpPressed, inFluid);
         }
 
         boolean hasElytra = LavaSpoofState.hasUsableElytra(player);
@@ -278,17 +385,19 @@ public final class MovementFeatures {
             hasElytra = LavaSpoofState.hasUsableElytra(player);
         }
 
-        // 3. Лёгкий взлёт с земли (2x Прыжок в воздухе -> пакетный взлёт + фейерверк через 2 тика)
+        // 3. С земли (2x Прыжок): запускается ТОЛЬКО при втором нажатии пробела подряд (в пределах 12 тиков)
         if (ModConfig.groundTakeoffEnabled && !ModConfig.antiMovedWronglyEnabled
-                && !screenOpen && hasElytra && jumpPressed
-                && !player.onGround() && !player.isFallFlying() && !inFluid
+                && !screenOpen && hasElytra && midAirJumpPressed
+                && groundJumpWindowTicks > 0
+                && !player.isFallFlying() && !inFluid
                 && !ModConfig.elytraBounceEnabled) {
+            groundJumpWindowTicks = 0;
             InteractionHand fwHand = LavaSpoofState.findFireworkHand(player);
             LavaSpoofState.startGroundTakeoff(player.level(), fwHand);
             return;
         }
 
-        // 4. Элитры-прыжки (оптимальный скрытый угол 78° применяется в LivingEntityMixin/LocalPlayerMixin)
+        // 4. Элитры-прыжки (оптимальный скрытый угол 78°)
         if (ModConfig.elytraBounceEnabled && !screenOpen && jumpDown && !inFluid) {
             if (!hasElytra && ModConfig.autoElytraSwapEnabled) {
                 equipElytraNow(player);
@@ -311,9 +420,7 @@ public final class MovementFeatures {
             return;
         }
 
-        // === Функции во время активного полёта на элитрах ===
-
-        // 5. Круиз-контроль угла (Pitch Lock) — не мешает Elytra Bounce
+        // 5. Круиз-контроль угла (Pitch Lock)
         if (ModConfig.pitchLockEnabled && !isElytraBouncing(player)) {
             player.setXRot(ModConfig.pitchLockAngle);
         }
@@ -344,12 +451,12 @@ public final class MovementFeatures {
             }
             player.setDeltaMovement(vx, vy, vz);
         } else if (ModConfig.airBrakeEnabled && shiftDown) {
-            // 7. Резкий тормоз и зависание (работает и во время фейерверка через FireworkRocketEntityMixin)
+            // 7. Плавный, но уверенный тормоз и зависание (0.42 за тик)
             Vec3 dm = player.getDeltaMovement();
-            double nx = Math.abs(dm.x) < 0.06 ? 0.0 : dm.x * 0.18;
-            double nz = Math.abs(dm.z) < 0.06 ? 0.0 : dm.z * 0.18;
+            double nx = Math.abs(dm.x) < 0.04 ? 0.0 : dm.x * 0.42;
+            double nz = Math.abs(dm.z) < 0.04 ? 0.0 : dm.z * 0.42;
             hoverAntiKickTicks++;
-            double ny = (hoverAntiKickTicks % 40 == 0) ? -0.04 : (Math.abs(dm.y) < 0.05 ? 0.0 : dm.y * 0.18);
+            double ny = (hoverAntiKickTicks % 40 == 0) ? -0.04 : (Math.abs(dm.y) < 0.04 ? 0.0 : dm.y * 0.42);
             player.setDeltaMovement(nx, ny, nz);
         } else {
             hoverAntiKickTicks = 0;
@@ -397,7 +504,6 @@ public final class MovementFeatures {
         Vec3 dm = player.getDeltaMovement();
         double fallSpeed = -dm.y;
         double distToGround = measureDistanceToGround(player, 20.0);
-        // Минимально возможная высота раскрытия с запасом на пинг и смену брони
         double triggerDist = Math.max(2.6, fallSpeed * 3.8 + 1.4);
         if (distToGround > triggerDist) {
             return;
@@ -427,7 +533,7 @@ public final class MovementFeatures {
     }
 
     private static void handleAutoElytraSwap(
-            LocalPlayer player, boolean jumpDown, boolean jumpPressed, boolean inFluid
+            LocalPlayer player, boolean midAirJumpPressed, boolean inFluid
     ) {
         if (swapCooldown > 0
                 || player.containerMenu != player.inventoryMenu
@@ -438,8 +544,7 @@ public final class MovementFeatures {
         ItemStack chest = player.getItemBySlot(EquipmentSlot.CHEST);
         boolean wearingElytra = chest.has(DataComponents.GLIDER);
 
-        // В воздухе при нажатии пробела — сразу надеваем элитры и активируем полёт в том же тике
-        if (!wearingElytra && !player.onGround() && !inFluid && !player.isFallFlying() && jumpPressed) {
+        if (!wearingElytra && !inFluid && !player.isFallFlying() && midAirJumpPressed) {
             if (equipElytraNow(player)) {
                 swapCooldown = 4;
                 if (!ModConfig.groundTakeoffEnabled) {
@@ -449,7 +554,6 @@ public final class MovementFeatures {
             return;
         }
 
-        // На земле после 3 устойчивых тиков без зажатого пробела возвращаем нагрудник
         if (wearingElytra && !player.isFallFlying() && groundedTicks >= 3) {
             if (equipChestplateNow(player)) {
                 swapCooldown = 4;
@@ -492,7 +596,6 @@ public final class MovementFeatures {
     }
 
     private static int findChestplateSlot(LocalPlayer player) {
-        // Сначала проверяем слот, куда ранее убрали нагрудник
         if (lastArmorSlot >= 9 && lastArmorSlot <= 44) {
             int invIdx = lastArmorSlot >= 36 ? lastArmorSlot - 36 : lastArmorSlot;
             ItemStack st = player.getInventory().getItem(invIdx);
@@ -696,7 +799,10 @@ public final class MovementFeatures {
             return null;
         }
 
-        double rad = Math.toRadians(player.getYRot());
+        float yaw = FreeCameraState.isCameraRelativeMove(player)
+                ? FreeCameraState.camYaw
+                : player.getYRot();
+        double rad = Math.toRadians(yaw);
         double sin = Math.sin(rad);
         double cos = Math.cos(rad);
 
