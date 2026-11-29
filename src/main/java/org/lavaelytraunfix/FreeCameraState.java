@@ -65,7 +65,15 @@ public final class FreeCameraState {
 
         if (shouldSyncPlayerToCamera(player)) {
             player.setYRot(camYaw);
-            player.setXRot(camPitch);
+            boolean autoPitchActive = player.isFallFlying()
+                    && (ModConfig.elytraPitchEnabled || ModConfig.pitchLockEnabled)
+                    && !ModConfig.elytraControlEnabled
+                    && (player.input == null || !player.input.keyPresses.shift());
+            if (autoPitchActive) {
+                camPitch = player.getXRot();
+            } else {
+                player.setXRot(camPitch);
+            }
             return;
         }
 
@@ -79,10 +87,8 @@ public final class FreeCameraState {
         double strafe = (player.input.keyPresses.left() ? 1.0 : 0.0)
                 - (player.input.keyPresses.right() ? 1.0 : 0.0);
 
-        // Вертикальный наклон головы отслеживается независимо от горизонтального поворота
         updateHeadPitch(player, limit);
 
-        // Когда персонаж стоит на месте — поворачиваем голову и тело при превышении порога
         if (forward == 0.0 && strafe == 0.0) {
             if (limit < 180) {
                 float diff = Mth.wrapDegrees(camYaw - player.getYRot());
@@ -107,7 +113,6 @@ public final class FreeCameraState {
             return;
         }
 
-        // При движении WASD поворачиваем персонажа в сторону хода относительно камеры
         double rad = Math.toRadians(camYaw);
         double wx = strafe * Math.cos(rad) - forward * Math.sin(rad);
         double wz = forward * Math.cos(rad) + strafe * Math.sin(rad);
