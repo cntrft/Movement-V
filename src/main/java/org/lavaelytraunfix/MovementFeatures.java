@@ -60,11 +60,6 @@ public final class MovementFeatures {
     private static Method cachedClickMethod = null;
     private static Object cachedPickupEnum = null;
 
-    private static boolean keyDownLookupDone = false;
-    private static Method cachedIsKeyDown = null;
-    private static int cachedKeyDownMode = 0; // 1=(Window,int), 2=(Window,Key), 3=(long,int)
-    private static Method cachedWindowHandle = null;
-
     private MovementFeatures() {}
 
     public static void resetCounters() {
@@ -105,7 +100,7 @@ public final class MovementFeatures {
 
     /**
      * Выполняется в самом начале LocalPlayer#aiStep (до чтения ввода в KeyboardInput#tick).
-     * Обслуживает Gui Move.
+     * Обслуживает Gui Move через прямой SDL3 InputConstants.isKeyDown(int).
      */
     public static void onAiStepHead(LocalPlayer player) {
         Minecraft mc = Minecraft.getInstance();
@@ -124,25 +119,25 @@ public final class MovementFeatures {
         }
 
         guiMoveHoldingKeys = true;
-        syncKeyMapping(mc, mc.options.keyUp);
-        syncKeyMapping(mc, mc.options.keyDown);
-        syncKeyMapping(mc, mc.options.keyLeft);
-        syncKeyMapping(mc, mc.options.keyRight);
-        syncKeyMapping(mc, mc.options.keyJump);
-        syncKeyMapping(mc, mc.options.keySprint);
+        syncKeyMapping(mc.options.keyUp);
+        syncKeyMapping(mc.options.keyDown);
+        syncKeyMapping(mc.options.keyLeft);
+        syncKeyMapping(mc.options.keyRight);
+        syncKeyMapping(mc.options.keyJump);
+        syncKeyMapping(mc.options.keySprint);
 
         // Стрелки клавиатуры позволяют вращать камеру прямо в инвентаре
         float turnSpeed = 4.0F;
-        if (isPhysicalKeyCodeDown(mc, InputConstants.KEY_LEFT)) {
+        if (isPhysicalKeyCodeDown(InputConstants.KEY_LEFT)) {
             player.setYRot(player.getYRot() - turnSpeed);
         }
-        if (isPhysicalKeyCodeDown(mc, InputConstants.KEY_RIGHT)) {
+        if (isPhysicalKeyCodeDown(InputConstants.KEY_RIGHT)) {
             player.setYRot(player.getYRot() + turnSpeed);
         }
-        if (isPhysicalKeyCodeDown(mc, InputConstants.KEY_UP)) {
+        if (isPhysicalKeyCodeDown(InputConstants.KEY_UP)) {
             player.setXRot(Mth.clamp(player.getXRot() - turnSpeed, -90.0F, 90.0F));
         }
-        if (isPhysicalKeyCodeDown(mc, InputConstants.KEY_DOWN)) {
+        if (isPhysicalKeyCodeDown(InputConstants.KEY_DOWN)) {
             player.setXRot(Mth.clamp(player.getXRot() + turnSpeed, -90.0F, 90.0F));
         }
     }
@@ -221,9 +216,21 @@ public final class MovementFeatures {
     }
 
     private static void handleMiddleClickExtra(LocalPlayer player, Minecraft mc, boolean screenOpen) {
-        boolean middleDown = mc.options != null && mc.options.keyPickItem.isDown();
+        if (mc.options == null) {
+            wasMiddleDown = false;
+            return;
+        }
+
+        boolean middleDown = mc.options.keyPickItem.isDown();
         boolean middlePressed = middleDown && !wasMiddleDown;
         wasMiddleDown = middleDown;
+
+        // Очищаем очередь кликов pickItem, чтобы не накапливались повторные срабатывания
+        if (ModConfig.middleClickExtraEnabled && !screenOpen) {
+            while (mc.options.keyPickItem.consumeClick()) {
+                // очистка буфера
+            }
+        }
 
         if (!ModConfig.middleClickExtraEnabled || !middlePressed || screenOpen || mceCooldown > 0) {
             return;
@@ -231,9 +238,8 @@ public final class MovementFeatures {
 
         int mode = ModConfig.middleClickMode;
         if (mode == 7) {
-            // Тотем в левую руку
             if (equipOffhandItem(player, st -> st.is(Items.TOTEM_OF_UNDYING))) {
-                mceCooldown = 4;
+                mceCooldown = 8;
             }
             return;
         }
@@ -252,7 +258,8 @@ public final class MovementFeatures {
         };
 
         if (useItemFromAnywhere(player, mc, matcher)) {
-            mceCooldown = 4;
+            mceCooldown = 8;
+            autoBoostCooldown = Math.max(autoBoostCooldown, 20);
         }
     }
 
@@ -264,21 +271,21 @@ public final class MovementFeatures {
 
         // 1. Уже в основной или левой руке
         if (matcher.test(player.getMainHandItem())) {
-            gm.useItem(player, InteractionHand.MAIN_HAND);
+            callUseItemInternal(gm, player, InteractionHand.MAIN_HAND);
             return true;
         }
         if (matcher.test(player.getOffhandItem())) {
-            gm.useItem(player, InteractionHand.OFF_HAND);
+            callUseItemInternal(gm, player, InteractionHand.OFF_HAND);
             return true;
         }
 
-        // 2. В хотбаре (0..8) — скрытое переключение слота без мелькания
+        // 2. В хотбаре (0..8) — скрытое переключение слота без дублирующих пакетов
         for (int slot = 0; slot < 9; slot++) {
             if (matcher.test(player.getInventory().getItem(slot))) {
                 int prevSlot = player.getInventory().getSelectedSlot();
                 player.getInventory().setSelectedSlot(slot);
-                player.connection.send(new ServerboundSetCarriedItemPacket(slot));
-                gm.useItem(player, InteractionHand.MAIN_HAND);
+                // gm.useItem сам отправит ServerboundSetCarriedItemPacket для выбранного слота
+                callUseItemInternal(gm, player, InteractionHand.MAIN_HAND);
                 player.getInventory().setSelectedSlot(prevSlot);
                 player.connection.send(new ServerboundSetCarriedItemPacket(prevSlot));
                 return true;
@@ -293,13 +300,22 @@ public final class MovementFeatures {
             if (matcher.test(player.getInventory().getItem(slot))) {
                 int hotbarContainerSlot = 36 + player.getInventory().getSelectedSlot();
                 if (swapContainerSlots(player, slot, hotbarContainerSlot)) {
-                    gm.useItem(player, InteractionHand.MAIN_HAND);
+                    callUseItemInternal(gm, player, InteractionHand.MAIN_HAND);
                     swapContainerSlots(player, slot, hotbarContainerSlot);
                     return true;
                 }
             }
         }
         return false;
+    }
+
+    private static void callUseItemInternal(MultiPlayerGameMode gm, LocalPlayer player, InteractionHand hand) {
+        LavaSpoofState.sendingInternalUseItem = true;
+        try {
+            gm.useItem(player, hand);
+        } finally {
+            LavaSpoofState.sendingInternalUseItem = false;
+        }
     }
 
     private static boolean equipOffhandItem(LocalPlayer player, Predicate<ItemStack> matcher) {
@@ -594,7 +610,6 @@ public final class MovementFeatures {
         } else {
             pitch40Climbing = false;
             pitch40PeakY = Double.NaN;
-            // Круиз-контроль угла (Pitch Lock)
             if (ModConfig.pitchLockEnabled && !isElytraBouncing(player)) {
                 player.setXRot(ModConfig.pitchLockAngle);
             }
@@ -648,12 +663,7 @@ public final class MovementFeatures {
                 InteractionHand hand = LavaSpoofState.findFireworkHand(player);
                 Minecraft mc = Minecraft.getInstance();
                 if (hand != null && mc.gameMode != null) {
-                    LavaSpoofState.sendingInternalUseItem = true;
-                    try {
-                        mc.gameMode.useItem(player, hand);
-                    } finally {
-                        LavaSpoofState.sendingInternalUseItem = false;
-                    }
+                    callUseItemInternal(mc.gameMode, player, hand);
                     autoBoostCooldown = 25;
                 }
             }
@@ -684,7 +694,6 @@ public final class MovementFeatures {
         }
 
         if (!pitch40Climbing) {
-            // Фаза пикирования (+38°) до набора энергии (или авто-выход перед землёй)
             player.setXRot(approachAngle(player.getXRot(), 38.0F, 6.0F));
             boolean nearGround = measureDistanceToGround(player, 9.0) <= 8.5;
             if (speed >= 1.82
@@ -693,7 +702,6 @@ public final class MovementFeatures {
                 pitch40Climbing = true;
             }
         } else {
-            // Фаза набора высоты (-42°) до исчерпания вертикальной тяги
             player.setXRot(approachAngle(player.getXRot(), -42.0F, 8.0F));
             if (player.getXRot() <= -34.0F && (dm.y <= 0.04 || speed <= 0.72)) {
                 pitch40PeakY = curY;
@@ -900,75 +908,24 @@ public final class MovementFeatures {
         mc.options.keySprint.setDown(false);
     }
 
-    private static void syncKeyMapping(Minecraft mc, KeyMapping mapping) {
+    private static void syncKeyMapping(KeyMapping mapping) {
         if (mapping == null) return;
         InputConstants.Key key = InputConstants.getKey(mapping.saveString());
-        if (key.getType() == InputConstants.Type.KEYBOARD && key.getValue() != InputConstants.UNKNOWN.getValue()) {
-            mapping.setDown(isPhysicalKeyDown(mc, key));
+        if (key.getType() == InputConstants.Type.KEYBOARD) {
+            mapping.setDown(isPhysicalKeyCodeDown(key.getValue()));
         } else {
             mapping.setDown(false);
         }
     }
 
-    private static boolean isPhysicalKeyCodeDown(Minecraft mc, int keyCode) {
-        return isPhysicalKeyDown(mc, InputConstants.Type.KEYBOARD.getOrCreate(keyCode));
-    }
-
-    private static boolean isPhysicalKeyDown(Minecraft mc, InputConstants.Key key) {
-        ensureKeyDownMethod();
-        if (cachedIsKeyDown == null || mc.getWindow() == null) {
+    private static boolean isPhysicalKeyCodeDown(int keyCode) {
+        if (keyCode <= 0 || keyCode == InputConstants.UNKNOWN.getValue()) {
             return false;
         }
         try {
-            Object result = switch (cachedKeyDownMode) {
-                case 1 -> cachedIsKeyDown.invoke(null, mc.getWindow(), key.getValue());
-                case 2 -> cachedIsKeyDown.invoke(null, mc.getWindow(), key);
-                case 3 -> cachedWindowHandle != null
-                        ? cachedIsKeyDown.invoke(null, cachedWindowHandle.invoke(mc.getWindow()), key.getValue())
-                        : Boolean.FALSE;
-                default -> Boolean.FALSE;
-            };
-            return Boolean.TRUE.equals(result);
+            return InputConstants.isKeyDown(keyCode);
         } catch (Throwable ignored) {
             return false;
-        }
-    }
-
-    private static void ensureKeyDownMethod() {
-        if (keyDownLookupDone) {
-            return;
-        }
-        keyDownLookupDone = true;
-        for (Method m : InputConstants.class.getMethods()) {
-            if (!m.getName().equals("isKeyDown") || m.getParameterCount() != 2) {
-                continue;
-            }
-            Class<?>[] p = m.getParameterTypes();
-            if (p[0] != long.class && p[1] == int.class) {
-                cachedIsKeyDown = m;
-                cachedKeyDownMode = 1;
-                return;
-            }
-            if (p[0] != long.class && p[1] == InputConstants.Key.class) {
-                cachedIsKeyDown = m;
-                cachedKeyDownMode = 2;
-                return;
-            }
-            if (p[0] == long.class && p[1] == int.class) {
-                cachedIsKeyDown = m;
-                cachedKeyDownMode = 3;
-                Object win = Minecraft.getInstance().getWindow();
-                if (win != null) {
-                    for (Method wm : win.getClass().getMethods()) {
-                        if (wm.getParameterCount() == 0 && wm.getReturnType() == long.class
-                                && (wm.getName().equals("handle") || wm.getName().equals("getWindow"))) {
-                            cachedWindowHandle = wm;
-                            break;
-                        }
-                    }
-                }
-                return;
-            }
         }
     }
 
