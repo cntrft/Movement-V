@@ -24,6 +24,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.SwingAnimation;
 import net.minecraft.world.item.equipment.Equippable;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
@@ -188,7 +189,7 @@ public final class MovementFeatures {
         LavaSpoofState.inTpHit = true;
         try {
             mc.gameMode.attack(player, bestTarget);
-            player.swing(InteractionHand.MAIN_HAND);
+            player.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, false);
         } finally {
             LavaSpoofState.inTpHit = false;
         }
@@ -251,7 +252,7 @@ public final class MovementFeatures {
         LavaSpoofState.inTpHit = true;
         try {
             mc.gameMode.useItemOn(player, InteractionHand.MAIN_HAND, blockHit);
-            player.swing(InteractionHand.MAIN_HAND);
+            player.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, false);
         } finally {
             LavaSpoofState.inTpHit = false;
         }
