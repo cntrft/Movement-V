@@ -18,6 +18,7 @@ import net.minecraft.world.item.enchantment.ItemEnchantments;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import org.lavaelytraunfix.AirFreezeState;
 import org.lavaelytraunfix.BlinkState;
 import org.lavaelytraunfix.CarriedItemSync;
 import org.lavaelytraunfix.LavaSpoofState;
@@ -96,6 +97,7 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
         if (canPacketPos
                 && ModConfig.maceSmashEnabled
                 && !ModConfig.antiMovedWronglyEnabled
+                && !ModConfig.grimAcModeEnabled
                 && localPlayer.getMainHandItem().is(Items.MACE)
                 && livingTarget.hurtTime == 0
                 && localPlayer.getAttackStrengthScale(0.5F) > 0.85F
@@ -113,6 +115,7 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
         if (canPacketPos
                 && !didMaceSmash
                 && ModConfig.packetCriticalsEnabled
+                && !ModConfig.grimAcModeEnabled
                 && localPlayer.onGround()
                 && localPlayer.getAttackStrengthScale(0.5F) > 0.9F
                 && !localPlayer.isInWater()
@@ -141,24 +144,30 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
             }
         }
 
-        // 4. Super Knockback (максимальный откид с каждого удара; не сбивает активный крит)
+        // 4. Super Knockback (в режиме GrimAC работает как легитный W-tap без двойного пакета в 1 тик)
         if (!didCrit
                 && ModConfig.superKnockbackEnabled
                 && !LavaSpoofState.isActive()
                 && !localPlayer.isPassenger()) {
-            LavaSpoofState.sendingInternalPacket = true;
-            try {
+            if (ModConfig.grimAcModeEnabled) {
                 if (localPlayer.isSprinting()) {
-                    localPlayer.connection.send(new ServerboundPlayerCommandPacket(
-                            localPlayer, ServerboundPlayerCommandPacket.Action.STOP_SPRINTING
-                    ));
+                    this.mv$boostedKnockbackSprint = true;
                 }
-                localPlayer.connection.send(new ServerboundPlayerCommandPacket(
-                        localPlayer, ServerboundPlayerCommandPacket.Action.START_SPRINTING
-                ));
-                this.mv$boostedKnockbackSprint = true;
-            } finally {
-                LavaSpoofState.sendingInternalPacket = false;
+            } else {
+                LavaSpoofState.sendingInternalPacket = true;
+                try {
+                    if (localPlayer.isSprinting()) {
+                        localPlayer.connection.send(new ServerboundPlayerCommandPacket(
+                                localPlayer, ServerboundPlayerCommandPacket.Action.STOP_SPRINTING
+                        ));
+                    }
+                    localPlayer.connection.send(new ServerboundPlayerCommandPacket(
+                            localPlayer, ServerboundPlayerCommandPacket.Action.START_SPRINTING
+                    ));
+                    this.mv$boostedKnockbackSprint = true;
+                } finally {
+                    LavaSpoofState.sendingInternalPacket = false;
+                }
             }
         }
     }
@@ -174,7 +183,7 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
 
         if (this.mv$boostedKnockbackSprint) {
             this.mv$boostedKnockbackSprint = false;
-            if (!localPlayer.isSprinting() || ModConfig.noHungerEnabled) {
+            if (ModConfig.grimAcModeEnabled || !localPlayer.isSprinting() || ModConfig.noHungerEnabled) {
                 LavaSpoofState.sendingInternalPacket = true;
                 try {
                     localPlayer.connection.send(new ServerboundPlayerCommandPacket(
@@ -204,12 +213,11 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
             int restore = this.mv$silentSwapPrevSlot;
             this.mv$silentSwapPrevSlot = -1;
             localPlayer.getInventory().setSelectedSlot(restore);
-            // Синхронизируем carriedIndex внутри MultiPlayerGameMode без рассинхрона хотбара
             this.ensureHasSentCarriedItem();
         }
     }
 
-    // === Bow & Trident Bomb (с проверкой минимального натяжения) ===
+    // === Water-Dip Riptide + Bow & Trident Bomb ===
 
     @Inject(method = "releaseUsingItem", at = @At("HEAD"), cancellable = true)
     private void beforeReleaseProjectile(Player player, CallbackInfo ci) {
@@ -218,7 +226,6 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
             return;
         }
 
-        // Если уже идёт пакетный нырок в воду для Тягуна — ждём завершения RIPTIDE_HOLD
         if (!LavaSpoofState.sendingInternalRelease
                 && (LavaSpoofState.phase == LavaSpoofState.Phase.RIPTIDE_GOING
                 || LavaSpoofState.phase == LavaSpoofState.Phase.RIPTIDE_HOLD)) {
@@ -236,9 +243,10 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
                 && usedTicks >= 10
                 && ModConfig.waterDipRiptideEnabled
                 && !ModConfig.antiMovedWronglyEnabled
+                && !ModConfig.grimAcModeEnabled
                 && !LavaSpoofState.isActive()
                 && !BlinkState.active
-                && !org.lavaelytraunfix.AirFreezeState.active
+                && !AirFreezeState.active
                 && !lp.isPassenger()
                 && !lp.isInWater()
                 && !lp.level().isRainingAt(lp.blockPosition())) {
@@ -252,6 +260,7 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
 
         if (!ModConfig.bowPearlBombEnabled
                 || ModConfig.antiMovedWronglyEnabled
+                || ModConfig.grimAcModeEnabled
                 || LavaSpoofState.isActive()
                 || BlinkState.active
                 || lp.isPassenger()) {
@@ -275,7 +284,7 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
         }
     }
 
-    // === Взлёт с воды/лавы + Pearl Bomb (с проверкой нативного кулдауна жемчуга) ===
+    // === Взлёт с воды/лавы + Pearl Bomb ===
 
     @Inject(method = "useItem", at = @At("HEAD"), cancellable = true)
     private void onUseItemHead(
@@ -292,6 +301,7 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
         if (!LavaSpoofState.sendingInternalUseItem
                 && ModConfig.surfaceTakeoffEnabled
                 && !ModConfig.antiMovedWronglyEnabled
+                && !ModConfig.grimAcModeEnabled
                 && !LavaSpoofState.isActive()
                 && !localPlayer.isFallFlying()
                 && (localPlayer.isInWater() || localPlayer.isInLava())
@@ -311,6 +321,7 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
 
         if (ModConfig.bowPearlBombEnabled
                 && !ModConfig.antiMovedWronglyEnabled
+                && !ModConfig.grimAcModeEnabled
                 && !LavaSpoofState.isActive()
                 && !BlinkState.active
                 && !LavaSpoofState.skipPearlBomb
