@@ -33,7 +33,7 @@ public abstract class EntityRendererMixin<T extends Entity, S extends EntityRend
     private static final FormattedCharSequence MV_TRACER_GLYPH = Component.literal(" ").getVisualOrderText();
 
     @Unique
-    private double mv$prevPlayerDist = -1.0;
+    private NameTagState.PlayerTagInfo mv$prevPlayerTag = null;
 
     @Inject(method = "shouldRender", at = @At("HEAD"), cancellable = true, require = 0)
     private void keepPlayersForTracers(
@@ -51,32 +51,38 @@ public abstract class EntityRendererMixin<T extends Entity, S extends EntityRend
     @Inject(method = "extractRenderState", at = @At("TAIL"))
     private void forcePlayerNametag(T entity, S state, float partialTick, CallbackInfo ci) {
         if (!ModConfig.playerNamesEnabled
-                || !(entity instanceof Player)
-                || entity instanceof LocalPlayer
-                || entity.isSpectator()) {
-            NameTagState.PLAYER_DISTANCES.remove(state);
+                || !(entity instanceof Player player)
+                || player instanceof LocalPlayer
+                || player.isSpectator()) {
+            NameTagState.PLAYER_TAGS.remove(state);
             return;
         }
         Minecraft mc = Minecraft.getInstance();
         if (mc.gui != null && mc.gui.hud.isHidden()) {
-            NameTagState.PLAYER_DISTANCES.remove(state);
+            NameTagState.PLAYER_TAGS.remove(state);
             return;
         }
 
         double realDist = Math.sqrt(Math.max(0.0, state.distanceToCameraSq));
-        if (NameTagState.PLAYER_DISTANCES.size() > 256) {
-            NameTagState.PLAYER_DISTANCES.clear();
+        if (NameTagState.PLAYER_TAGS.size() > 256) {
+            NameTagState.PLAYER_TAGS.clear();
         }
-        NameTagState.PLAYER_DISTANCES.put(state, realDist);
+        NameTagState.PLAYER_TAGS.put(state, new NameTagState.PlayerTagInfo(
+                realDist,
+                player.getHealth(),
+                player.getMaxHealth(),
+                player.getAbsorptionAmount(),
+                ModConfig.isFriend(player.getScoreboardName())
+        ));
 
         state.isDiscrete = false;
         if (state.distanceToCameraSq > 1000.0) {
             state.distanceToCameraSq = 1000.0;
         }
         if (state.nameTag == null) {
-            state.nameTag = entity.getDisplayName();
-            state.nameTagAttachment = entity.getAttachments().getNullable(
-                    EntityAttachment.NAME_TAG, 0, entity.getYRot(partialTick)
+            state.nameTag = player.getDisplayName();
+            state.nameTagAttachment = player.getAttachments().getNullable(
+                    EntityAttachment.NAME_TAG, 0, player.getYRot(partialTick)
             );
         }
     }
@@ -89,15 +95,11 @@ public abstract class EntityRendererMixin<T extends Entity, S extends EntityRend
             CameraRenderState camera,
             CallbackInfo ci
     ) {
-        this.mv$prevPlayerDist = NameTagState.currentPlayerDistance;
-        if (ModConfig.playerNamesEnabled) {
-            Double dist = NameTagState.PLAYER_DISTANCES.get(state);
-            NameTagState.currentPlayerDistance = dist != null ? dist : -1.0;
-        } else {
-            NameTagState.currentPlayerDistance = -1.0;
-        }
+        this.mv$prevPlayerTag = NameTagState.currentPlayerTag;
+        NameTagState.currentPlayerTag = ModConfig.playerNamesEnabled
+                ? NameTagState.PLAYER_TAGS.get(state)
+                : null;
 
-        // Отрисовываем трейсеры ко всем игрокам ровно 1 раз за кадр
         if (ModConfig.playerTracersEnabled && NameTagState.lastTracerFrameId != NameTagState.renderFrameId) {
             NameTagState.lastTracerFrameId = NameTagState.renderFrameId;
             submitPlayerTracers(poseStack, submitNodeCollector, camera);
@@ -112,8 +114,8 @@ public abstract class EntityRendererMixin<T extends Entity, S extends EntityRend
             CameraRenderState camera,
             CallbackInfo ci
     ) {
-        NameTagState.currentPlayerDistance = this.mv$prevPlayerDist;
-        this.mv$prevPlayerDist = -1.0;
+        NameTagState.currentPlayerTag = this.mv$prevPlayerTag;
+        this.mv$prevPlayerTag = null;
     }
 
     @Unique
@@ -182,7 +184,8 @@ public abstract class EntityRendererMixin<T extends Entity, S extends EntityRend
                 continue;
             }
 
-            int rgb = ModConfig.resolveTracerColorRgb(dist, target.getTeamColor());
+            boolean isFriend = ModConfig.isFriend(target.getScoreboardName());
+            int rgb = isFriend ? 0x00FFFF : ModConfig.resolveTracerColorRgb(dist, target.getTeamColor());
             int argb = 0xCC000000 | (rgb & 0x00FFFFFF);
             float angle = (float) Math.atan2(py, px);
 
