@@ -24,7 +24,12 @@ public abstract class LocalPlayerMixin {
 
     @Unique
     private float mv$savedSendPitch = Float.NaN;
-
+    
+    @Inject(method = "aiStep", at = @At("HEAD"))
+    private void onAiStepHead(CallbackInfo ci) {
+        MovementFeatures.onAiStepHead((LocalPlayer) (Object) this);
+    }
+    
     @Inject(method = "aiStep", at = @At("TAIL"))
     private void onAiStepTail(CallbackInfo ci) {
         MovementFeatures.onAiStepTail((LocalPlayer) (Object) this);
