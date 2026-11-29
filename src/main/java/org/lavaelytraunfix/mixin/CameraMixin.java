@@ -4,12 +4,20 @@ import net.minecraft.client.Camera;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import org.lavaelytraunfix.FreeCameraState;
+import org.lavaelytraunfix.NameTagState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(Camera.class)
 public abstract class CameraMixin {
+
+    @Inject(method = "setRotation", at = @At("HEAD"))
+    private void trackRenderFrame(float yRot, float xRot, CallbackInfo ci) {
+        NameTagState.renderFrameId++;
+    }
 
     @ModifyVariable(method = "setRotation", at = @At("HEAD"), argsOnly = true, ordinal = 0)
     private float overrideFreeCameraYaw(float yRot) {
