@@ -95,6 +95,7 @@ public final class ModConfig {
     public static int highJumpPercent = 140;
     public static boolean parkourEnabled = false;
     public static boolean guiMoveEnabled = false;
+    public static boolean airFreezeEnabled = false;
 
     // === Вода и лава ===
     public static boolean autoFastSwimEnabled = false;
@@ -103,6 +104,7 @@ public final class ModConfig {
     public static int fluidSpeedPercent = 180;
     public static boolean jesusEnabled = false;
     public static boolean noFluidPushEnabled = false;
+    public static boolean waterDipRiptideEnabled = false;
 
     // === Защита ===
     public static boolean noHungerEnabled = false;
@@ -161,6 +163,8 @@ public final class ModConfig {
     public static boolean portalGuiEnabled = false;
     public static boolean pearlPhaseEnabled = false;
     public static boolean globalEventsEnabled = false;
+    public static boolean xCarryEnabled = false;
+    public static boolean bedrockBreakerEnabled = false;
 
     static {
         load();
@@ -262,11 +266,13 @@ public final class ModConfig {
         spiderEnabled = false;
         reverseStepEnabled = false;
         highJumpEnabled = false;
+        airFreezeEnabled = false;
 
         fastSinkEnabled = false;
         fluidSpeedEnabled = false;
         jesusEnabled = false;
         noFluidPushEnabled = false;
+        waterDipRiptideEnabled = false;
 
         noSlowEnabled = false;
 
@@ -311,12 +317,14 @@ public final class ModConfig {
         highJumpEnabled = false;
         parkourEnabled = false;
         guiMoveEnabled = false;
+        airFreezeEnabled = false;
 
         autoFastSwimEnabled = false;
         fastSinkEnabled = false;
         fluidSpeedEnabled = false;
         jesusEnabled = false;
         noFluidPushEnabled = false;
+        waterDipRiptideEnabled = false;
 
         noHungerEnabled = false;
         noCollisionEnabled = false;
@@ -352,6 +360,8 @@ public final class ModConfig {
         portalGuiEnabled = false;
         pearlPhaseEnabled = false;
         globalEventsEnabled = false;
+        xCarryEnabled = false;
+        bedrockBreakerEnabled = false;
         FreeCameraState.reset();
     }
 
@@ -429,11 +439,13 @@ public final class ModConfig {
         if (highJumpEnabled) c++;
         if (parkourEnabled) c++;
         if (guiMoveEnabled) c++;
+        if (airFreezeEnabled) c++;
         if (autoFastSwimEnabled) c++;
         if (fastSinkEnabled) c++;
         if (fluidSpeedEnabled) c++;
         if (jesusEnabled) c++;
         if (noFluidPushEnabled) c++;
+        if (waterDipRiptideEnabled) c++;
         if (noHungerEnabled) c++;
         if (noCollisionEnabled) c++;
         if (noFallEnabled) c++;
@@ -465,6 +477,8 @@ public final class ModConfig {
         if (portalGuiEnabled) c++;
         if (pearlPhaseEnabled) c++;
         if (globalEventsEnabled) c++;
+        if (xCarryEnabled) c++;
+        if (bedrockBreakerEnabled) c++;
         return c;
     }
 
@@ -519,6 +533,8 @@ public final class ModConfig {
             highJumpPercent = clamp(getInt(p, "highJumpPercent", 140), 100, 250);
             parkourEnabled = getBool(p, "parkourEnabled", false);
             guiMoveEnabled = getBool(p, "guiMoveEnabled", false);
+            // Air Freeze и Blink при входе всегда выключены для безопасности
+            airFreezeEnabled = false;
 
             autoFastSwimEnabled = getBool(p, "autoFastSwimEnabled", false);
             fastSinkEnabled = getBool(p, "fastSinkEnabled", false);
@@ -526,6 +542,7 @@ public final class ModConfig {
             fluidSpeedPercent = clamp(getInt(p, "fluidSpeedPercent", 180), 100, 300);
             jesusEnabled = getBool(p, "jesusEnabled", false);
             noFluidPushEnabled = getBool(p, "noFluidPushEnabled", false);
+            waterDipRiptideEnabled = getBool(p, "waterDipRiptideEnabled", false);
 
             noHungerEnabled = getBool(p, "noHungerEnabled", false);
             noCollisionEnabled = getBool(p, "noCollisionEnabled", false);
@@ -580,6 +597,8 @@ public final class ModConfig {
             portalGuiEnabled = getBool(p, "portalGuiEnabled", false);
             pearlPhaseEnabled = getBool(p, "pearlPhaseEnabled", false);
             globalEventsEnabled = getBool(p, "globalEventsEnabled", false);
+            xCarryEnabled = getBool(p, "xCarryEnabled", false);
+            bedrockBreakerEnabled = getBool(p, "bedrockBreakerEnabled", false);
 
             if (antiMovedWronglyEnabled) {
                 enforceAntiMovedWrongly();
@@ -633,6 +652,7 @@ public final class ModConfig {
         setInt(p, "fluidSpeedPercent", fluidSpeedPercent);
         setBool(p, "jesusEnabled", jesusEnabled);
         setBool(p, "noFluidPushEnabled", noFluidPushEnabled);
+        setBool(p, "waterDipRiptideEnabled", waterDipRiptideEnabled);
 
         setBool(p, "noHungerEnabled", noHungerEnabled);
         setBool(p, "noCollisionEnabled", noCollisionEnabled);
@@ -686,11 +706,13 @@ public final class ModConfig {
         setBool(p, "portalGuiEnabled", portalGuiEnabled);
         setBool(p, "pearlPhaseEnabled", pearlPhaseEnabled);
         setBool(p, "globalEventsEnabled", globalEventsEnabled);
+        setBool(p, "xCarryEnabled", xCarryEnabled);
+        setBool(p, "bedrockBreakerEnabled", bedrockBreakerEnabled);
 
         try {
             Files.createDirectories(CONFIG_PATH.getParent());
             try (OutputStream out = Files.newOutputStream(CONFIG_PATH)) {
-                p.store(out, "VVVariousTweaks 3.2 Config");
+                p.store(out, "VVVariousTweaks 3.3 Config");
             }
         } catch (IOException ignored) {
         }
