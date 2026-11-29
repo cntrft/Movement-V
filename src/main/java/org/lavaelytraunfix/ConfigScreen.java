@@ -14,7 +14,7 @@ import java.util.function.IntFunction;
 import java.util.function.IntSupplier;
 
 public class ConfigScreen extends Screen {
-    private static final String[] TAB_NAMES = {"Элитры", "Движ.", "Вода", "Защита", "Прочее"};
+    private static final String[] TAB_NAMES = {"Элитры", "Движ.", "Вода", "Защита", "Визуал", "Прочее"};
     private static int currentTab = 0;
 
     private final Screen parent;
@@ -32,7 +32,8 @@ public class ConfigScreen extends Screen {
         int colW = 156;
         int rightX = leftX + colW + 4;
 
-        int tabW = 62;
+        // 6 вкладок ровно по ширине меню (51 * 6 + 2 * 5 = 316)
+        int tabW = 51;
         int tabStartX = cx - (tabW * TAB_NAMES.length + 2 * (TAB_NAMES.length - 1)) / 2;
         for (int i = 0; i < TAB_NAMES.length; i++) {
             final int tabIdx = i;
@@ -50,7 +51,8 @@ public class ConfigScreen extends Screen {
             case 1 -> buildMovementTab(leftX, rightX, colW, totalW, y);
             case 2 -> buildFluidTab(leftX, rightX, colW, totalW, y);
             case 3 -> buildDefenseTab(leftX, rightX, colW, totalW, y);
-            case 4 -> buildOtherTab(leftX, rightX, colW, totalW, y);
+            case 4 -> buildVisualTab(leftX, rightX, colW, totalW, y);
+            case 5 -> buildOtherTab(leftX, rightX, colW, totalW, y);
             default -> buildElytraTab(leftX, rightX, colW, totalW, y);
         }
 
@@ -306,6 +308,69 @@ public class ConfigScreen extends Screen {
         this.addRenderableWidget(velSlider);
     }
 
+    private void buildVisualTab(int leftX, int rightX, int colW, int totalW, int y) {
+        // 3-е лицо + порог поворота головы и тела за камерой
+        IntSlider followSlider = new IntSlider(
+                rightX, y, colW, 20, 15, 180,
+                () -> ModConfig.freeCamFollowAngle,
+                v -> ModConfig.freeCamFollowAngle = v,
+                v -> v >= 180 ? "Поворот: 360° (выкл)" : "Поворот: >" + v + "°",
+                "Угол отклонения камеры в 3-м лице, при котором голова (и вверх/вниз) и тело начинают поворачиваться за камерой. 360° — полный свободный обзор.",
+                false
+        );
+        followSlider.active = ModConfig.freeThirdPersonEnabled;
+        addToggleWithChild(leftX, y, colW, "3-е лицо (своб.)",
+                "Свободная камера от 3-го лица; WASD идёт относительно камеры, а при отклонении выше порога голова и тело поворачиваются за ней.",
+                false, () -> ModConfig.freeThirdPersonEnabled, () -> {
+                    ModConfig.freeThirdPersonEnabled = !ModConfig.freeThirdPersonEnabled;
+                    if (!ModConfig.freeThirdPersonEnabled) {
+                        FreeCameraState.reset();
+                    }
+                }, followSlider);
+        this.addRenderableWidget(followSlider);
+
+        addToggle(leftX, y + 24, colW, "Без 2-го вида F5",
+                "Убирает вид спереди из переключения F5 — оставляет только 1-е лицо и 3-е лицо со спины.",
+                false, () -> ModConfig.skipFrontThirdPersonEnabled, () -> ModConfig.skipFrontThirdPersonEnabled = !ModConfig.skipFrontThirdPersonEnabled);
+
+        addToggle(rightX, y + 24, colW, "Мини-HUD",
+                "Показывает над хотбаром текущую скорость (бл/с), угол камеры и число активных функций.",
+                false, () -> ModConfig.hudEnabled, () -> ModConfig.hudEnabled = !ModConfig.hudEnabled);
+
+        // Ники игроков + размер
+        IntSlider nameScaleSlider = new IntSlider(
+                rightX, y + 48, colW, 20, 50, 200,
+                () -> ModConfig.playerNameScalePercent,
+                v -> ModConfig.playerNameScalePercent = v,
+                v -> "Размер: " + v + "%",
+                "Дополнительный масштаб ников игроков (50%–200% поверх автоувеличения с дистанцией).",
+                false
+        );
+        nameScaleSlider.active = ModConfig.playerNamesEnabled;
+        addToggleWithChild(leftX, y + 48, colW, "Имена игроков",
+                "Крупные и яркие ники игроков на любом расстоянии, включая присевших и скрытых за стенами.",
+                false, () -> ModConfig.playerNamesEnabled, () -> ModConfig.playerNamesEnabled = !ModConfig.playerNamesEnabled, nameScaleSlider);
+        this.addRenderableWidget(nameScaleSlider);
+
+        // Подсветка игроков + цвет свечения
+        Button glowColorBtn = Button.builder(
+                Component.literal("Цвет: " + ModConfig.getGlowColorName()),
+                b -> {
+                    ModConfig.cycleGlowColor();
+                    b.setMessage(Component.literal("Цвет: " + ModConfig.getGlowColorName()));
+                    ModConfig.save();
+                }
+        ).bounds(rightX, y + 72, colW, 20).build();
+        glowColorBtn.active = ModConfig.playerGlowEnabled;
+        glowColorBtn.setTooltip(Tooltip.create(Component.literal(
+                "Цвет спектрального контура игроков (не влияет на FPS). «Команда» — использовать цвет сервера."
+        )));
+        addToggleWithChild(leftX, y + 72, colW, "Подсветка игр.",
+                "Подсвечивает других игроков контуром спектральной стрелы выбранного цвета (не снижает FPS).",
+                false, () -> ModConfig.playerGlowEnabled, () -> ModConfig.playerGlowEnabled = !ModConfig.playerGlowEnabled, glowColorBtn);
+        this.addRenderableWidget(glowColorBtn);
+    }
+
     private void buildOtherTab(int leftX, int rightX, int colW, int totalW, int y) {
         IntSlider entSlider = new IntSlider(
                 rightX, y, colW, 20, 100, 400,
@@ -321,121 +386,58 @@ public class ConfigScreen extends Screen {
                 true, () -> ModConfig.entitySpeedEnabled, () -> ModConfig.entitySpeedEnabled = !ModConfig.entitySpeedEnabled, entSlider);
         this.addRenderableWidget(entSlider);
 
-        addToggle(leftX, y + 22, colW, "Шаг транспорта",
+        addToggle(leftX, y + 24, colW, "Шаг транспорта",
                 "Позволяет лодкам и лошадям плавно заезжать на блоки высотой 1 блок.",
                 true, () -> ModConfig.entityStepEnabled, () -> ModConfig.entityStepEnabled = !ModConfig.entityStepEnabled);
 
-        addToggle(rightX, y + 22, colW, "Прыжок лошади",
+        addToggle(rightX, y + 24, colW, "Прыжок лошади",
                 "Всегда заряжает прыжок лошади на 100% с первого нажатия пробела.",
                 false, () -> ModConfig.maxHorseJumpEnabled, () -> ModConfig.maxHorseJumpEnabled = !ModConfig.maxHorseJumpEnabled);
 
-        addToggle(leftX, y + 44, colW, "Полёт на лодке",
+        addToggle(leftX, y + 48, totalW, "Полёт на лодке",
                 "Позволяет летать на лодке (Пробел — вверх, Shift — вниз).",
                 true, () -> ModConfig.boatFlyEnabled, () -> ModConfig.boatFlyEnabled = !ModConfig.boatFlyEnabled);
 
-        addToggle(rightX, y + 44, colW, "Без 2-го вида F5",
-                "Убирает вид спереди из переключения F5 — оставляет только 1-е лицо и 3-е лицо со спины.",
-                false, () -> ModConfig.skipFrontThirdPersonEnabled, () -> ModConfig.skipFrontThirdPersonEnabled = !ModConfig.skipFrontThirdPersonEnabled);
-
-        // 3-е лицо + порог поворота головы и тела за камерой
-        IntSlider followSlider = new IntSlider(
-                rightX, y + 66, colW, 20, 15, 180,
-                () -> ModConfig.freeCamFollowAngle,
-                v -> ModConfig.freeCamFollowAngle = v,
-                v -> v >= 180 ? "Поворот: 360° (выкл)" : "Поворот: >" + v + "°",
-                "Угол отклонения камеры от 3-го лица, при котором голова и тело начинают поворачиваться вслед за камерой. 360° — полный свободный обзор.",
-                false
-        );
-        followSlider.active = ModConfig.freeThirdPersonEnabled;
-        addToggleWithChild(leftX, y + 66, colW, "3-е лицо (своб.)",
-                "Свободная камера от 3-го лица; WASD идёт относительно камеры, а при отклонении выше порога голова и тело поворачиваются за ней.",
-                false, () -> ModConfig.freeThirdPersonEnabled, () -> {
-                    ModConfig.freeThirdPersonEnabled = !ModConfig.freeThirdPersonEnabled;
-                    if (!ModConfig.freeThirdPersonEnabled) {
-                        FreeCameraState.reset();
-                    }
-                }, followSlider);
-        this.addRenderableWidget(followSlider);
-
-        // Ники игроков + размер
-        IntSlider nameScaleSlider = new IntSlider(
-                rightX, y + 88, colW, 20, 50, 200,
-                () -> ModConfig.playerNameScalePercent,
-                v -> ModConfig.playerNameScalePercent = v,
-                v -> "Размер: " + v + "%",
-                "Дополнительный масштаб ников игроков (50%–200% поверх автоувеличения с дистанцией).",
-                false
-        );
-        nameScaleSlider.active = ModConfig.playerNamesEnabled;
-        addToggleWithChild(leftX, y + 88, colW, "Имена игроков",
-                "Крупные и яркие ники игроков на любом расстоянии, включая присевших и скрытых за стенами.",
-                false, () -> ModConfig.playerNamesEnabled, () -> ModConfig.playerNamesEnabled = !ModConfig.playerNamesEnabled, nameScaleSlider);
-        this.addRenderableWidget(nameScaleSlider);
-
-        // Подсветка игроков + цвет свечения
-        Button glowColorBtn = Button.builder(
-                Component.literal("Цвет: " + ModConfig.getGlowColorName()),
-                b -> {
-                    ModConfig.cycleGlowColor();
-                    b.setMessage(Component.literal("Цвет: " + ModConfig.getGlowColorName()));
-                    ModConfig.save();
-                }
-        ).bounds(rightX, y + 110, colW, 20).build();
-        glowColorBtn.active = ModConfig.playerGlowEnabled;
-        glowColorBtn.setTooltip(Tooltip.create(Component.literal(
-                "Цвет спектрального контура игроков (не влияет на FPS). «Команда» — использовать цвет сервера."
+        // Профили в 1 клик
+        Button buildBtn = Button.builder(Component.literal("Профиль: Стройка"), b -> {
+            ModConfig.applyBuildPreset();
+            ModConfig.save();
+            this.rebuildWidgets();
+        }).bounds(leftX, y + 80, colW, 20).build();
+        buildBtn.setTooltip(Tooltip.create(Component.literal(
+                "Набор для стройки: SafeWalk, быстрый присед, тормоз на элитрах, NoFall, нет коллизии и ракеты 15 бл/с."
         )));
-        addToggleWithChild(leftX, y + 110, colW, "Подсветка игр.",
-                "Подсвечивает других игроков контуром спектральной стрелы выбранного цвета (не снижает FPS).",
-                false, () -> ModConfig.playerGlowEnabled, () -> ModConfig.playerGlowEnabled = !ModConfig.playerGlowEnabled, glowColorBtn);
-        this.addRenderableWidget(glowColorBtn);
+        this.addRenderableWidget(buildBtn);
 
-        // Мини-HUD и Выкл всё
-        addToggle(leftX, y + 132, colW, "Мини-HUD",
-                "Показывает над хотбаром текущую скорость (бл/с), угол камеры и число активных функций.",
-                false, () -> ModConfig.hudEnabled, () -> ModConfig.hudEnabled = !ModConfig.hudEnabled);
+        Button netherBtn = Button.builder(Component.literal("Профиль: Незер"), b -> {
+            ModConfig.applyNetherPreset();
+            ModConfig.save();
+            this.rebuildWidgets();
+        }).bounds(rightX, y + 80, colW, 20).build();
+        netherBtn.setTooltip(Tooltip.create(Component.literal(
+                "Набор для Незера: взлёт из лавы, нет течения, анти-откид., нет коллизии, спринт и ракеты 50 бл/с."
+        )));
+        this.addRenderableWidget(netherBtn);
+
+        Button travelBtn = Button.builder(Component.literal("Профиль: Полёт"), b -> {
+            ModConfig.applyTravelPreset();
+            ModConfig.save();
+            this.rebuildWidgets();
+        }).bounds(leftX, y + 104, colW, 20).build();
+        travelBtn.setTooltip(Tooltip.create(Component.literal(
+                "Набор для перелётов: взлёт с воды/земли, автораскрытие, анти-удар стен, нет голода, быстрое плавание и HUD."
+        )));
+        this.addRenderableWidget(travelBtn);
 
         Button offBtn = Button.builder(Component.literal("§cВыкл всё (" + ModConfig.countActiveFeatures() + ")"), b -> {
             ModConfig.disableAll();
             ModConfig.save();
             this.rebuildWidgets();
-        }).bounds(rightX, y + 132, colW, 20).build();
+        }).bounds(rightX, y + 104, colW, 20).build();
         offBtn.setTooltip(Tooltip.create(Component.literal(
                 "Мгновенно отключает все функции (режим «Без moved wrongly» остаётся как был)."
         )));
         this.addRenderableWidget(offBtn);
-
-        // Профили в 1 клик (компактно в один ряд)
-        int pW = 102;
-        Button buildBtn = Button.builder(Component.literal("Стройка"), b -> {
-            ModConfig.applyBuildPreset();
-            ModConfig.save();
-            this.rebuildWidgets();
-        }).bounds(leftX, y + 156, pW, 20).build();
-        buildBtn.setTooltip(Tooltip.create(Component.literal(
-                "Профиль «Стройка»: SafeWalk, быстрый присед, тормоз на элитрах, NoFall, нет коллизии и ракеты 15 бл/с."
-        )));
-        this.addRenderableWidget(buildBtn);
-
-        Button netherBtn = Button.builder(Component.literal("Незер"), b -> {
-            ModConfig.applyNetherPreset();
-            ModConfig.save();
-            this.rebuildWidgets();
-        }).bounds(leftX + pW + 5, y + 156, pW, 20).build();
-        netherBtn.setTooltip(Tooltip.create(Component.literal(
-                "Профиль «Незер»: взлёт из лавы, нет течения, анти-откид., нет коллизии, спринт и ракеты 50 бл/с."
-        )));
-        this.addRenderableWidget(netherBtn);
-
-        Button travelBtn = Button.builder(Component.literal("Полёт"), b -> {
-            ModConfig.applyTravelPreset();
-            ModConfig.save();
-            this.rebuildWidgets();
-        }).bounds(leftX + (pW + 5) * 2, y + 156, pW, 20).build();
-        travelBtn.setTooltip(Tooltip.create(Component.literal(
-                "Профиль «Полёт»: взлёт с воды/земли, автораскрытие, анти-удар стен, нет голода, быстрое плавание и HUD."
-        )));
-        this.addRenderableWidget(travelBtn);
     }
 
     private void addToggle(
