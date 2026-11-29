@@ -59,13 +59,11 @@ public class ConfigScreen extends Screen {
 
         int bottomY = this.height - 24;
         Button safeBtn = Button.builder(
-                Component.literal("Без moved wrongly: " + (ModConfig.antiMovedWronglyEnabled ? "§aВКЛ" : "§7ВЫКЛ")),
+                Component.literal("Без MW: " + (ModConfig.antiMovedWronglyEnabled ? "§aВКЛ" : "§7ВЫКЛ")),
                 b -> {
                     ModConfig.antiMovedWronglyEnabled = !ModConfig.antiMovedWronglyEnabled;
                     if (ModConfig.antiMovedWronglyEnabled) {
-                        if (BlinkState.active) {
-                            BlinkState.flush(Minecraft.getInstance().player);
-                        }
+                        if (BlinkState.active) BlinkState.flush(Minecraft.getInstance().player);
                         AirFreezeState.disable();
                         BedrockBreaker.reset();
                         ModConfig.enforceAntiMovedWrongly();
@@ -74,15 +72,35 @@ public class ConfigScreen extends Screen {
                     ModConfig.save();
                     this.rebuildWidgets();
                 }
-        ).bounds(leftX, bottomY, 186, 20).build();
+        ).bounds(leftX, bottomY, 116, 20).build();
         safeBtn.setTooltip(Tooltip.create(Component.literal(
-                "Отключает и блокирует все функции, которые могут писать «moved wrongly» в консоль сервера, и ограничивает скорость ракет до 33 бл/с."
+                "Отключает и блокирует функции, которые могут писать «moved wrongly» в консоль сервера, и ограничивает скорость ракет до 33 бл/с."
         )));
         this.addRenderableWidget(safeBtn);
 
+        Button grimBtn = Button.builder(
+                Component.literal("GrimAC: " + (ModConfig.grimAcModeEnabled ? "§aВКЛ" : "§7ВЫКЛ")),
+                b -> {
+                    ModConfig.grimAcModeEnabled = !ModConfig.grimAcModeEnabled;
+                    if (ModConfig.grimAcModeEnabled) {
+                        if (BlinkState.active) BlinkState.flush(Minecraft.getInstance().player);
+                        AirFreezeState.disable();
+                        BedrockBreaker.reset();
+                        ModConfig.enforceGrimAc();
+                        LavaSpoofState.reset();
+                    }
+                    ModConfig.save();
+                    this.rebuildWidgets();
+                }
+        ).bounds(leftX + 120, bottomY, 112, 20).build();
+        grimBtn.setTooltip(Tooltip.create(Component.literal(
+                "Режим обхода GrimAC: отключает несовместимые с симуляцией функции, переводит SafeWalk на легитный Shift, Super Knockback на W-tap и защищает Gui Move."
+        )));
+        this.addRenderableWidget(grimBtn);
+
         this.addRenderableWidget(
                 Button.builder(CommonComponents.GUI_DONE, b -> this.onClose())
-                        .bounds(leftX + 190, bottomY, 126, 20)
+                        .bounds(leftX + 236, bottomY, 80, 20)
                         .build()
         );
     }
@@ -104,10 +122,10 @@ public class ConfigScreen extends Screen {
                     ModConfig.save();
                 }
         ).bounds(leftX, y + 21, colW, 20).build();
-        holdBtn.active = !ModConfig.antiMovedWronglyEnabled;
+        holdBtn.active = !isRiskyBlocked();
         holdBtn.setTooltip(buildTooltip(
                 "Время удержания позиции в воздухе при подмене пакетов. Увеличьте до 4–5 при высоком пинге.",
-                ModConfig.antiMovedWronglyEnabled
+                isRiskyBlocked()
         ));
         this.addRenderableWidget(holdBtn);
 
@@ -129,9 +147,9 @@ public class ConfigScreen extends Screen {
                 v -> ModConfig.elytraControlSpeedBps = v,
                 v -> "Полёт: " + v + " бл/с",
                 "Скорость свободного полёта в режиме «Контроль полёта» (10–60 бл/с).",
-                ModConfig.antiMovedWronglyEnabled
+                isRiskyBlocked()
         );
-        ctrlSlider.active = ModConfig.elytraControlEnabled && !ModConfig.antiMovedWronglyEnabled;
+        ctrlSlider.active = ModConfig.elytraControlEnabled && !isRiskyBlocked();
         addToggleWithChild(leftX, y + 63, colW, "Контроль полёта",
                 "Свободный полёт на элитрах (WASD + Пробел/Shift) без падения и без траты фейерверков.",
                 true, () -> ModConfig.elytraControlEnabled, () -> ModConfig.elytraControlEnabled = !ModConfig.elytraControlEnabled, ctrlSlider);
@@ -173,7 +191,7 @@ public class ConfigScreen extends Screen {
 
         int toggleW = 114;
         FireworkSpeedSlider fwSlider = new FireworkSpeedSlider(leftX + toggleW + 4, y + 168, totalW - toggleW - 4, 20);
-        fwSlider.active = ModConfig.uncapFireworkSpeed;
+        fwSlider.active = ModConfig.uncapFireworkSpeed && !ModConfig.grimAcModeEnabled;
         addToggleWithChild(leftX, y + 168, toggleW, "Ракеты",
                 "Своя скорость фейерверков: ускорение выше 33 бл/с или замедление (5–32 бл/с) для удобной стройки.",
                 false, () -> ModConfig.uncapFireworkSpeed, () -> ModConfig.uncapFireworkSpeed = !ModConfig.uncapFireworkSpeed, fwSlider);
@@ -190,7 +208,7 @@ public class ConfigScreen extends Screen {
                 false, () -> ModConfig.noJumpDelayEnabled, () -> ModConfig.noJumpDelayEnabled = !ModConfig.noJumpDelayEnabled);
 
         addToggle(leftX, y + 22, colW, "SafeWalk",
-                "Не даёт сорваться с края блока, как при зажатом Shift, но без замедления ходьбы.",
+                "Не даёт сорваться с края блока. В режиме GrimAC автоматически зажимает настоящий Shift на краю.",
                 false, () -> ModConfig.safeWalkEnabled, () -> ModConfig.safeWalkEnabled = !ModConfig.safeWalkEnabled);
 
         addToggle(rightX, y + 22, colW, "Быстр. присед",
@@ -227,9 +245,9 @@ public class ConfigScreen extends Screen {
                 v -> ModConfig.stepHeightTenths = v,
                 v -> String.format("Шаг: %.1f бл.", v / 10.0),
                 "Максимальная высота блока для плавного автоматического шага без прыжка (1.0–2.0 блока).",
-                ModConfig.antiMovedWronglyEnabled
+                isRiskyBlocked()
         );
-        stepSlider.active = ModConfig.stepEnabled && !ModConfig.antiMovedWronglyEnabled;
+        stepSlider.active = ModConfig.stepEnabled && !isRiskyBlocked();
         addToggleWithChild(leftX, y + 112, colW, "Авто-шаг (Step)",
                 "Плавно заходит на блоки без нажатия пробела и без потери спринта.",
                 true, () -> ModConfig.stepEnabled, () -> ModConfig.stepEnabled = !ModConfig.stepEnabled, stepSlider);
@@ -241,15 +259,15 @@ public class ConfigScreen extends Screen {
                 v -> ModConfig.highJumpPercent = v,
                 v -> String.format("Прыжок: %.2fx", v / 100.0),
                 "Множитель высоты обычного прыжка (1.0x–2.5x).",
-                ModConfig.antiMovedWronglyEnabled
+                isRiskyBlocked()
         );
-        jumpSlider.active = ModConfig.highJumpEnabled && !ModConfig.antiMovedWronglyEnabled;
+        jumpSlider.active = ModConfig.highJumpEnabled && !isRiskyBlocked();
         addToggleWithChild(leftX, y + 134, colW, "Высокий прыжок",
                 "Увеличивает высоту прыжка, чтобы перепрыгивать заборы и уступы.",
                 true, () -> ModConfig.highJumpEnabled, () -> ModConfig.highJumpEnabled = !ModConfig.highJumpEnabled, jumpSlider);
         this.addRenderableWidget(jumpSlider);
 
-        boolean freezeBlocked = ModConfig.antiMovedWronglyEnabled;
+        boolean freezeBlocked = isRiskyBlocked();
         Button freezeBtn = Button.builder(formatToggle("Зависание (Air Freeze)", AirFreezeState.active), b -> {
             AirFreezeState.toggle(Minecraft.getInstance().player);
             b.setMessage(formatToggle("Зависание (Air Freeze)", AirFreezeState.active));
@@ -285,9 +303,9 @@ public class ConfigScreen extends Screen {
                 v -> ModConfig.fluidSpeedPercent = v,
                 v -> String.format("Скорость: %.1fx", v / 100.0),
                 "Множитель скорости плавания в воде и лаве (1.0x–3.0x).",
-                ModConfig.antiMovedWronglyEnabled
+                isRiskyBlocked()
         );
-        fluidSlider.active = ModConfig.fluidSpeedEnabled && !ModConfig.antiMovedWronglyEnabled;
+        fluidSlider.active = ModConfig.fluidSpeedEnabled && !isRiskyBlocked();
         addToggleWithChild(leftX, y + 48, colW, "Ускор. в жидкостях",
                 "Увеличивает скорость плавания в воде и лаве.",
                 true, () -> ModConfig.fluidSpeedEnabled, () -> ModConfig.fluidSpeedEnabled = !ModConfig.fluidSpeedEnabled, fluidSlider);
@@ -329,9 +347,9 @@ public class ConfigScreen extends Screen {
                 v -> ModConfig.velocityPercent = v,
                 v -> "Откидывание: " + v + "%",
                 "Сколько процентов откидывания оставлять (0% — полное отключение).",
-                false
+                ModConfig.grimAcModeEnabled
         );
-        velSlider.active = ModConfig.antiVelocityEnabled;
+        velSlider.active = ModConfig.antiVelocityEnabled && !ModConfig.grimAcModeEnabled;
         addToggleWithChild(leftX, y + 72, colW, "Анти-откид.",
                 "Уменьшает или полностью отменяет откидывание от ударов мобов и взрывов.",
                 false, () -> ModConfig.antiVelocityEnabled, () -> ModConfig.antiVelocityEnabled = !ModConfig.antiVelocityEnabled, velSlider);
@@ -348,7 +366,7 @@ public class ConfigScreen extends Screen {
                 false, () -> ModConfig.packetCriticalsEnabled, () -> ModConfig.packetCriticalsEnabled = !ModConfig.packetCriticalsEnabled);
 
         addToggle(rightX, y, colW, "Супер-откид",
-                "Максимальный откид с каждого удара (скрытый сброс спринта). При активных Пакет-критах на земле уступает криту.",
+                "Максимальный откид с каждого удара. В режиме GrimAC автоматически переходит на легитный W-tap.",
                 false, () -> ModConfig.superKnockbackEnabled, () -> ModConfig.superKnockbackEnabled = !ModConfig.superKnockbackEnabled);
 
         IntSlider maceSlider = new IntSlider(
@@ -357,9 +375,9 @@ public class ConfigScreen extends Screen {
                 v -> ModConfig.maceSmashHeight = v,
                 v -> "Булава: " + v + " бл.",
                 "Высота пакетного скачка вверх для удара булавой с ровной земли (5–19 блоков).",
-                ModConfig.antiMovedWronglyEnabled
+                isRiskyBlocked()
         );
-        maceSlider.active = ModConfig.maceSmashEnabled && !ModConfig.antiMovedWronglyEnabled;
+        maceSlider.active = ModConfig.maceSmashEnabled && !isRiskyBlocked();
         addToggleWithChild(leftX, y + 24, colW, "Удар булавой",
                 "Симулирует падение с высоты перед ударом булавой (нужен свободный воздух над головой).",
                 true, () -> ModConfig.maceSmashEnabled, () -> ModConfig.maceSmashEnabled = !ModConfig.maceSmashEnabled, maceSlider);
@@ -371,9 +389,9 @@ public class ConfigScreen extends Screen {
                 v -> ModConfig.tpHitRange = v,
                 v -> "Дальн.: " + v + " бл.",
                 "Максимальная дальность удара по мобам/игрокам и клика по рычагам/кнопкам (5–16 блоков).",
-                ModConfig.antiMovedWronglyEnabled
+                isRiskyBlocked()
         );
-        tpHitSlider.active = ModConfig.tpHitEnabled && !ModConfig.antiMovedWronglyEnabled;
+        tpHitSlider.active = ModConfig.tpHitEnabled && !isRiskyBlocked();
         addToggleWithChild(leftX, y + 48, colW, "TP-Hit (рука)",
                 "Удар по мобам/игрокам и клик по кнопкам/рычагам/дверям до 16 блоков пакетным прыжком туда-обратно за 1 тик.",
                 true, () -> ModConfig.tpHitEnabled, () -> ModConfig.tpHitEnabled = !ModConfig.tpHitEnabled, tpHitSlider);
@@ -385,9 +403,9 @@ public class ConfigScreen extends Screen {
                 v -> ModConfig.bowPearlBombPower = v,
                 v -> "Сила: " + v + "/10",
                 "Сила пакетного рывка для стрел, трезубцев и эндер-жемчуга (1–10). Чем выше — тем больше урон и дальность.",
-                ModConfig.antiMovedWronglyEnabled
+                isRiskyBlocked()
         );
-        bombSlider.active = ModConfig.bowPearlBombEnabled && !ModConfig.antiMovedWronglyEnabled;
+        bombSlider.active = ModConfig.bowPearlBombEnabled && !isRiskyBlocked();
         addToggleWithChild(leftX, y + 72, colW, "Bow/Pearl Bomb",
                 "Добавляет пакетный рывок в момент выстрела из лука/трезубца (огромный урон) или броска жемчуга (дальность 2–3x).",
                 true, () -> ModConfig.bowPearlBombEnabled, () -> ModConfig.bowPearlBombEnabled = !ModConfig.bowPearlBombEnabled, bombSlider);
@@ -405,7 +423,7 @@ public class ConfigScreen extends Screen {
                 "При добивании мобов на 1 тик скрыто подставляет меч с Добычей из хотбара.",
                 false, () -> ModConfig.autoLootingEnabled, () -> ModConfig.autoLootingEnabled = !ModConfig.autoLootingEnabled);
 
-        boolean blinkBlocked = ModConfig.antiMovedWronglyEnabled;
+        boolean blinkBlocked = isRiskyBlocked();
         Button blinkBtn = Button.builder(formatToggle("Блинк (Blink)", BlinkState.active), b -> {
             BlinkState.toggle(Minecraft.getInstance().player);
             b.setMessage(formatToggle("Блинк (Blink)", BlinkState.active));
@@ -542,9 +560,9 @@ public class ConfigScreen extends Screen {
                 v -> ModConfig.entitySpeedPercent = v,
                 v -> String.format("Трансп.: %.1fx", v / 100.0),
                 "Множитель скорости для лодок, лошадей и страйдеров (1.0x–4.0x).",
-                ModConfig.antiMovedWronglyEnabled
+                isRiskyBlocked()
         );
-        entSlider.active = ModConfig.entitySpeedEnabled && !ModConfig.antiMovedWronglyEnabled;
+        entSlider.active = ModConfig.entitySpeedEnabled && !isRiskyBlocked();
         addToggleWithChild(leftX, y, colW, "Скор. транспорта",
                 "Ускоряет езду на лодках, лошадях, страйдерах и другом транспорте.",
                 true, () -> ModConfig.entitySpeedEnabled, () -> ModConfig.entitySpeedEnabled = !ModConfig.entitySpeedEnabled, entSlider);
@@ -647,7 +665,7 @@ public class ConfigScreen extends Screen {
             this.rebuildWidgets();
         }).bounds(rightX, y + 156, colW, 20).build();
         offBtn.setTooltip(Tooltip.create(Component.literal(
-                "Мгновенно отключает все функции (режим «Без moved wrongly» остаётся как был)."
+                "Мгновенно отключает все функции (режимы защиты остаются как были)."
         )));
         this.addRenderableWidget(offBtn);
     }
@@ -673,11 +691,16 @@ public class ConfigScreen extends Screen {
         this.addRenderableWidget(btn);
     }
 
+    private static boolean isRiskyBlocked() {
+        return ModConfig.antiMovedWronglyEnabled || ModConfig.grimAcModeEnabled;
+    }
+
     private void addToggleWithChild(
             int x, int y, int w, String label, String desc, boolean risky,
             BooleanSupplier getter, Runnable toggle, AbstractWidget child
     ) {
-        boolean blocked = risky && ModConfig.antiMovedWronglyEnabled;
+        boolean grimOnlyBlocked = ModConfig.grimAcModeEnabled && isGrimExtraBlocked(label);
+        boolean blocked = (risky && isRiskyBlocked()) || grimOnlyBlocked;
         Button btn = Button.builder(formatToggle(label, getter.getAsBoolean()), b -> {
             toggle.run();
             boolean now = getter.getAsBoolean();
@@ -692,11 +715,23 @@ public class ConfigScreen extends Screen {
         this.addRenderableWidget(btn);
     }
 
+    private static boolean isGrimExtraBlocked(String label) {
+        return label.equals("Элитры-прыжки")
+                || label.equals("Анти-удар стен")
+                || label.equals("Ракеты")
+                || label.equals("Нет голода")
+                || label.equals("Нет коллизии")
+                || label.equals("Без ур. падения")
+                || label.equals("Нет скольжения")
+                || label.equals("Анти-откид.")
+                || label.equals("Пакет-криты");
+    }
+
     private static Tooltip buildTooltip(String desc, boolean blocked) {
-        String text = blocked
-                ? desc + "\n\n§cЗаблокировано режимом «Без moved wrongly»."
-                : desc;
-        return Tooltip.create(Component.literal(text));
+        String reason = ModConfig.grimAcModeEnabled
+                ? "\n\n§cЗаблокировано режимом GrimAC."
+                : "\n\n§cЗаблокировано режимом «Без moved wrongly».";
+        return Tooltip.create(Component.literal(blocked ? desc + reason : desc));
     }
 
     private static Component formatToggle(String label, boolean enabled) {
@@ -753,11 +788,16 @@ public class ConfigScreen extends Screen {
         private final boolean safeLimited;
 
         FireworkSpeedSlider(int x, int y, int w, int h) {
-            super(x, y, w, h, Component.empty(), speedToSlider(ModConfig.maxFireworkSpeedBps, ModConfig.antiMovedWronglyEnabled));
-            this.safeLimited = ModConfig.antiMovedWronglyEnabled;
-            String tip = this.safeLimited
-                    ? "Целевая скорость ракет (5–33 бл/с). Выше 33 бл/с заблокировано режимом «Без moved wrongly»."
-                    : "Целевая скорость ракет: 5–100 бл/с или Без лимита. Ниже 33 бл/с удобно для точной стройки.";
+            super(x, y, w, h, Component.empty(), speedToSlider(ModConfig.maxFireworkSpeedBps, ModConfig.antiMovedWronglyEnabled || ModConfig.grimAcModeEnabled));
+            this.safeLimited = ModConfig.antiMovedWronglyEnabled || ModConfig.grimAcModeEnabled;
+            String tip;
+            if (ModConfig.grimAcModeEnabled) {
+                tip = "Заблокировано режимом GrimAC.";
+            } else if (this.safeLimited) {
+                tip = "Целевая скорость ракет (5–33 бл/с). Выше 33 бл/с заблокировано режимом «Без moved wrongly».";
+            } else {
+                tip = "Целевая скорость ракет: 5–100 бл/с или Без лимита. Ниже 33 бл/с удобно для точной стройки.";
+            }
             this.setTooltip(Tooltip.create(Component.literal(tip)));
             this.updateMessage();
         }
