@@ -37,7 +37,7 @@ public abstract class EntityRendererMixin<T extends Entity, S extends EntityRend
 
     @Inject(method = "shouldRender", at = @At("HEAD"), cancellable = true, require = 0)
     private void keepPlayersForTracers(
-            T entity, Frustum frustum, double camX, double camY, double camZ,
+            T entity, Frustum frustum, double camX, double camY, double camZ, float partialTick,
             CallbackInfoReturnable<Boolean> cir
     ) {
         if (ModConfig.playerTracersEnabled
