@@ -7,11 +7,17 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
 import java.util.Properties;
+import java.util.Set;
 
 public final class ModConfig {
     private static final Path CONFIG_PATH =
-            FabricLoader.getInstance().getConfigDir().resolve("movement-v.properties");
+            FabricLoader.getInstance().getConfigDir().resolve("vvvarioustweaks.properties");
 
     public static final int MIN_FIREWORK_BPS = 5;
     public static final int MAX_FIREWORK_BPS = 100;
@@ -49,6 +55,10 @@ public final class ModConfig {
     };
 
     public static boolean antiMovedWronglyEnabled = false;
+
+    // === Список друзей ===
+    private static final Set<String> FRIENDS = new LinkedHashSet<>();
+    public static boolean friendProtectEnabled = false;
 
     // === Элитры ===
     public static boolean lavaSpoofEnabled = false;
@@ -103,17 +113,27 @@ public final class ModConfig {
     public static boolean noSlipEnabled = false;
     public static boolean antiAfkEnabled = false;
 
-    // === Визуал ===
-    public static boolean hudEnabled = false;
+    // === Визуал и HUD (основные модули по умолчанию ВЫКЛ) ===
     public static boolean freeThirdPersonEnabled = false;
     public static int freeCamFollowAngle = 75;
     public static boolean skipFrontThirdPersonEnabled = false;
+
     public static boolean playerNamesEnabled = false;
     public static int playerNameScalePercent = 100;
+    public static boolean playerNamesHealthEnabled = true;
+    public static boolean playerNamesDistEnabled = true;
+
     public static boolean playerGlowEnabled = false;
     public static int playerGlowColorIndex = 0;
     public static boolean playerTracersEnabled = false;
     public static int playerTracerColorIndex = 0;
+
+    public static boolean hudEnabled = false;
+    public static boolean hudSpeedEnabled = true;
+    public static boolean hudCoordsEnabled = true;
+    public static boolean hudArmorEnabled = true;
+    public static boolean hudFpsPingEnabled = true;
+    public static boolean hudPotionsEnabled = true;
 
     // === Транспорт и Прочее ===
     public static boolean entitySpeedEnabled = false;
@@ -129,6 +149,35 @@ public final class ModConfig {
     }
 
     private ModConfig() {}
+
+    public static boolean isFriend(String name) {
+        if (name == null || name.isEmpty() || FRIENDS.isEmpty()) {
+            return false;
+        }
+        return FRIENDS.contains(name.toLowerCase(Locale.ROOT));
+    }
+
+    public static boolean addFriend(String name) {
+        if (name == null || name.isBlank()) {
+            return false;
+        }
+        return FRIENDS.add(name.trim().toLowerCase(Locale.ROOT));
+    }
+
+    public static boolean removeFriend(String name) {
+        if (name == null || name.isBlank()) {
+            return false;
+        }
+        return FRIENDS.remove(name.trim().toLowerCase(Locale.ROOT));
+    }
+
+    public static void clearFriends() {
+        FRIENDS.clear();
+    }
+
+    public static List<String> getFriends() {
+        return Collections.unmodifiableList(new ArrayList<>(FRIENDS));
+    }
 
     public static void cycleHoldTicks() {
         holdTicks = switch (holdTicks) {
@@ -260,6 +309,7 @@ public final class ModConfig {
         playerNamesEnabled = false;
         playerGlowEnabled = false;
         playerTracersEnabled = false;
+        friendProtectEnabled = false;
 
         entitySpeedEnabled = false;
         entityStepEnabled = false;
@@ -360,6 +410,7 @@ public final class ModConfig {
         if (playerNamesEnabled) c++;
         if (playerGlowEnabled) c++;
         if (playerTracersEnabled) c++;
+        if (friendProtectEnabled) c++;
         if (entitySpeedEnabled) c++;
         if (entityStepEnabled) c++;
         if (maxHorseJumpEnabled) c++;
@@ -375,75 +426,94 @@ public final class ModConfig {
         Properties p = new Properties();
         try (InputStream in = Files.newInputStream(CONFIG_PATH)) {
             p.load(in);
-            antiMovedWronglyEnabled = getBool(p, "antiMovedWronglyEnabled");
+            antiMovedWronglyEnabled = getBool(p, "antiMovedWronglyEnabled", false);
+            friendProtectEnabled = getBool(p, "friendProtectEnabled", false);
 
-            lavaSpoofEnabled = getBool(p, "lavaSpoofEnabled");
-            surfaceTakeoffEnabled = getBool(p, "surfaceTakeoffEnabled");
+            FRIENDS.clear();
+            String friendsRaw = p.getProperty("friends", "");
+            if (!friendsRaw.isBlank()) {
+                for (String entry : friendsRaw.split(",")) {
+                    addFriend(entry);
+                }
+            }
+
+            lavaSpoofEnabled = getBool(p, "lavaSpoofEnabled", false);
+            surfaceTakeoffEnabled = getBool(p, "surfaceTakeoffEnabled", false);
             holdTicks = clamp(getInt(p, "holdTicks", 3), 2, 5);
-            groundTakeoffEnabled = getBool(p, "groundTakeoffEnabled");
-            autoDeployEnabled = getBool(p, "autoDeployEnabled");
-            airBrakeEnabled = getBool(p, "airBrakeEnabled");
-            elytraControlEnabled = getBool(p, "elytraControlEnabled");
+            groundTakeoffEnabled = getBool(p, "groundTakeoffEnabled", false);
+            autoDeployEnabled = getBool(p, "autoDeployEnabled", false);
+            airBrakeEnabled = getBool(p, "airBrakeEnabled", false);
+            elytraControlEnabled = getBool(p, "elytraControlEnabled", false);
             elytraControlSpeedBps = clamp(getInt(p, "elytraControlSpeedBps", 25), 10, 60);
-            elytraBounceEnabled = getBool(p, "elytraBounceEnabled");
-            autoBoostEnabled = getBool(p, "autoBoostEnabled");
-            pitchLockEnabled = getBool(p, "pitchLockEnabled");
+            elytraBounceEnabled = getBool(p, "elytraBounceEnabled", false);
+            autoBoostEnabled = getBool(p, "autoBoostEnabled", false);
+            pitchLockEnabled = getBool(p, "pitchLockEnabled", false);
             pitchLockAngle = clamp(getInt(p, "pitchLockAngle", 0), -45, 45);
-            elytraPitchEnabled = getBool(p, "elytraPitchEnabled");
-            noKineticDamageEnabled = getBool(p, "noKineticDamageEnabled");
-            autoElytraSwapEnabled = getBool(p, "autoElytraSwapEnabled");
-            uncapFireworkSpeed = getBool(p, "uncapFireworkSpeed");
+            elytraPitchEnabled = getBool(p, "elytraPitchEnabled", false);
+            noKineticDamageEnabled = getBool(p, "noKineticDamageEnabled", false);
+            autoElytraSwapEnabled = getBool(p, "autoElytraSwapEnabled", false);
+            uncapFireworkSpeed = getBool(p, "uncapFireworkSpeed", false);
             int fw = getInt(p, "maxFireworkSpeedBps", 50);
             maxFireworkSpeedBps = fw <= 0 ? 0 : clamp(fw, MIN_FIREWORK_BPS, MAX_FIREWORK_BPS);
 
-            alwaysSprintEnabled = getBool(p, "alwaysSprintEnabled");
-            noJumpDelayEnabled = getBool(p, "noJumpDelayEnabled");
-            safeWalkEnabled = getBool(p, "safeWalkEnabled");
-            stepEnabled = getBool(p, "stepEnabled");
+            alwaysSprintEnabled = getBool(p, "alwaysSprintEnabled", false);
+            noJumpDelayEnabled = getBool(p, "noJumpDelayEnabled", false);
+            safeWalkEnabled = getBool(p, "safeWalkEnabled", false);
+            stepEnabled = getBool(p, "stepEnabled", false);
             stepHeightTenths = clamp(getInt(p, "stepHeightTenths", 10), 10, 20);
-            fastClimbEnabled = getBool(p, "fastClimbEnabled");
-            airStrafeEnabled = getBool(p, "airStrafeEnabled");
-            fastSneakEnabled = getBool(p, "fastSneakEnabled");
-            spiderEnabled = getBool(p, "spiderEnabled");
-            reverseStepEnabled = getBool(p, "reverseStepEnabled");
-            highJumpEnabled = getBool(p, "highJumpEnabled");
+            fastClimbEnabled = getBool(p, "fastClimbEnabled", false);
+            airStrafeEnabled = getBool(p, "airStrafeEnabled", false);
+            fastSneakEnabled = getBool(p, "fastSneakEnabled", false);
+            spiderEnabled = getBool(p, "spiderEnabled", false);
+            reverseStepEnabled = getBool(p, "reverseStepEnabled", false);
+            highJumpEnabled = getBool(p, "highJumpEnabled", false);
             highJumpPercent = clamp(getInt(p, "highJumpPercent", 140), 100, 250);
-            parkourEnabled = getBool(p, "parkourEnabled");
-            guiMoveEnabled = getBool(p, "guiMoveEnabled");
+            parkourEnabled = getBool(p, "parkourEnabled", false);
+            guiMoveEnabled = getBool(p, "guiMoveEnabled", false);
 
-            autoFastSwimEnabled = getBool(p, "autoFastSwimEnabled");
-            fastSinkEnabled = getBool(p, "fastSinkEnabled");
-            fluidSpeedEnabled = getBool(p, "fluidSpeedEnabled");
+            autoFastSwimEnabled = getBool(p, "autoFastSwimEnabled", false);
+            fastSinkEnabled = getBool(p, "fastSinkEnabled", false);
+            fluidSpeedEnabled = getBool(p, "fluidSpeedEnabled", false);
             fluidSpeedPercent = clamp(getInt(p, "fluidSpeedPercent", 180), 100, 300);
-            jesusEnabled = getBool(p, "jesusEnabled");
-            noFluidPushEnabled = getBool(p, "noFluidPushEnabled");
+            jesusEnabled = getBool(p, "jesusEnabled", false);
+            noFluidPushEnabled = getBool(p, "noFluidPushEnabled", false);
 
-            noHungerEnabled = getBool(p, "noHungerEnabled");
-            noCollisionEnabled = getBool(p, "noCollisionEnabled");
-            noFallEnabled = getBool(p, "noFallEnabled");
-            antiVelocityEnabled = getBool(p, "antiVelocityEnabled");
+            noHungerEnabled = getBool(p, "noHungerEnabled", false);
+            noCollisionEnabled = getBool(p, "noCollisionEnabled", false);
+            noFallEnabled = getBool(p, "noFallEnabled", false);
+            antiVelocityEnabled = getBool(p, "antiVelocityEnabled", false);
             velocityPercent = clamp(getInt(p, "velocityPercent", 0), 0, 100);
-            noSlowEnabled = getBool(p, "noSlowEnabled");
-            noSlipEnabled = getBool(p, "noSlipEnabled");
-            antiAfkEnabled = getBool(p, "antiAfkEnabled");
+            noSlowEnabled = getBool(p, "noSlowEnabled", false);
+            noSlipEnabled = getBool(p, "noSlipEnabled", false);
+            antiAfkEnabled = getBool(p, "antiAfkEnabled", false);
 
-            hudEnabled = getBool(p, "hudEnabled");
-            freeThirdPersonEnabled = getBool(p, "freeThirdPersonEnabled");
+            freeThirdPersonEnabled = getBool(p, "freeThirdPersonEnabled", false);
             freeCamFollowAngle = clamp(getInt(p, "freeCamFollowAngle", 75), 15, 180);
-            skipFrontThirdPersonEnabled = getBool(p, "skipFrontThirdPersonEnabled");
-            playerNamesEnabled = getBool(p, "playerNamesEnabled");
+            skipFrontThirdPersonEnabled = getBool(p, "skipFrontThirdPersonEnabled", false);
+
+            playerNamesEnabled = getBool(p, "playerNamesEnabled", false);
             playerNameScalePercent = clamp(getInt(p, "playerNameScalePercent", 100), 50, 200);
-            playerGlowEnabled = getBool(p, "playerGlowEnabled");
+            playerNamesHealthEnabled = getBool(p, "playerNamesHealthEnabled", true);
+            playerNamesDistEnabled = getBool(p, "playerNamesDistEnabled", true);
+
+            playerGlowEnabled = getBool(p, "playerGlowEnabled", false);
             playerGlowColorIndex = clamp(getInt(p, "playerGlowColorIndex", 0), 0, GLOW_COLOR_VALUES.length - 1);
-            playerTracersEnabled = getBool(p, "playerTracersEnabled");
+            playerTracersEnabled = getBool(p, "playerTracersEnabled", false);
             playerTracerColorIndex = clamp(getInt(p, "playerTracerColorIndex", 0), 0, TRACER_COLOR_VALUES.length - 1);
 
-            entitySpeedEnabled = getBool(p, "entitySpeedEnabled");
+            hudEnabled = getBool(p, "hudEnabled", false);
+            hudSpeedEnabled = getBool(p, "hudSpeedEnabled", true);
+            hudCoordsEnabled = getBool(p, "hudCoordsEnabled", true);
+            hudArmorEnabled = getBool(p, "hudArmorEnabled", true);
+            hudFpsPingEnabled = getBool(p, "hudFpsPingEnabled", true);
+            hudPotionsEnabled = getBool(p, "hudPotionsEnabled", true);
+
+            entitySpeedEnabled = getBool(p, "entitySpeedEnabled", false);
             entitySpeedPercent = clamp(getInt(p, "entitySpeedPercent", 200), 100, 400);
-            entityStepEnabled = getBool(p, "entityStepEnabled");
-            maxHorseJumpEnabled = getBool(p, "maxHorseJumpEnabled");
-            boatFlyEnabled = getBool(p, "boatFlyEnabled");
-            middleClickExtraEnabled = getBool(p, "middleClickExtraEnabled");
+            entityStepEnabled = getBool(p, "entityStepEnabled", false);
+            maxHorseJumpEnabled = getBool(p, "maxHorseJumpEnabled", false);
+            boatFlyEnabled = getBool(p, "boatFlyEnabled", false);
+            middleClickExtraEnabled = getBool(p, "middleClickExtraEnabled", false);
             middleClickMode = clamp(getInt(p, "middleClickMode", 0), 0, MCE_MODE_NAMES.length - 1);
 
             if (antiMovedWronglyEnabled) {
@@ -456,6 +526,8 @@ public final class ModConfig {
     public static void save() {
         Properties p = new Properties();
         setBool(p, "antiMovedWronglyEnabled", antiMovedWronglyEnabled);
+        setBool(p, "friendProtectEnabled", friendProtectEnabled);
+        p.setProperty("friends", String.join(",", FRIENDS));
 
         setBool(p, "lavaSpoofEnabled", lavaSpoofEnabled);
         setBool(p, "surfaceTakeoffEnabled", surfaceTakeoffEnabled);
@@ -506,16 +578,26 @@ public final class ModConfig {
         setBool(p, "noSlipEnabled", noSlipEnabled);
         setBool(p, "antiAfkEnabled", antiAfkEnabled);
 
-        setBool(p, "hudEnabled", hudEnabled);
         setBool(p, "freeThirdPersonEnabled", freeThirdPersonEnabled);
         setInt(p, "freeCamFollowAngle", freeCamFollowAngle);
         setBool(p, "skipFrontThirdPersonEnabled", skipFrontThirdPersonEnabled);
+
         setBool(p, "playerNamesEnabled", playerNamesEnabled);
         setInt(p, "playerNameScalePercent", playerNameScalePercent);
+        setBool(p, "playerNamesHealthEnabled", playerNamesHealthEnabled);
+        setBool(p, "playerNamesDistEnabled", playerNamesDistEnabled);
+
         setBool(p, "playerGlowEnabled", playerGlowEnabled);
         setInt(p, "playerGlowColorIndex", playerGlowColorIndex);
         setBool(p, "playerTracersEnabled", playerTracersEnabled);
         setInt(p, "playerTracerColorIndex", playerTracerColorIndex);
+
+        setBool(p, "hudEnabled", hudEnabled);
+        setBool(p, "hudSpeedEnabled", hudSpeedEnabled);
+        setBool(p, "hudCoordsEnabled", hudCoordsEnabled);
+        setBool(p, "hudArmorEnabled", hudArmorEnabled);
+        setBool(p, "hudFpsPingEnabled", hudFpsPingEnabled);
+        setBool(p, "hudPotionsEnabled", hudPotionsEnabled);
 
         setBool(p, "entitySpeedEnabled", entitySpeedEnabled);
         setInt(p, "entitySpeedPercent", entitySpeedPercent);
@@ -528,14 +610,14 @@ public final class ModConfig {
         try {
             Files.createDirectories(CONFIG_PATH.getParent());
             try (OutputStream out = Files.newOutputStream(CONFIG_PATH)) {
-                p.store(out, "Movement V 2.6 Config");
+                p.store(out, "VVVariousTweaks 3.0 Config");
             }
         } catch (IOException ignored) {
         }
     }
 
-    private static boolean getBool(Properties p, String key) {
-        return Boolean.parseBoolean(p.getProperty(key, "false"));
+    private static boolean getBool(Properties p, String key, boolean def) {
+        return Boolean.parseBoolean(p.getProperty(key, Boolean.toString(def)));
     }
 
     private static int getInt(Properties p, String key, int def) {
