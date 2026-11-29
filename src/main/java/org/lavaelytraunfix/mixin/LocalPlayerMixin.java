@@ -44,6 +44,7 @@ public abstract class LocalPlayerMixin {
             LavaSpoofState.reset();
             LavaSpoofState.resetNoHungerTracking();
             org.lavaelytraunfix.BlinkState.abort();
+            org.lavaelytraunfix.NameTagState.PLAYER_TAGS.clear();
             MovementFeatures.resetCounters();
         }
 
