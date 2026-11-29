@@ -3,8 +3,11 @@ package org.lavaelytraunfix.mixin;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.protocol.game.ClientboundExplodePacket;
+import net.minecraft.network.protocol.game.ClientboundLevelEventPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
+import net.minecraft.network.protocol.game.ClientboundSoundPacket;
 import net.minecraft.world.phys.Vec3;
 import org.lavaelytraunfix.ChatCommands;
 import org.lavaelytraunfix.ModConfig;
@@ -14,6 +17,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import java.util.Locale;
+
 @Mixin(ClientPacketListener.class)
 public abstract class ClientPacketListenerMixin {
 
@@ -21,12 +26,74 @@ public abstract class ClientPacketListenerMixin {
     private Vec3 mv$savedMotionVelocity = null;
     @Unique
     private Vec3 mv$savedExplosionVelocity = null;
+    @Unique
+    private long mv$lastThunderMs = 0L;
 
     @Inject(method = "sendChat", at = @At("HEAD"), cancellable = true)
     private void interceptClientCommands(String message, CallbackInfo ci) {
         if (ChatCommands.handle(message)) {
             ci.cancel();
         }
+    }
+
+    // Радар глобальных событий: Визер (1023), Дракон (1028), Портал в Энд (1038)
+    @Inject(method = "handleLevelEvent", at = @At("HEAD"), require = 0)
+    private void onGlobalLevelEvent(ClientboundLevelEventPacket packet, CallbackInfo ci) {
+        Minecraft mc = Minecraft.getInstance();
+        if (!mc.isSameThread() || !ModConfig.globalEventsEnabled || mc.player == null) {
+            return;
+        }
+        String label = switch (packet.getType()) {
+            case 1023 -> "§5Создание Визера";
+            case 1028 -> "§dСмерть Эндер-дракона";
+            case 1038 -> "§bОткрытие портала в Энд";
+            default -> null;
+        };
+        if (label == null) {
+            return;
+        }
+        BlockPos pos = packet.getPos();
+        reportGlobalEvent(mc.player, label, pos.getX(), pos.getY(), pos.getZ());
+    }
+
+    // Радар молний по глобальному звуку грома
+    @Inject(method = "handleSoundEvent", at = @At("HEAD"), require = 0)
+    private void onGlobalSoundEvent(ClientboundSoundPacket packet, CallbackInfo ci) {
+        Minecraft mc = Minecraft.getInstance();
+        if (!mc.isSameThread() || !ModConfig.globalEventsEnabled || mc.player == null) {
+            return;
+        }
+        String soundId = String.valueOf(packet.getSound()).toLowerCase(Locale.ROOT);
+        if (!soundId.contains("lightning_bolt.thunder")) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (now - this.mv$lastThunderMs < 400L) {
+            return;
+        }
+        this.mv$lastThunderMs = now;
+        reportGlobalEvent(mc.player, "§e⚡ Удар молнии", (int) Math.floor(packet.getX()), (int) Math.floor(packet.getY()), (int) Math.floor(packet.getZ()));
+    }
+
+    @Unique
+    private static void reportGlobalEvent(LocalPlayer player, String label, int x, int y, int z) {
+        double dx = x - player.getX();
+        double dz = z - player.getZ();
+        int dist = (int) Math.round(Math.hypot(dx, dz));
+        String dir = compassDirection(dx, dz);
+        ChatCommands.sendChat(
+                "§b[Радар] " + label + " §7| §f" + x + ", " + y + ", " + z
+                        + " §7(~" + dist + "м, " + dir + ")"
+        );
+    }
+
+    @Unique
+    private static String compassDirection(double dx, double dz) {
+        double deg = Math.toDegrees(Math.atan2(dx, -dz)); // 0 = Север (-Z), 90 = Восток (+X)
+        if (deg < 0.0) deg += 360.0;
+        String[] dirs = {"С", "СВ", "В", "ЮВ", "Ю", "ЮЗ", "З", "СЗ"};
+        int idx = (int) Math.round(deg / 45.0) % 8;
+        return dirs[idx];
     }
 
     @Inject(method = "handleSetEntityMotion", at = @At("HEAD"))
