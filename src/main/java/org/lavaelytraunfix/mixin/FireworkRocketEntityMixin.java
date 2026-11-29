@@ -29,13 +29,9 @@ public abstract class FireworkRocketEntityMixin {
             return;
         }
 
-        // Резкий тормоз по Shift перебивает тягу даже во время активного фейерверка
+        // При зажатом Shift отключаем тягу фейерверка, чтобы MovementFeatures плавно гасил скорость
         if (ModConfig.airBrakeEnabled && player.input != null && player.input.keyPresses.shift()) {
-            Vec3 dm = player.getDeltaMovement();
-            double nx = Math.abs(dm.x) < 0.06 ? 0.0 : dm.x * 0.18;
-            double ny = Math.abs(dm.y) < 0.05 ? 0.0 : dm.y * 0.18;
-            double nz = Math.abs(dm.z) < 0.06 ? 0.0 : dm.z * 0.18;
-            original.call(entity, new Vec3(nx, ny, nz));
+            original.call(entity, player.getDeltaMovement());
             return;
         }
 
