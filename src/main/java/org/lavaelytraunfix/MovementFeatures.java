@@ -477,11 +477,28 @@ public final class MovementFeatures {
                 if (currentScreen == null && player.isAlive() && ModConfig.pearlPhaseEnabled) {
                     if (!performPearlPhase(player)) {
                         ChatCommands.sendChat("§b[VVVariousTweaks] §cНет эндер-жемчуга в инвентаре.");
+                   
+                    if (MovementVClient.AIR_FREEZE_KEY != null) {
+            while (MovementVClient.AIR_FREEZE_KEY.consumeClick()) {
+                if (currentScreen == null && player.isAlive()) {
+                    AirFreezeState.toggle(player);
+                }
+            }
+        }
+
+        if (MovementVClient.BEDROCK_BREAKER_KEY != null) {
+            while (MovementVClient.BEDROCK_BREAKER_KEY.consumeClick()) {
+                if (currentScreen == null && player.isAlive()) {
+                    if (ModConfig.bedrockBreakerEnabled) {
+                        BedrockBreaker.tryStart(player);
+                    } else {
+                        ChatCommands.sendChat("§b[VVVariousTweaks] §eВключите «Ломатель бедрока» во вкладке Прочее.");
                     }
                 }
             }
         }
 
+        BedrockBreaker.tick(player);
         boolean jumpDown = player.input != null && player.input.keyPresses.jump();
         boolean jumpPressed = jumpDown && !LavaSpoofState.wasJumping;
         LavaSpoofState.wasJumping = jumpDown;
@@ -1399,7 +1416,7 @@ public final class MovementFeatures {
     }
 
     private static void handleMiniHud(LocalPlayer player) {
-        if ((!ModConfig.hudEnabled && !BlinkState.active) || HudRenderer.isNativeHudWorking()) {
+        if ((!ModConfig.hudEnabled && !BlinkState.active && !AirFreezeState.active) || HudRenderer.isNativeHudWorking()) {
             return;
         }
         hudTicks++;
@@ -1407,7 +1424,9 @@ public final class MovementFeatures {
             return;
         }
         hudTicks = 0;
-        if (BlinkState.active && !ModConfig.hudEnabled) {
+        if (AirFreezeState.active && !ModConfig.hudEnabled) {
+            ChatCommands.sendOverlay("§b[FREEZE] §fЗависание в воздухе");
+        } else if (BlinkState.active && !ModConfig.hudEnabled) {
             ChatCommands.sendOverlay("§e[BLINK] §fПакетов: " + BlinkState.QUEUE.size());
         } else {
             ChatCommands.sendOverlay(HudRenderer.buildCompactOverlayLine(player));
