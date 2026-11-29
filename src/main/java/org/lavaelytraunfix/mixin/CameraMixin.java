@@ -16,7 +16,7 @@ public abstract class CameraMixin {
 
     @Inject(method = "setRotation", at = @At("HEAD"))
     private void trackRenderFrame(float yRot, float xRot, CallbackInfo ci) {
-        NameTagState.renderFrameId++;
+        NameTagState.onRenderFrame();
     }
 
     @ModifyVariable(method = "setRotation", at = @At("HEAD"), argsOnly = true, ordinal = 0)
