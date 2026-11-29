@@ -18,7 +18,8 @@
     "CameraMixin",
     "OptionsMixin",
     "EntityRendererMixin",
-    "NameTagFeatureRendererMixin"
+    "NameTagFeatureRendererMixin",
+    "MinecraftMixin"
   ],
   "server": []
 }
