@@ -45,8 +45,8 @@ public final class ChatCommands {
                     if (BlinkState.active) {
                         BlinkState.flush(player);
                     }
-                    AirFreezeState.disable(); // <-- ДОБАВЛЕНО
-                    BedrockBreaker.reset();   // <-- ДОБАВЛЕНО
+                    AirFreezeState.disable();
+                    BedrockBreaker.reset();
                     ModConfig.enforceAntiMovedWrongly();
                     LavaSpoofState.reset();
                 }
@@ -55,12 +55,28 @@ public final class ChatCommands {
                 return true;
             }
 
+            case ".grim", ".grimac" -> {
+                ModConfig.grimAcModeEnabled = !ModConfig.grimAcModeEnabled;
+                if (ModConfig.grimAcModeEnabled) {
+                    if (BlinkState.active) {
+                        BlinkState.flush(player);
+                    }
+                    AirFreezeState.disable();
+                    BedrockBreaker.reset();
+                    ModConfig.enforceGrimAc();
+                    LavaSpoofState.reset();
+                }
+                ModConfig.save();
+                feedback("Режим GrimAC: " + (ModConfig.grimAcModeEnabled ? "§aВКЛ" : "§7ВЫКЛ"));
+                return true;
+            }
+
             case ".off" -> {
                 if (BlinkState.active) {
                     BlinkState.flush(player);
                 }
-                AirFreezeState.disable(); // <-- ДОБАВЛЕНО
-                BedrockBreaker.reset();   // <-- ДОБАВЛЕНО
+                AirFreezeState.disable();
+                BedrockBreaker.reset();
                 ModConfig.disableAll();
                 ModConfig.save();
                 feedback("Все функции выключены.");
@@ -68,16 +84,24 @@ public final class ChatCommands {
             }
 
             case ".blink" -> {
+                if (ModConfig.grimAcModeEnabled && !BlinkState.active) {
+                    feedback("§cБлинк заблокирован режимом GrimAC.");
+                    return true;
+                }
                 BlinkState.toggle(player);
                 return true;
             }
 
-            case ".freeze", ".airfreeze" -> { // <-- ДОБАВЛЕНО
+            case ".freeze", ".airfreeze" -> {
+                if (ModConfig.grimAcModeEnabled && !AirFreezeState.active) {
+                    feedback("§cЗависание заблокировано режимом GrimAC.");
+                    return true;
+                }
                 AirFreezeState.toggle(player);
                 return true;
             }
 
-            case ".bb", ".bedrock" -> { // <-- ДОБАВЛЕНО
+            case ".bb", ".bedrock" -> {
                 BedrockBreaker.tryStart(player);
                 return true;
             }
@@ -97,12 +121,13 @@ public final class ChatCommands {
             case ".help" -> {
                 feedback("Команды VVVariousTweaks:");
                 feedback("§e.vt §7(или §e.mv§7) — открыть меню настроек");
+                feedback("§e.grim §7— вкл/выкл режим обхода GrimAC");
+                feedback("§e.safe §7— вкл/выкл режим «Без moved wrongly»");
                 feedback("§e.blink §7— вкл/выкл Блинк (заморозка пакетов)");
-                feedback("§e.freeze §7— зависание в воздухе (Air Freeze)"); // <-- ДОБАВЛЕНО
-                feedback("§e.bb §7— сломать блок бедрока под прицелом (поршень+рычаг+кирка)"); // <-- ДОБАВЛЕНО
+                feedback("§e.freeze §7— зависание в воздухе (Air Freeze)");
+                feedback("§e.bb §7— сломать блок бедрока под прицелом (поршень+рычаг+кирка)");
                 feedback("§e.phase §7— авто-фаза эндер-жемчугом сквозь стену");
                 feedback("§e.friend add/remove/list/clear <ник> §7— список друзей");
-                feedback("§e.safe §7— вкл/выкл режим «Без moved wrongly»");
                 feedback("§e.vclip <число | up | down> §7— телепорт по вертикали сквозь блоки");
                 feedback("§e.hclip <число> §7— рывок вперёд по взгляду (до 18 бл.)");
                 feedback("§e.speed <5-100 | max> §7— скорость фейерверков");
@@ -112,6 +137,10 @@ public final class ChatCommands {
             }
 
             case ".speed" -> {
+                if (ModConfig.grimAcModeEnabled) {
+                    feedback("§cЗаблокировано режимом GrimAC.");
+                    return true;
+                }
                 if (parts.length < 2) {
                     feedback("Использование: .speed <5-100 | max>");
                     return true;
@@ -166,8 +195,8 @@ public final class ChatCommands {
             }
 
             case ".vclip" -> {
-                if (ModConfig.antiMovedWronglyEnabled) {
-                    feedback("§cЗаблокировано режимом «Без moved wrongly».");
+                if (ModConfig.grimAcModeEnabled || ModConfig.antiMovedWronglyEnabled) {
+                    feedback("§cЗаблокировано активным режимом защиты.");
                     return true;
                 }
                 if (parts.length < 2) {
@@ -201,8 +230,8 @@ public final class ChatCommands {
             }
 
             case ".hclip", ".dash" -> {
-                if (ModConfig.antiMovedWronglyEnabled) {
-                    feedback("§cЗаблокировано режимом «Без moved wrongly».");
+                if (ModConfig.grimAcModeEnabled || ModConfig.antiMovedWronglyEnabled) {
+                    feedback("§cЗаблокировано активным режимом защиты.");
                     return true;
                 }
                 if (parts.length < 2) {
