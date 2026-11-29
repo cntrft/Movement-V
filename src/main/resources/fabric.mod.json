@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "id": "lavaelytraunfix",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "name": "VVVariousTweaks",
-  "description": "VVVariousTweaks 3.0: movement tweaks, extended player nametags with friends system and informative HUD for 26.3.",
+  "description": "VVVariousTweaks 3.1: movement, combat, HUD, extended nametags and client protocol utilities for 26.3.",
   "environment": "client",
   "entrypoints": {
     "client": [
