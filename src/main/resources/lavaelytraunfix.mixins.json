@@ -19,7 +19,8 @@
     "OptionsMixin",
     "EntityRendererMixin",
     "NameTagFeatureRendererMixin",
-    "MinecraftMixin"
+    "MinecraftMixin",
+    "ScreenMixin"
   ],
   "server": []
 }
