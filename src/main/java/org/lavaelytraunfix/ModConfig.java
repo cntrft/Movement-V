@@ -51,7 +51,8 @@ public final class ModConfig {
             "Взрыв. зелье",
             "Заряд ветра",
             "Снежок / Яйцо",
-            "Тотем в левую"
+            "Тотем в левую",
+            "Фаза жемчугом"
     };
 
     public static boolean antiMovedWronglyEnabled = false;
@@ -103,7 +104,7 @@ public final class ModConfig {
     public static boolean jesusEnabled = false;
     public static boolean noFluidPushEnabled = false;
 
-    // === Защита ===
+    // === Бой и Защита ===
     public static boolean noHungerEnabled = false;
     public static boolean noCollisionEnabled = false;
     public static boolean noFallEnabled = false;
@@ -112,8 +113,15 @@ public final class ModConfig {
     public static boolean noSlowEnabled = false;
     public static boolean noSlipEnabled = false;
     public static boolean antiAfkEnabled = false;
+    public static boolean packetCriticalsEnabled = false;
+    public static boolean maceSmashEnabled = false;
+    public static int maceSmashHeight = 16; // 5..19 бл.
+    public static boolean shieldBreakerEnabled = false;
+    public static boolean breachSwapEnabled = false;
+    public static boolean autoLootingEnabled = false;
+    public static boolean blinkEnabled = false;
 
-    // === Визуал и HUD (основные модули по умолчанию ВЫКЛ) ===
+    // === Визуал и HUD ===
     public static boolean freeThirdPersonEnabled = false;
     public static int freeCamFollowAngle = 75;
     public static boolean skipFrontThirdPersonEnabled = false;
@@ -143,6 +151,9 @@ public final class ModConfig {
     public static boolean boatFlyEnabled = false;
     public static boolean middleClickExtraEnabled = false;
     public static int middleClickMode = 0;
+    public static boolean portalGuiEnabled = false;
+    public static boolean pearlPhaseEnabled = false;
+    public static boolean globalEventsEnabled = false;
 
     static {
         load();
@@ -251,6 +262,8 @@ public final class ModConfig {
         noFluidPushEnabled = false;
 
         noSlowEnabled = false;
+        maceSmashEnabled = false;
+        blinkEnabled = false;
 
         entitySpeedEnabled = false;
         entityStepEnabled = false;
@@ -302,6 +315,13 @@ public final class ModConfig {
         noSlowEnabled = false;
         noSlipEnabled = false;
         antiAfkEnabled = false;
+        friendProtectEnabled = false;
+        packetCriticalsEnabled = false;
+        maceSmashEnabled = false;
+        shieldBreakerEnabled = false;
+        breachSwapEnabled = false;
+        autoLootingEnabled = false;
+        blinkEnabled = false;
 
         hudEnabled = false;
         freeThirdPersonEnabled = false;
@@ -309,13 +329,15 @@ public final class ModConfig {
         playerNamesEnabled = false;
         playerGlowEnabled = false;
         playerTracersEnabled = false;
-        friendProtectEnabled = false;
 
         entitySpeedEnabled = false;
         entityStepEnabled = false;
         maxHorseJumpEnabled = false;
         boatFlyEnabled = false;
         middleClickExtraEnabled = false;
+        portalGuiEnabled = false;
+        pearlPhaseEnabled = false;
+        globalEventsEnabled = false;
         FreeCameraState.reset();
     }
 
@@ -345,6 +367,7 @@ public final class ModConfig {
         noKineticDamageEnabled = true;
         alwaysSprintEnabled = true;
         noJumpDelayEnabled = true;
+        portalGuiEnabled = true;
         uncapFireworkSpeed = true;
         maxFireworkSpeedBps = 50;
         if (antiMovedWronglyEnabled) enforceAntiMovedWrongly();
@@ -404,18 +427,27 @@ public final class ModConfig {
         if (noSlowEnabled) c++;
         if (noSlipEnabled) c++;
         if (antiAfkEnabled) c++;
+        if (friendProtectEnabled) c++;
+        if (packetCriticalsEnabled) c++;
+        if (maceSmashEnabled) c++;
+        if (shieldBreakerEnabled) c++;
+        if (breachSwapEnabled) c++;
+        if (autoLootingEnabled) c++;
+        if (blinkEnabled) c++;
         if (hudEnabled) c++;
         if (freeThirdPersonEnabled) c++;
         if (skipFrontThirdPersonEnabled) c++;
         if (playerNamesEnabled) c++;
         if (playerGlowEnabled) c++;
         if (playerTracersEnabled) c++;
-        if (friendProtectEnabled) c++;
         if (entitySpeedEnabled) c++;
         if (entityStepEnabled) c++;
         if (maxHorseJumpEnabled) c++;
         if (boatFlyEnabled) c++;
         if (middleClickExtraEnabled) c++;
+        if (portalGuiEnabled) c++;
+        if (pearlPhaseEnabled) c++;
+        if (globalEventsEnabled) c++;
         return c;
     }
 
@@ -486,6 +518,14 @@ public final class ModConfig {
             noSlowEnabled = getBool(p, "noSlowEnabled", false);
             noSlipEnabled = getBool(p, "noSlipEnabled", false);
             antiAfkEnabled = getBool(p, "antiAfkEnabled", false);
+            packetCriticalsEnabled = getBool(p, "packetCriticalsEnabled", false);
+            maceSmashEnabled = getBool(p, "maceSmashEnabled", false);
+            maceSmashHeight = clamp(getInt(p, "maceSmashHeight", 16), 5, 19);
+            shieldBreakerEnabled = getBool(p, "shieldBreakerEnabled", false);
+            breachSwapEnabled = getBool(p, "breachSwapEnabled", false);
+            autoLootingEnabled = getBool(p, "autoLootingEnabled", false);
+            // Blink при перезаходе всегда выключен для безопасности
+            blinkEnabled = false;
 
             freeThirdPersonEnabled = getBool(p, "freeThirdPersonEnabled", false);
             freeCamFollowAngle = clamp(getInt(p, "freeCamFollowAngle", 75), 15, 180);
@@ -515,6 +555,9 @@ public final class ModConfig {
             boatFlyEnabled = getBool(p, "boatFlyEnabled", false);
             middleClickExtraEnabled = getBool(p, "middleClickExtraEnabled", false);
             middleClickMode = clamp(getInt(p, "middleClickMode", 0), 0, MCE_MODE_NAMES.length - 1);
+            portalGuiEnabled = getBool(p, "portalGuiEnabled", false);
+            pearlPhaseEnabled = getBool(p, "pearlPhaseEnabled", false);
+            globalEventsEnabled = getBool(p, "globalEventsEnabled", false);
 
             if (antiMovedWronglyEnabled) {
                 enforceAntiMovedWrongly();
@@ -577,6 +620,12 @@ public final class ModConfig {
         setBool(p, "noSlowEnabled", noSlowEnabled);
         setBool(p, "noSlipEnabled", noSlipEnabled);
         setBool(p, "antiAfkEnabled", antiAfkEnabled);
+        setBool(p, "packetCriticalsEnabled", packetCriticalsEnabled);
+        setBool(p, "maceSmashEnabled", maceSmashEnabled);
+        setInt(p, "maceSmashHeight", maceSmashHeight);
+        setBool(p, "shieldBreakerEnabled", shieldBreakerEnabled);
+        setBool(p, "breachSwapEnabled", breachSwapEnabled);
+        setBool(p, "autoLootingEnabled", autoLootingEnabled);
 
         setBool(p, "freeThirdPersonEnabled", freeThirdPersonEnabled);
         setInt(p, "freeCamFollowAngle", freeCamFollowAngle);
@@ -606,11 +655,14 @@ public final class ModConfig {
         setBool(p, "boatFlyEnabled", boatFlyEnabled);
         setBool(p, "middleClickExtraEnabled", middleClickExtraEnabled);
         setInt(p, "middleClickMode", middleClickMode);
+        setBool(p, "portalGuiEnabled", portalGuiEnabled);
+        setBool(p, "pearlPhaseEnabled", pearlPhaseEnabled);
+        setBool(p, "globalEventsEnabled", globalEventsEnabled);
 
         try {
             Files.createDirectories(CONFIG_PATH.getParent());
             try (OutputStream out = Files.newOutputStream(CONFIG_PATH)) {
-                p.store(out, "VVVariousTweaks 3.0 Config");
+                p.store(out, "VVVariousTweaks 3.1 Config");
             }
         } catch (IOException ignored) {
         }
