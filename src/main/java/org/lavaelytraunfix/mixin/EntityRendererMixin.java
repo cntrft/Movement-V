@@ -29,6 +29,9 @@ public abstract class EntityRendererMixin<T extends Entity, S extends EntityRend
     private static final Map<EntityRenderState, Double> MV_PLAYER_DISTANCES = new IdentityHashMap<>();
 
     @Unique
+    private int mv$nameDisplayDepth = 0;
+
+    @Unique
     private int mv$savedLightCoords = -1;
 
     @Unique
@@ -67,12 +70,17 @@ public abstract class EntityRendererMixin<T extends Entity, S extends EntityRend
         }
     }
 
-    @Inject(method = "submitNameTag", at = @At("HEAD"), require = 0)
-    private void beforeSubmitNameTag(
+    @Inject(method = "submitNameDisplay", at = @At("HEAD"), require = 0)
+    private void beforeSubmitNameDisplay(
             CallbackInfo ci,
             @Local(argsOnly = true) EntityRenderState state,
             @Local(argsOnly = true) PoseStack poseStack
     ) {
+        this.mv$nameDisplayDepth++;
+        if (this.mv$nameDisplayDepth > 1) {
+            return;
+        }
+
         this.mv$savedLightCoords = -1;
         this.mv$scaledNameTag = false;
 
@@ -109,12 +117,20 @@ public abstract class EntityRendererMixin<T extends Entity, S extends EntityRend
         }
     }
 
-    @Inject(method = "submitNameTag", at = @At("RETURN"), require = 0)
-    private void afterSubmitNameTag(
+    @Inject(method = "submitNameDisplay", at = @At("RETURN"), require = 0)
+    private void afterSubmitNameDisplay(
             CallbackInfo ci,
             @Local(argsOnly = true) EntityRenderState state,
             @Local(argsOnly = true) PoseStack poseStack
     ) {
+        if (this.mv$nameDisplayDepth <= 0) {
+            return;
+        }
+        this.mv$nameDisplayDepth--;
+        if (this.mv$nameDisplayDepth > 0) {
+            return;
+        }
+
         if (this.mv$scaledNameTag) {
             poseStack.popPose();
             this.mv$scaledNameTag = false;
