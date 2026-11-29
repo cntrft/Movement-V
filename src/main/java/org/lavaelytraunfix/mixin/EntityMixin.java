@@ -93,7 +93,7 @@ public abstract class EntityMixin {
 
     @Inject(method = "shouldRenderAtSqrDistance", at = @At("HEAD"), cancellable = true)
     private void extendPlayerRenderDistance(double distance, CallbackInfoReturnable<Boolean> cir) {
-        if ((ModConfig.playerNamesEnabled || ModConfig.playerGlowEnabled)
+        if ((ModConfig.playerNamesEnabled || ModConfig.playerGlowEnabled || ModConfig.playerTracersEnabled)
                 && (Object) this instanceof Player
                 && !((Object) this instanceof LocalPlayer)) {
             cir.setReturnValue(true);
