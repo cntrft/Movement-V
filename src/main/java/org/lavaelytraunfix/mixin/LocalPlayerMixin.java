@@ -335,10 +335,7 @@ public abstract class LocalPlayerMixin {
                 ci.cancel();
             }
 
-            default -> LavaSpoofState.reset();
-        }
-
-        case RIPTIDE_GOING -> {
+            case RIPTIDE_GOING -> {
                 if (isTeleportedAway(player) || !player.isUsingItem()) {
                     LavaSpoofState.reset();
                     return;
@@ -390,6 +387,9 @@ public abstract class LocalPlayerMixin {
                 LavaSpoofState.reset();
                 ci.cancel();
             }
+
+            default -> LavaSpoofState.reset();
+        }
     }
 
     @Inject(method = "sendPosition", at = @At("TAIL"))
