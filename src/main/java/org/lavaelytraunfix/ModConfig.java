@@ -72,6 +72,7 @@ public final class ModConfig {
     public static boolean elytraControlEnabled = false;
     public static int elytraControlSpeedBps = 25;
     public static boolean elytraBounceEnabled = false;
+    public static boolean elytraRecastEnabled = false;
     public static boolean autoBoostEnabled = false;
     public static boolean pitchLockEnabled = false;
     public static int pitchLockAngle = 0;
@@ -97,6 +98,8 @@ public final class ModConfig {
     public static boolean parkourEnabled = false;
     public static boolean guiMoveEnabled = false;
     public static boolean airFreezeEnabled = false;
+    public static boolean grimScaffoldEnabled = false;
+    public static boolean grimAirPlaceEnabled = false;
 
     // === Вода и лава ===
     public static boolean autoFastSwimEnabled = false;
@@ -164,6 +167,7 @@ public final class ModConfig {
     public static boolean portalGuiEnabled = false;
     public static boolean pearlPhaseEnabled = false;
     public static boolean globalEventsEnabled = false;
+    public static boolean visualRangeNotifierEnabled = false;
     public static boolean xCarryEnabled = false;
     public static boolean bedrockBreakerEnabled = false;
 
@@ -268,6 +272,8 @@ public final class ModConfig {
         reverseStepEnabled = false;
         highJumpEnabled = false;
         airFreezeEnabled = false;
+        grimScaffoldEnabled = false;
+        grimAirPlaceEnabled = false;
 
         fastSinkEnabled = false;
         fluidSpeedEnabled = false;
@@ -275,7 +281,9 @@ public final class ModConfig {
         noFluidPushEnabled = false;
         waterDipRiptideEnabled = false;
 
-        noSlowEnabled = false;
+        if (!grimAcModeEnabled) {
+            noSlowEnabled = false;
+        }
 
         maceSmashEnabled = false;
         tpHitEnabled = false;
@@ -294,13 +302,13 @@ public final class ModConfig {
     public static void enforceGrimAc() {
         enforceAntiMovedWrongly();
         elytraBounceEnabled = false;
+        elytraRecastEnabled = false;
         noKineticDamageEnabled = false;
         uncapFireworkSpeed = false;
 
         noHungerEnabled = false;
         noCollisionEnabled = false;
         noFallEnabled = false;
-        antiVelocityEnabled = false;
         noSlipEnabled = false;
         packetCriticalsEnabled = false;
     }
@@ -333,6 +341,8 @@ public final class ModConfig {
         parkourEnabled = false;
         guiMoveEnabled = false;
         airFreezeEnabled = false;
+        grimScaffoldEnabled = false;
+        grimAirPlaceEnabled = false;
 
         autoFastSwimEnabled = false;
         fastSinkEnabled = false;
@@ -344,8 +354,9 @@ public final class ModConfig {
         noHungerEnabled = false;
         noCollisionEnabled = false;
         noFallEnabled = false;
-        antiVelocityEnabled = false;
-        noSlowEnabled = false;
+        if (!grimAcModeEnabled) {
+            noSlowEnabled = false;
+        }
         noSlipEnabled = false;
         antiAfkEnabled = false;
         friendProtectEnabled = false;
@@ -375,6 +386,7 @@ public final class ModConfig {
         portalGuiEnabled = false;
         pearlPhaseEnabled = false;
         globalEventsEnabled = false;
+        visualRangeNotifierEnabled = false;
         xCarryEnabled = false;
         bedrockBreakerEnabled = false;
         FreeCameraState.reset();
@@ -439,6 +451,7 @@ public final class ModConfig {
         if (airBrakeEnabled) c++;
         if (elytraControlEnabled) c++;
         if (elytraBounceEnabled) c++;
+        if (elytraRecastEnabled) c++;
         if (autoBoostEnabled) c++;
         if (pitchLockEnabled) c++;
         if (elytraPitchEnabled) c++;
@@ -458,6 +471,8 @@ public final class ModConfig {
         if (parkourEnabled) c++;
         if (guiMoveEnabled) c++;
         if (airFreezeEnabled) c++;
+        if (grimScaffoldEnabled) c++;
+        if (grimAirPlaceEnabled) c++;
         if (autoFastSwimEnabled) c++;
         if (fastSinkEnabled) c++;
         if (fluidSpeedEnabled) c++;
@@ -495,6 +510,7 @@ public final class ModConfig {
         if (portalGuiEnabled) c++;
         if (pearlPhaseEnabled) c++;
         if (globalEventsEnabled) c++;
+        if (visualRangeNotifierEnabled) c++;
         if (xCarryEnabled) c++;
         if (bedrockBreakerEnabled) c++;
         return c;
@@ -528,6 +544,7 @@ public final class ModConfig {
             elytraControlEnabled = getBool(p, "elytraControlEnabled", false);
             elytraControlSpeedBps = clamp(getInt(p, "elytraControlSpeedBps", 25), 10, 60);
             elytraBounceEnabled = getBool(p, "elytraBounceEnabled", false);
+            elytraRecastEnabled = getBool(p, "elytraRecastEnabled", false);
             autoBoostEnabled = getBool(p, "autoBoostEnabled", false);
             pitchLockEnabled = getBool(p, "pitchLockEnabled", false);
             pitchLockAngle = clamp(getInt(p, "pitchLockAngle", 0), -45, 45);
@@ -553,6 +570,8 @@ public final class ModConfig {
             parkourEnabled = getBool(p, "parkourEnabled", false);
             guiMoveEnabled = getBool(p, "guiMoveEnabled", false);
             airFreezeEnabled = false;
+            grimScaffoldEnabled = getBool(p, "grimScaffoldEnabled", false);
+            grimAirPlaceEnabled = getBool(p, "grimAirPlaceEnabled", false);
 
             autoFastSwimEnabled = getBool(p, "autoFastSwimEnabled", false);
             fastSinkEnabled = getBool(p, "fastSinkEnabled", false);
@@ -615,6 +634,7 @@ public final class ModConfig {
             portalGuiEnabled = getBool(p, "portalGuiEnabled", false);
             pearlPhaseEnabled = getBool(p, "pearlPhaseEnabled", false);
             globalEventsEnabled = getBool(p, "globalEventsEnabled", false);
+            visualRangeNotifierEnabled = getBool(p, "visualRangeNotifierEnabled", false);
             xCarryEnabled = getBool(p, "xCarryEnabled", false);
             bedrockBreakerEnabled = getBool(p, "bedrockBreakerEnabled", false);
 
@@ -644,6 +664,7 @@ public final class ModConfig {
         setBool(p, "elytraControlEnabled", elytraControlEnabled);
         setInt(p, "elytraControlSpeedBps", elytraControlSpeedBps);
         setBool(p, "elytraBounceEnabled", elytraBounceEnabled);
+        setBool(p, "elytraRecastEnabled", elytraRecastEnabled);
         setBool(p, "autoBoostEnabled", autoBoostEnabled);
         setBool(p, "pitchLockEnabled", pitchLockEnabled);
         setInt(p, "pitchLockAngle", pitchLockAngle);
@@ -667,6 +688,8 @@ public final class ModConfig {
         setInt(p, "highJumpPercent", highJumpPercent);
         setBool(p, "parkourEnabled", parkourEnabled);
         setBool(p, "guiMoveEnabled", guiMoveEnabled);
+        setBool(p, "grimScaffoldEnabled", grimScaffoldEnabled);
+        setBool(p, "grimAirPlaceEnabled", grimAirPlaceEnabled);
 
         setBool(p, "autoFastSwimEnabled", autoFastSwimEnabled);
         setBool(p, "fastSinkEnabled", fastSinkEnabled);
@@ -728,13 +751,14 @@ public final class ModConfig {
         setBool(p, "portalGuiEnabled", portalGuiEnabled);
         setBool(p, "pearlPhaseEnabled", pearlPhaseEnabled);
         setBool(p, "globalEventsEnabled", globalEventsEnabled);
+        setBool(p, "visualRangeNotifierEnabled", visualRangeNotifierEnabled);
         setBool(p, "xCarryEnabled", xCarryEnabled);
         setBool(p, "bedrockBreakerEnabled", bedrockBreakerEnabled);
 
         try {
             Files.createDirectories(CONFIG_PATH.getParent());
             try (OutputStream out = Files.newOutputStream(CONFIG_PATH)) {
-                p.store(out, "VVVariousTweaks 3.4 Config");
+                p.store(out, "VVVariousTweaks 3.5 Config");
             }
         } catch (IOException ignored) {
         }

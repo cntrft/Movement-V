@@ -185,9 +185,13 @@ public class ConfigScreen extends Screen {
                 false, () -> ModConfig.pitchLockEnabled, () -> ModConfig.pitchLockEnabled = !ModConfig.pitchLockEnabled, pitchSlider);
         this.addRenderableWidget(pitchSlider);
 
-        addToggle(leftX, y + 147, totalW, "Элитры-угол (беск. полёт Pitch40)",
-                "Автоматически меняет угол (+38° / -42°) для бесконечного полёта без фейерверков. Зажмите Shift, чтобы временно снизиться.",
+        addToggle(leftX, y + 147, colW, "Элитры-угол (Pitch40)",
+                "Автоматически меняет угол (+38° / -42°) для бесконечного полёта без фейерверков. Зажмите Shift, чтобы снизиться.",
                 false, () -> ModConfig.elytraPitchEnabled, () -> ModConfig.elytraPitchEnabled = !ModConfig.elytraPitchEnabled);
+
+        addToggle(rightX, y + 147, colW, "ElytraRecast (Grim)",
+                "Grim-совместимое авто-перераскрытие элитр при удержании пробела (без спуфа координат).",
+                false, () -> ModConfig.elytraRecastEnabled, () -> ModConfig.elytraRecastEnabled = !ModConfig.elytraRecastEnabled);
 
         int toggleW = 114;
         FireworkSpeedSlider fwSlider = new FireworkSpeedSlider(leftX + toggleW + 4, y + 168, totalW - toggleW - 4, 20);
@@ -278,6 +282,14 @@ public class ConfigScreen extends Screen {
                 freezeBlocked
         ));
         this.addRenderableWidget(freezeBtn);
+
+        addToggle(leftX, y + 178, colW, "GrimScaffold",
+                "Автоматически подставляет блоки под ноги из хотбара (с поддержкой GrimAirPlace).",
+                false, () -> ModConfig.grimScaffoldEnabled, () -> ModConfig.grimScaffoldEnabled = !ModConfig.grimScaffoldEnabled);
+
+        addToggle(rightX, y + 178, colW, "GrimAirPlace",
+                "Позволяет ставить блоки в воздухе по ПКМ на серверах с GrimAC (через Offhand Swap).",
+                false, () -> ModConfig.grimAirPlaceEnabled, () -> ModConfig.grimAirPlaceEnabled = !ModConfig.grimAirPlaceEnabled);
     }
 
     private void buildFluidTab(int leftX, int rightX, int colW, int totalW, int y) {
@@ -330,8 +342,8 @@ public class ConfigScreen extends Screen {
                 false, () -> ModConfig.noFallEnabled, () -> ModConfig.noFallEnabled = !ModConfig.noFallEnabled);
 
         addToggle(rightX, y + 24, colW, "NoSlow",
-                "Убирает замедление при еде, луке, проходе через паутину, песок душ, мёд и кусты.",
-                true, () -> ModConfig.noSlowEnabled, () -> ModConfig.noSlowEnabled = !ModConfig.noSlowEnabled);
+                "Убирает замедление при еде, луке и в паутине. В режиме GrimAC автоматически использует DutyCycle и Web Bypass.",
+                false, () -> ModConfig.noSlowEnabled, () -> ModConfig.noSlowEnabled = !ModConfig.noSlowEnabled);
 
         addToggle(leftX, y + 48, colW, "Нет скольжения",
                 "Убирает скольжение на обычном, плотном и синем льду (No Slip).",
@@ -358,6 +370,10 @@ public class ConfigScreen extends Screen {
         addToggle(leftX, y + 96, totalW, "Защита друзей от ударов (" + ModConfig.getFriends().size() + ")",
                 "Блокирует случайные удары по друзьям (.friend add/remove/list <ник>).",
                 false, () -> ModConfig.friendProtectEnabled, () -> ModConfig.friendProtectEnabled = !ModConfig.friendProtectEnabled);
+
+        addToggle(leftX, y + 120, totalW, "Радар игроков (VisualRange)",
+                "Оповещает в чат и звуком о каждом игроке, вошедшем в зону прорисовки (с координатами и дистанцией).",
+                false, () -> ModConfig.visualRangeNotifierEnabled, () -> ModConfig.visualRangeNotifierEnabled = !ModConfig.visualRangeNotifierEnabled);
     }
 
     private void buildCombatTab(int leftX, int rightX, int colW, int totalW, int y) {
@@ -723,7 +739,6 @@ public class ConfigScreen extends Screen {
                 || label.equals("Нет коллизии")
                 || label.equals("Без ур. падения")
                 || label.equals("Нет скольжения")
-                || label.equals("Анти-откид.")
                 || label.equals("Пакет-криты");
     }
 

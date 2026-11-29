@@ -94,6 +94,7 @@ public final class MovementFeatures {
         lastAfkYaw = Float.NaN;
         lastAfkPitch = Float.NaN;
         FreeCameraState.reset();
+        GrimModules.reset();
     }
 
     public static boolean isElytraBouncing(LocalPlayer player) {
@@ -545,6 +546,7 @@ public final class MovementFeatures {
         }
 
         BedrockBreaker.tick(player);
+        GrimModules.tick(player);
 
         boolean jumpDown = player.input != null && player.input.keyPresses.jump();
         boolean jumpPressed = jumpDown && !LavaSpoofState.wasJumping;
