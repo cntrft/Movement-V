@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
@@ -14,7 +15,6 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
-import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffects;
@@ -89,6 +89,8 @@ public final class MovementFeatures {
         boatAntiKickTicks = 0;
         hudTicks = 0;
         afkIdleTicks = 0;
+        lastAfkYaw = Float.NaN;
+        lastAfkPitch = Float.NaN;
         FreeCameraState.reset();
     }
 
@@ -110,7 +112,8 @@ public final class MovementFeatures {
     }
 
     /**
-     * TP-Hit (ЛКМ): удар по мобу или игроку на расстоянии 3..16 блоков через пакетный прыжок туда-обратно за 1 тик.
+     * TP-Hit (ЛКМ): удар по мобу или игроку на расстоянии 3..16 блоков
+     * со строгим бюджетом <= 5 пакетов движения за тик (без сброса лимита на сервере).
      */
     public static boolean tryTpHitAttack(Minecraft mc) {
         if (!ModConfig.tpHitEnabled
@@ -159,31 +162,41 @@ public final class MovementFeatures {
             }
         }
 
-        // Ближние удары (<= 3.1 бл.) отдаём ванили
         if (bestTarget == null || bestDistSq <= 9.61) {
             return false;
         }
 
         Vec3 start = player.position();
         Vec3 tpPos = findSafeTpPosNearEntity(player, start, bestTarget);
-        if (tpPos == null || start.distanceToSqr(tpPos) > 324.0) {
+        if (tpPos == null) {
             return false;
         }
 
-        sendTpBurst(player, start, tpPos, false);
+        double distSq = start.distanceToSqr(tpPos);
+        if (distSq > 324.0) {
+            return false;
+        }
 
-        // Если включены Пакет-криты (и не перебиты Супер-откидом), делаем микро-дроп прямо у цели
-        if (ModConfig.packetCriticalsEnabled
+        int statusCount = requiredStatusPackets(distSq);
+        boolean doCrit = ModConfig.packetCriticalsEnabled
                 && !ModConfig.superKnockbackEnabled
+                && statusCount <= 2
                 && player.getAttackStrengthScale(0.5F) > 0.9F
-                && !player.hasEffect(MobEffects.BLINDNESS)) {
-            LavaSpoofState.sendingInternalPacket = true;
-            try {
-                player.connection.send(new ServerboundMovePlayerPacket.Pos(tpPos.x, tpPos.y + 0.0625, tpPos.z, false, false));
-                player.connection.send(new ServerboundMovePlayerPacket.Pos(tpPos.x, tpPos.y, tpPos.z, false, false));
-            } finally {
-                LavaSpoofState.sendingInternalPacket = false;
+                && !player.hasEffect(MobEffects.BLINDNESS);
+
+        // Суммарно всегда <= 5 пакетов движения за тик:
+        // statusCount + (2 Pos без крита ИЛИ 3 Pos с критом) <= 5
+        LavaSpoofState.sendingInternalPacket = true;
+        try {
+            for (int i = 0; i < statusCount; i++) {
+                player.connection.send(new ServerboundMovePlayerPacket.StatusOnly(false, false));
             }
+            if (doCrit) {
+                player.connection.send(new ServerboundMovePlayerPacket.Pos(tpPos.x, tpPos.y + 0.0625, tpPos.z, false, false));
+            }
+            player.connection.send(new ServerboundMovePlayerPacket.Pos(tpPos.x, tpPos.y, tpPos.z, false, false));
+        } finally {
+            LavaSpoofState.sendingInternalPacket = false;
         }
 
         LavaSpoofState.inTpHit = true;
@@ -194,13 +207,21 @@ public final class MovementFeatures {
             LavaSpoofState.inTpHit = false;
         }
 
-        sendTpBurst(player, tpPos, start, player.onGround());
+        LavaSpoofState.sendingInternalPacket = true;
+        try {
+            player.connection.send(new ServerboundMovePlayerPacket.Pos(
+                    start.x, start.y, start.z, player.onGround(), player.horizontalCollision
+            ));
+        } finally {
+            LavaSpoofState.sendingInternalPacket = false;
+        }
+
         tpHitCooldown = 4;
         return true;
     }
 
     /**
-     * TP-Hit (ПКМ): нажатие на рычаги, кнопки, двери, сундуки и другие интерактивные блоки на расстоянии 4.5..16 блоков.
+     * TP-Hit (ПКМ): нажатие на рычаги, кнопки, двери, сундуки и т. п. на расстоянии 4.5..16 блоков (<= 5 пакетов/тик).
      */
     public static boolean tryTpHitInteract(Minecraft mc) {
         if (!ModConfig.tpHitEnabled
@@ -230,7 +251,6 @@ public final class MovementFeatures {
             return false;
         }
 
-        // Обычную дистанцию (<= 4.5 бл.) оставляем ванили
         if (eye.distanceToSqr(blockHit.getLocation()) <= 20.25) {
             return false;
         }
@@ -243,11 +263,25 @@ public final class MovementFeatures {
 
         Vec3 start = player.position();
         Vec3 tpPos = findSafeTpPosNearBlock(player, start, blockHit);
-        if (tpPos == null || start.distanceToSqr(tpPos) > 324.0) {
+        if (tpPos == null) {
             return false;
         }
 
-        sendTpBurst(player, start, tpPos, false);
+        double distSq = start.distanceToSqr(tpPos);
+        if (distSq > 324.0) {
+            return false;
+        }
+
+        int statusCount = requiredStatusPackets(distSq);
+        LavaSpoofState.sendingInternalPacket = true;
+        try {
+            for (int i = 0; i < statusCount; i++) {
+                player.connection.send(new ServerboundMovePlayerPacket.StatusOnly(false, false));
+            }
+            player.connection.send(new ServerboundMovePlayerPacket.Pos(tpPos.x, tpPos.y, tpPos.z, false, false));
+        } finally {
+            LavaSpoofState.sendingInternalPacket = false;
+        }
 
         LavaSpoofState.inTpHit = true;
         try {
@@ -257,9 +291,24 @@ public final class MovementFeatures {
             LavaSpoofState.inTpHit = false;
         }
 
-        sendTpBurst(player, tpPos, start, player.onGround());
+        LavaSpoofState.sendingInternalPacket = true;
+        try {
+            player.connection.send(new ServerboundMovePlayerPacket.Pos(
+                    start.x, start.y, start.z, player.onGround(), player.horizontalCollision
+            ));
+        } finally {
+            LavaSpoofState.sendingInternalPacket = false;
+        }
+
         tpHitCooldown = 4;
         return true;
+    }
+
+    private static int requiredStatusPackets(double distSq) {
+        if (distSq <= 72.25) return 0;
+        if (distSq <= 156.25) return 1;
+        if (distSq <= 260.0) return 2;
+        return 3;
     }
 
     private static Vec3 findSafeTpPosNearEntity(LocalPlayer player, Vec3 start, LivingEntity target) {
@@ -357,29 +406,6 @@ public final class MovementFeatures {
                 || path.equals("beacon")
                 || path.equals("lectern")
                 || path.equals("crafter");
-    }
-
-    private static void sendTpBurst(LocalPlayer player, Vec3 from, Vec3 to, boolean finalOnGround) {
-        LavaSpoofState.sendingInternalPacket = true;
-        try {
-            double distSq = from.distanceToSqr(to);
-            int statusCount;
-            if (distSq <= 72.25) {
-                statusCount = 0;
-            } else if (distSq <= 156.25) {
-                statusCount = 1;
-            } else if (distSq <= 240.25) {
-                statusCount = 2;
-            } else {
-                statusCount = 3;
-            }
-            for (int i = 0; i < statusCount; i++) {
-                player.connection.send(new ServerboundMovePlayerPacket.StatusOnly(false, false));
-            }
-            player.connection.send(new ServerboundMovePlayerPacket.Pos(to.x, to.y, to.z, finalOnGround, false));
-        } finally {
-            LavaSpoofState.sendingInternalPacket = false;
-        }
     }
 
     public static void onAiStepHead(LocalPlayer player) {
@@ -586,12 +612,14 @@ public final class MovementFeatures {
         boolean middlePressed = middleDown && !wasMiddleDown;
         wasMiddleDown = middleDown;
 
+        boolean queuedClick = false;
         if (ModConfig.middleClickExtraEnabled && !screenOpen) {
             while (mc.options.keyPickItem.consumeClick()) {
+                queuedClick = true;
             }
         }
 
-        if (!ModConfig.middleClickExtraEnabled || !middlePressed || screenOpen || mceCooldown > 0) {
+        if (!ModConfig.middleClickExtraEnabled || (!middlePressed && !queuedClick) || screenOpen || mceCooldown > 0) {
             return;
         }
 
@@ -649,7 +677,9 @@ public final class MovementFeatures {
                 player.getInventory().setSelectedSlot(slot);
                 callUseItemInternal(gm, player, InteractionHand.MAIN_HAND);
                 player.getInventory().setSelectedSlot(prevSlot);
-                player.connection.send(new ServerboundSetCarriedItemPacket(prevSlot));
+                if (gm instanceof CarriedItemSync sync) {
+                    sync.vv$syncCarriedItem();
+                }
                 return true;
             }
         }
@@ -1247,6 +1277,11 @@ public final class MovementFeatures {
         if (screen.getFocused() instanceof EditBox) {
             return true;
         }
+        for (GuiEventListener child : screen.children()) {
+            if (child instanceof EditBox box && box.canConsumeInput()) {
+                return true;
+            }
+        }
         String name = screen.getClass().getSimpleName().toLowerCase(Locale.ROOT);
         return name.contains("sign")
                 || name.contains("book")
@@ -1337,10 +1372,13 @@ public final class MovementFeatures {
             return;
         }
 
+        float curYaw = FreeCameraState.active ? FreeCameraState.camYaw : player.getYRot();
+        float curPitch = FreeCameraState.active ? FreeCameraState.camPitch : player.getXRot();
+
         boolean moved = getHorizontalMoveDir(player) != null
                 || (player.input != null && (player.input.keyPresses.jump() || player.input.keyPresses.shift()));
         boolean rotated = !Float.isNaN(lastAfkYaw)
-                && (Math.abs(player.getYRot() - lastAfkYaw) > 0.2F || Math.abs(player.getXRot() - lastAfkPitch) > 0.2F);
+                && (Math.abs(curYaw - lastAfkYaw) > 0.2F || Math.abs(curPitch - lastAfkPitch) > 0.2F);
 
         if (moved || rotated) {
             afkIdleTicks = 0;
@@ -1356,8 +1394,8 @@ public final class MovementFeatures {
             }
         }
 
-        lastAfkYaw = player.getYRot();
-        lastAfkPitch = player.getXRot();
+        lastAfkYaw = curYaw;
+        lastAfkPitch = curPitch;
     }
 
     private static void handleMiniHud(LocalPlayer player) {
