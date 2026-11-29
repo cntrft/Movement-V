@@ -27,6 +27,27 @@ public final class ModConfig {
             0xFF55FF, 0x5555FF, 0xFFAA00, 0xAA55FF, -1
     };
 
+    public static final String[] TRACER_COLOR_NAMES = {
+            "§eДистанция", "§fБелый", "§bГолубой", "§cКрасный", "§aЗелёный",
+            "§eЖёлтый", "§dРозовый", "§7Как подсветка"
+    };
+
+    public static final int[] TRACER_COLOR_VALUES = {
+            -2, 0xFFFFFF, 0x55FFFF, 0xFF5555, 0x55FF55,
+            0xFFFF55, 0xFF55FF, -1
+    };
+
+    public static final String[] MCE_MODE_NAMES = {
+            "Авто (Рак./Пёрл)",
+            "Фейерверк",
+            "Эндер-жемчуг",
+            "Пузырёк опыта",
+            "Взрыв. зелье",
+            "Заряд ветра",
+            "Снежок / Яйцо",
+            "Тотем в левую"
+    };
+
     public static boolean antiMovedWronglyEnabled = false;
 
     // === Элитры ===
@@ -42,6 +63,7 @@ public final class ModConfig {
     public static boolean autoBoostEnabled = false;
     public static boolean pitchLockEnabled = false;
     public static int pitchLockAngle = 0;
+    public static boolean elytraPitchEnabled = false;
     public static boolean noKineticDamageEnabled = false;
     public static boolean autoElytraSwapEnabled = false;
     public static boolean uncapFireworkSpeed = false;
@@ -61,6 +83,7 @@ public final class ModConfig {
     public static boolean highJumpEnabled = false;
     public static int highJumpPercent = 140;
     public static boolean parkourEnabled = false;
+    public static boolean guiMoveEnabled = false;
 
     // === Вода и лава ===
     public static boolean autoFastSwimEnabled = false;
@@ -80,21 +103,26 @@ public final class ModConfig {
     public static boolean noSlipEnabled = false;
     public static boolean antiAfkEnabled = false;
 
-    // === Транспорт, камера и визуал ===
-    public static boolean entitySpeedEnabled = false;
-    public static int entitySpeedPercent = 200;
-    public static boolean entityStepEnabled = false;
-    public static boolean maxHorseJumpEnabled = false;
-    public static boolean boatFlyEnabled = false;
+    // === Визуал ===
     public static boolean hudEnabled = false;
     public static boolean freeThirdPersonEnabled = false;
-    // 15..175° — порог поворота головы и тела за камерой, 180° — полный 360° обзор без поворота
     public static int freeCamFollowAngle = 75;
     public static boolean skipFrontThirdPersonEnabled = false;
     public static boolean playerNamesEnabled = false;
     public static int playerNameScalePercent = 100;
     public static boolean playerGlowEnabled = false;
     public static int playerGlowColorIndex = 0;
+    public static boolean playerTracersEnabled = false;
+    public static int playerTracerColorIndex = 0;
+
+    // === Транспорт и Прочее ===
+    public static boolean entitySpeedEnabled = false;
+    public static int entitySpeedPercent = 200;
+    public static boolean entityStepEnabled = false;
+    public static boolean maxHorseJumpEnabled = false;
+    public static boolean boatFlyEnabled = false;
+    public static boolean middleClickExtraEnabled = false;
+    public static int middleClickMode = 0;
 
     static {
         load();
@@ -121,6 +149,36 @@ public final class ModConfig {
 
     public static String getGlowColorName() {
         return GLOW_COLOR_NAMES[clamp(playerGlowColorIndex, 0, GLOW_COLOR_NAMES.length - 1)];
+    }
+
+    public static void cycleTracerColor() {
+        playerTracerColorIndex = (playerTracerColorIndex + 1) % TRACER_COLOR_VALUES.length;
+    }
+
+    public static String getTracerColorName() {
+        return TRACER_COLOR_NAMES[clamp(playerTracerColorIndex, 0, TRACER_COLOR_NAMES.length - 1)];
+    }
+
+    public static int resolveTracerColorRgb(double distance, int teamColor) {
+        int val = TRACER_COLOR_VALUES[clamp(playerTracerColorIndex, 0, TRACER_COLOR_VALUES.length - 1)];
+        if (val == -2) {
+            if (distance < 20.0) return 0xFF4444;
+            if (distance < 50.0) return 0xFFFF55;
+            return 0x55FF55;
+        }
+        if (val == -1) {
+            int glow = getGlowColorRgb();
+            return glow >= 0 ? glow : (teamColor >= 0 ? teamColor : 0xFFFFFF);
+        }
+        return val;
+    }
+
+    public static void cycleMiddleClickMode() {
+        middleClickMode = (middleClickMode + 1) % MCE_MODE_NAMES.length;
+    }
+
+    public static String getMiddleClickModeName() {
+        return MCE_MODE_NAMES[clamp(middleClickMode, 0, MCE_MODE_NAMES.length - 1)];
     }
 
     public static void enforceAntiMovedWrongly() {
@@ -164,6 +222,7 @@ public final class ModConfig {
         elytraBounceEnabled = false;
         autoBoostEnabled = false;
         pitchLockEnabled = false;
+        elytraPitchEnabled = false;
         noKineticDamageEnabled = false;
         autoElytraSwapEnabled = false;
         uncapFireworkSpeed = false;
@@ -179,6 +238,7 @@ public final class ModConfig {
         reverseStepEnabled = false;
         highJumpEnabled = false;
         parkourEnabled = false;
+        guiMoveEnabled = false;
 
         autoFastSwimEnabled = false;
         fastSinkEnabled = false;
@@ -194,15 +254,18 @@ public final class ModConfig {
         noSlipEnabled = false;
         antiAfkEnabled = false;
 
-        entitySpeedEnabled = false;
-        entityStepEnabled = false;
-        maxHorseJumpEnabled = false;
-        boatFlyEnabled = false;
         hudEnabled = false;
         freeThirdPersonEnabled = false;
         skipFrontThirdPersonEnabled = false;
         playerNamesEnabled = false;
         playerGlowEnabled = false;
+        playerTracersEnabled = false;
+
+        entitySpeedEnabled = false;
+        entityStepEnabled = false;
+        maxHorseJumpEnabled = false;
+        boatFlyEnabled = false;
+        middleClickExtraEnabled = false;
         FreeCameraState.reset();
     }
 
@@ -215,6 +278,7 @@ public final class ModConfig {
         noCollisionEnabled = true;
         noJumpDelayEnabled = true;
         fastClimbEnabled = true;
+        guiMoveEnabled = true;
         uncapFireworkSpeed = true;
         maxFireworkSpeedBps = 15;
         if (antiMovedWronglyEnabled) enforceAntiMovedWrongly();
@@ -262,6 +326,7 @@ public final class ModConfig {
         if (elytraBounceEnabled) c++;
         if (autoBoostEnabled) c++;
         if (pitchLockEnabled) c++;
+        if (elytraPitchEnabled) c++;
         if (noKineticDamageEnabled) c++;
         if (autoElytraSwapEnabled) c++;
         if (uncapFireworkSpeed) c++;
@@ -276,6 +341,7 @@ public final class ModConfig {
         if (reverseStepEnabled) c++;
         if (highJumpEnabled) c++;
         if (parkourEnabled) c++;
+        if (guiMoveEnabled) c++;
         if (autoFastSwimEnabled) c++;
         if (fastSinkEnabled) c++;
         if (fluidSpeedEnabled) c++;
@@ -288,15 +354,17 @@ public final class ModConfig {
         if (noSlowEnabled) c++;
         if (noSlipEnabled) c++;
         if (antiAfkEnabled) c++;
-        if (entitySpeedEnabled) c++;
-        if (entityStepEnabled) c++;
-        if (maxHorseJumpEnabled) c++;
-        if (boatFlyEnabled) c++;
         if (hudEnabled) c++;
         if (freeThirdPersonEnabled) c++;
         if (skipFrontThirdPersonEnabled) c++;
         if (playerNamesEnabled) c++;
         if (playerGlowEnabled) c++;
+        if (playerTracersEnabled) c++;
+        if (entitySpeedEnabled) c++;
+        if (entityStepEnabled) c++;
+        if (maxHorseJumpEnabled) c++;
+        if (boatFlyEnabled) c++;
+        if (middleClickExtraEnabled) c++;
         return c;
     }
 
@@ -321,6 +389,7 @@ public final class ModConfig {
             autoBoostEnabled = getBool(p, "autoBoostEnabled");
             pitchLockEnabled = getBool(p, "pitchLockEnabled");
             pitchLockAngle = clamp(getInt(p, "pitchLockAngle", 0), -45, 45);
+            elytraPitchEnabled = getBool(p, "elytraPitchEnabled");
             noKineticDamageEnabled = getBool(p, "noKineticDamageEnabled");
             autoElytraSwapEnabled = getBool(p, "autoElytraSwapEnabled");
             uncapFireworkSpeed = getBool(p, "uncapFireworkSpeed");
@@ -340,6 +409,7 @@ public final class ModConfig {
             highJumpEnabled = getBool(p, "highJumpEnabled");
             highJumpPercent = clamp(getInt(p, "highJumpPercent", 140), 100, 250);
             parkourEnabled = getBool(p, "parkourEnabled");
+            guiMoveEnabled = getBool(p, "guiMoveEnabled");
 
             autoFastSwimEnabled = getBool(p, "autoFastSwimEnabled");
             fastSinkEnabled = getBool(p, "fastSinkEnabled");
@@ -357,11 +427,6 @@ public final class ModConfig {
             noSlipEnabled = getBool(p, "noSlipEnabled");
             antiAfkEnabled = getBool(p, "antiAfkEnabled");
 
-            entitySpeedEnabled = getBool(p, "entitySpeedEnabled");
-            entitySpeedPercent = clamp(getInt(p, "entitySpeedPercent", 200), 100, 400);
-            entityStepEnabled = getBool(p, "entityStepEnabled");
-            maxHorseJumpEnabled = getBool(p, "maxHorseJumpEnabled");
-            boatFlyEnabled = getBool(p, "boatFlyEnabled");
             hudEnabled = getBool(p, "hudEnabled");
             freeThirdPersonEnabled = getBool(p, "freeThirdPersonEnabled");
             freeCamFollowAngle = clamp(getInt(p, "freeCamFollowAngle", 75), 15, 180);
@@ -370,6 +435,16 @@ public final class ModConfig {
             playerNameScalePercent = clamp(getInt(p, "playerNameScalePercent", 100), 50, 200);
             playerGlowEnabled = getBool(p, "playerGlowEnabled");
             playerGlowColorIndex = clamp(getInt(p, "playerGlowColorIndex", 0), 0, GLOW_COLOR_VALUES.length - 1);
+            playerTracersEnabled = getBool(p, "playerTracersEnabled");
+            playerTracerColorIndex = clamp(getInt(p, "playerTracerColorIndex", 0), 0, TRACER_COLOR_VALUES.length - 1);
+
+            entitySpeedEnabled = getBool(p, "entitySpeedEnabled");
+            entitySpeedPercent = clamp(getInt(p, "entitySpeedPercent", 200), 100, 400);
+            entityStepEnabled = getBool(p, "entityStepEnabled");
+            maxHorseJumpEnabled = getBool(p, "maxHorseJumpEnabled");
+            boatFlyEnabled = getBool(p, "boatFlyEnabled");
+            middleClickExtraEnabled = getBool(p, "middleClickExtraEnabled");
+            middleClickMode = clamp(getInt(p, "middleClickMode", 0), 0, MCE_MODE_NAMES.length - 1);
 
             if (antiMovedWronglyEnabled) {
                 enforceAntiMovedWrongly();
@@ -394,6 +469,7 @@ public final class ModConfig {
         setBool(p, "autoBoostEnabled", autoBoostEnabled);
         setBool(p, "pitchLockEnabled", pitchLockEnabled);
         setInt(p, "pitchLockAngle", pitchLockAngle);
+        setBool(p, "elytraPitchEnabled", elytraPitchEnabled);
         setBool(p, "noKineticDamageEnabled", noKineticDamageEnabled);
         setBool(p, "autoElytraSwapEnabled", autoElytraSwapEnabled);
         setBool(p, "uncapFireworkSpeed", uncapFireworkSpeed);
@@ -412,6 +488,7 @@ public final class ModConfig {
         setBool(p, "highJumpEnabled", highJumpEnabled);
         setInt(p, "highJumpPercent", highJumpPercent);
         setBool(p, "parkourEnabled", parkourEnabled);
+        setBool(p, "guiMoveEnabled", guiMoveEnabled);
 
         setBool(p, "autoFastSwimEnabled", autoFastSwimEnabled);
         setBool(p, "fastSinkEnabled", fastSinkEnabled);
@@ -429,11 +506,6 @@ public final class ModConfig {
         setBool(p, "noSlipEnabled", noSlipEnabled);
         setBool(p, "antiAfkEnabled", antiAfkEnabled);
 
-        setBool(p, "entitySpeedEnabled", entitySpeedEnabled);
-        setInt(p, "entitySpeedPercent", entitySpeedPercent);
-        setBool(p, "entityStepEnabled", entityStepEnabled);
-        setBool(p, "maxHorseJumpEnabled", maxHorseJumpEnabled);
-        setBool(p, "boatFlyEnabled", boatFlyEnabled);
         setBool(p, "hudEnabled", hudEnabled);
         setBool(p, "freeThirdPersonEnabled", freeThirdPersonEnabled);
         setInt(p, "freeCamFollowAngle", freeCamFollowAngle);
@@ -442,11 +514,21 @@ public final class ModConfig {
         setInt(p, "playerNameScalePercent", playerNameScalePercent);
         setBool(p, "playerGlowEnabled", playerGlowEnabled);
         setInt(p, "playerGlowColorIndex", playerGlowColorIndex);
+        setBool(p, "playerTracersEnabled", playerTracersEnabled);
+        setInt(p, "playerTracerColorIndex", playerTracerColorIndex);
+
+        setBool(p, "entitySpeedEnabled", entitySpeedEnabled);
+        setInt(p, "entitySpeedPercent", entitySpeedPercent);
+        setBool(p, "entityStepEnabled", entityStepEnabled);
+        setBool(p, "maxHorseJumpEnabled", maxHorseJumpEnabled);
+        setBool(p, "boatFlyEnabled", boatFlyEnabled);
+        setBool(p, "middleClickExtraEnabled", middleClickExtraEnabled);
+        setInt(p, "middleClickMode", middleClickMode);
 
         try {
             Files.createDirectories(CONFIG_PATH.getParent());
             try (OutputStream out = Files.newOutputStream(CONFIG_PATH)) {
-                p.store(out, "Movement V 2.5 Config");
+                p.store(out, "Movement V 2.6 Config");
             }
         } catch (IOException ignored) {
         }
