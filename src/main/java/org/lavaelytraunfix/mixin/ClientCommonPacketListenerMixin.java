@@ -87,6 +87,7 @@ public abstract class ClientCommonPacketListenerMixin {
         if (ModConfig.noHungerEnabled && move.isOnGround()) {
             if (player.isFallFlying()
                     || LavaSpoofState.elytraLandGraceTicks > 0
+                    || org.lavaelytraunfix.MovementFeatures.isElytraBouncing(player)
                     || player.isInWater()
                     || player.isInLava()
                     || player.onClimbable()
