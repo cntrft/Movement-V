@@ -44,8 +44,23 @@ public abstract class LocalPlayerMixin {
             LavaSpoofState.reset();
             LavaSpoofState.resetNoHungerTracking();
             org.lavaelytraunfix.BlinkState.abort();
+            org.lavaelytraunfix.AirFreezeState.disable();
+            org.lavaelytraunfix.BedrockBreaker.reset();
             org.lavaelytraunfix.NameTagState.PLAYER_TAGS.clear();
             MovementFeatures.resetCounters();
+        }
+
+        // Air Freeze: удерживаем игрока в воздухе, но автоматически отключаем при телепорте (хорус / жемчуг)
+        if (org.lavaelytraunfix.AirFreezeState.active) {
+            if (!ModConfig.airFreezeEnabled
+                    || ModConfig.antiMovedWronglyEnabled
+                    || player.position().distanceToSqr(org.lavaelytraunfix.AirFreezeState.freezePos) > 4.0) {
+                org.lavaelytraunfix.AirFreezeState.disable();
+            } else {
+                holdPlayerAt(player, org.lavaelytraunfix.AirFreezeState.freezePos);
+                ci.cancel();
+                return;
+            }
         }
 
         // Трекеры NoHunger
@@ -322,6 +337,59 @@ public abstract class LocalPlayerMixin {
 
             default -> LavaSpoofState.reset();
         }
+
+        case RIPTIDE_GOING -> {
+                if (isTeleportedAway(player) || !player.isUsingItem()) {
+                    LavaSpoofState.reset();
+                    return;
+                }
+                holdPlayerAt(player, LavaSpoofState.startPos);
+                sendMoveStep(player, LavaSpoofState.startPos, LavaSpoofState.riptideWaterPos);
+                LavaSpoofState.lastSentPos = LavaSpoofState.riptideWaterPos;
+                LavaSpoofState.phase = LavaSpoofState.Phase.RIPTIDE_HOLD;
+                LavaSpoofState.waitTicks = ModConfig.holdTicks;
+                ci.cancel();
+            }
+
+            case RIPTIDE_HOLD -> {
+                if (isTeleportedAway(player) || !player.isUsingItem()) {
+                    sendMoveStep(player, LavaSpoofState.lastSentPos, LavaSpoofState.startPos);
+                    LavaSpoofState.reset();
+                    return;
+                }
+                holdPlayerAt(player, LavaSpoofState.startPos);
+                if (LavaSpoofState.waitTicks > 0) {
+                    LavaSpoofState.waitTicks--;
+                    sendPos(player, LavaSpoofState.riptideWaterPos);
+                    ci.cancel();
+                    return;
+                }
+
+                // Сервер уже обновил wasTouchingWater = true -> отпускаем трезубец и возвращаемся на сушу с рывком
+                LavaSpoofState.sendingInternalRelease = true;
+                LavaSpoofState.spoofInWaterForRiptide = true;
+                try {
+                    Minecraft mc = Minecraft.getInstance();
+                    if (mc.gameMode != null) {
+                        mc.gameMode.releaseUsingItem(player);
+                    }
+                } finally {
+                    LavaSpoofState.spoofInWaterForRiptide = false;
+                    LavaSpoofState.sendingInternalRelease = false;
+                }
+
+                Vec3 launchVel = player.getDeltaMovement();
+                Vec3 returnPos = liftOffFloorIfNeeded(player, LavaSpoofState.startPos);
+                sendMoveStep(player, LavaSpoofState.riptideWaterPos, returnPos);
+
+                player.setPos(returnPos.x, returnPos.y, returnPos.z);
+                player.setDeltaMovement(launchVel);
+                player.setOnGround(false);
+                player.resetFallDistance();
+
+                LavaSpoofState.reset();
+                ci.cancel();
+            }
     }
 
     @Inject(method = "sendPosition", at = @At("TAIL"))
