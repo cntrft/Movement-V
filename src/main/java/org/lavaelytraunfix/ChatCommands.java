@@ -1,5 +1,7 @@
 package org.lavaelytraunfix;
 
+import com.mojang.brigadier.suggestion.Suggestions;
+import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
@@ -14,6 +16,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 
 public final class ChatCommands {
@@ -22,7 +25,89 @@ public final class ChatCommands {
     private static Consumer<Component> chatSender = null;
     private static Consumer<Component> overlaySender = null;
 
+    private static final String[] ALL_COMMANDS = {
+            ".vt", ".help", ".safe", ".off", ".friend", ".bind", ".binds", ".profile",
+            ".aura", ".ca", ".surround", ".blocker", ".am", ".sm", ".trigger", ".ks",
+            ".spear", ".anchor", ".holesnap", ".windhop", ".rocket",
+            ".bt", ".snaptap", ".xp", ".resync", ".tps", ".pops",
+            ".blink", ".freeze", ".bb", ".phase", ".vclip", ".hclip", ".speed"
+    };
+
     private ChatCommands() {}
+
+    /**
+     * Живые автоподсказки для CommandSuggestionsMixin (Tab-дополнение всех "." команд).
+     */
+    public static CompletableFuture<Suggestions> complete(String fullInput, int cursor) {
+        if (fullInput == null || !fullInput.startsWith(".")) {
+            return Suggestions.empty();
+        }
+        int safeCursor = Math.max(0, Math.min(cursor, fullInput.length()));
+        String prefixToCursor = fullInput.substring(0, safeCursor);
+
+        int lastSpace = prefixToCursor.lastIndexOf(' ');
+        if (lastSpace < 0) {
+            SuggestionsBuilder builder = new SuggestionsBuilder(prefixToCursor, 0);
+            String typed = prefixToCursor.toLowerCase(Locale.ROOT);
+            for (String cmd : ALL_COMMANDS) {
+                if (cmd.startsWith(typed)) {
+                    builder.suggest(cmd);
+                }
+            }
+            return builder.buildFuture();
+        }
+
+        String[] parts = prefixToCursor.split("\s+", -1);
+        String cmd = parts[0].toLowerCase(Locale.ROOT);
+        String currentToken = parts[parts.length - 1].toLowerCase(Locale.ROOT);
+        int argStart = lastSpace + 1;
+        SuggestionsBuilder builder = new SuggestionsBuilder(prefixToCursor, argStart);
+
+        if (parts.length == 2) {
+            switch (cmd) {
+                case ".friend", ".f" -> suggestFiltered(builder, currentToken, "add", "remove", "list", "clear");
+                case ".profile", ".cfg", ".config" -> suggestFiltered(builder, currentToken, "save", "load", "del", "list");
+                case ".vclip" -> suggestFiltered(builder, currentToken, "up", "down", "5", "-5");
+                case ".hclip", ".dash" -> suggestFiltered(builder, currentToken, "3", "5", "10");
+                case ".speed" -> suggestFiltered(builder, currentToken, "33", "50", "80", "max");
+                case ".bind" -> {
+                    for (BindManager.ModuleBind mb : BindManager.getAllModules()) {
+                        if (mb.id.startsWith(currentToken)) {
+                            builder.suggest(mb.id);
+                        }
+                    }
+                }
+                default -> {}
+            }
+        } else if (parts.length == 3) {
+            String sub = parts[1].toLowerCase(Locale.ROOT);
+            if ((cmd.equals(".profile") || cmd.equals(".cfg") || cmd.equals(".config"))
+                    && (sub.equals("load") || sub.equals("del") || sub.equals("delete"))) {
+                for (String p : ProfileManager.listProfiles()) {
+                    if (p.toLowerCase(Locale.ROOT).startsWith(currentToken)) {
+                        builder.suggest(p);
+                    }
+                }
+            } else if ((cmd.equals(".friend") || cmd.equals(".f")) && (sub.equals("remove") || sub.equals("del"))) {
+                for (String f : ModConfig.getFriends()) {
+                    if (f.toLowerCase(Locale.ROOT).startsWith(currentToken)) {
+                        builder.suggest(f);
+                    }
+                }
+            } else if (cmd.equals(".bind")) {
+                suggestFiltered(builder, currentToken, "none", "r", "f", "v", "x", "c", "g", "mb4", "mb5");
+            }
+        }
+        return builder.buildFuture();
+    }
+
+    private static void suggestFiltered(SuggestionsBuilder builder, String typed, String... options) {
+        for (String opt : options) {
+            if (opt.startsWith(typed)) {
+                builder.suggest(opt);
+            }
+        }
+    }
 
     public static boolean handle(String rawMessage) {
         if (rawMessage == null || !rawMessage.startsWith(".")) {
@@ -133,6 +218,31 @@ public final class ChatCommands {
                 return true;
             }
 
+            case ".spear", ".spearkill" -> {
+                SpearKill.toggle();
+                return true;
+            }
+
+            case ".anchor", ".anchoraura" -> {
+                AnchorAura.toggle();
+                return true;
+            }
+
+            case ".holesnap", ".hs" -> {
+                HoleSnap.toggle();
+                return true;
+            }
+
+            case ".windhop", ".wind" -> {
+                AutoWindCharge.toggle();
+                return true;
+            }
+
+            case ".rocket", ".rocketextender" -> {
+                RocketExtender.toggle();
+                return true;
+            }
+
             case ".xp", ".autoxp", ".mend" -> {
                 AutoXP.toggle();
                 return true;
@@ -237,6 +347,7 @@ public final class ChatCommands {
                 feedback("§e.ca §7— вкл/выкл CrystalAura");
                 feedback("§e.surround §7— Surround  |  §e.blocker §7— Blocker  |  §e.am §7— AutoMine  |  §e.sm §7— SpeedMine");
                 feedback("§e.trigger §7— TriggerBot  |  §e.ks §7— KeepSprint  |  §e.bt §7— Backtrack  |  §e.xp §7— AutoXP");
+                feedback("§e.spear §7— SpearKill  |  §e.anchor §7— AnchorAura  |  §e.holesnap §7— HoleSnap  |  §e.windhop §7— WindHop  |  §e.rocket §7— RocketExtender");
                 feedback("§e.resync §7— ресинк инвентаря  |  §e.tps §7— TPS сервера  |  §e.pops §7— счётчик тотемов");
                 feedback("§e.profile <save | load | del | list> [имя] §7— пользовательские профили");
                 feedback("§e.bind <модуль> <клавиша | none> §7— назначить/снять бинд (список: §e.binds§7)");

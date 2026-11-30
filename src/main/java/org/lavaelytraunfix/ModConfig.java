@@ -117,6 +117,10 @@ public final class ModConfig {
     public static int elytraReplaceDurability = 15;
     public static boolean uncapFireworkSpeed = false;
     public static int maxFireworkSpeedBps = 50;
+    public static boolean rocketExtenderEnabled = false;
+    public static int rocketExtenderTimeoutSec = 15;
+    public static boolean rocketExtenderHold = false;
+    public static boolean elytraRecastEnabled = false;
 
     // === Движение ===
     public static boolean alwaysSprintEnabled = false;
@@ -198,6 +202,7 @@ public final class ModConfig {
     public static boolean superKbLegit = true;
     public static boolean maceSmashEnabled = false;
     public static int maceSmashHeight = 16;
+    public static boolean maceElytraSwap = true;
     public static boolean tpHitEnabled = false;
     public static int tpHitRange = 12;
     public static boolean bowPearlBombEnabled = false;
@@ -280,6 +285,37 @@ public final class ModConfig {
     public static boolean noMissCooldownEnabled = false;
     public static boolean noMissRemoveDelay = true;
     public static boolean noMissCancelAirSwing = false;
+
+    // === 4.5.0: 26.3-механики и Тактический PvP ===
+    public static boolean spearKillEnabled = false;
+    public static int spearMaxRange = 45;
+    public static int spearMaxSpeedTenths = 70;
+    public static boolean spearBoostMode = false;
+
+    public static boolean windHopEnabled = false;
+    public static boolean windHopHorizontal = true;
+    public static int windHopPitch = 72;
+
+    public static boolean anchorAuraEnabled = false;
+    public static int anchorRangeTenths = 44;
+    public static int anchorMinDmg = 6;
+    public static int anchorMaxSelfDmg = 10;
+    public static int anchorDelayTicks = 1;
+    public static boolean anchorRotate = true;
+
+    public static boolean holeSnapEnabled = false;
+    public static int holeSnapRange = 5;
+    public static boolean holeSnapAutoDisable = true;
+
+    public static boolean autoTrapEnabled = false;
+    public static boolean selfTrapEnabled = false;
+    public static boolean holeFillerEnabled = false;
+    public static boolean antiPhaseEnabled = false;
+    public static boolean antiPearlEnabled = false;
+
+    public static boolean autoBowReleaseEnabled = false;
+    public static int autoBowChargeTicks = 6;
+    public static boolean autoBowCrossbow = true;
 
     // === Backtrack (LiquidBounce) ===
     public static boolean backtrackEnabled = false;
@@ -485,6 +521,8 @@ public final class ModConfig {
         tpHitEnabled = false;
         bowPearlBombEnabled = false;
         blinkEnabled = false;
+        spearKillEnabled = false;
+        rocketExtenderEnabled = false;
 
         entitySpeedEnabled = false;
         entityStepEnabled = false;
@@ -508,6 +546,8 @@ public final class ModConfig {
         autoElytraSwapEnabled = false;
         elytraReplaceEnabled = false;
         uncapFireworkSpeed = false;
+        rocketExtenderEnabled = false;
+        elytraRecastEnabled = false;
 
         alwaysSprintEnabled = false;
         noJumpDelayEnabled = false;
@@ -562,6 +602,16 @@ public final class ModConfig {
         triggerBotEnabled = false;
         keepSprintEnabled = false;
         noMissCooldownEnabled = false;
+        spearKillEnabled = false;
+        windHopEnabled = false;
+        anchorAuraEnabled = false;
+        holeSnapEnabled = false;
+        autoTrapEnabled = false;
+        selfTrapEnabled = false;
+        holeFillerEnabled = false;
+        antiPhaseEnabled = false;
+        antiPearlEnabled = false;
+        autoBowReleaseEnabled = false;
         backtrackEnabled = false;
 
         hudEnabled = false;
@@ -602,6 +652,13 @@ public final class ModConfig {
         AutoMine.reset();
         TriggerBot.reset();
         KeepSprint.reset();
+        SpearKill.reset();
+        AutoWindCharge.reset();
+        RocketExtender.endExtension();
+        AnchorAura.reset();
+        HoleSnap.reset();
+        TacticalTrap.reset();
+        AutoBowRelease.reset();
         PacketRateLimiter.reset();
         AutoEat.reset();
         AutoArmor.reset();
@@ -635,6 +692,8 @@ public final class ModConfig {
         if (autoElytraSwapEnabled) c++;
         if (elytraReplaceEnabled) c++;
         if (uncapFireworkSpeed) c++;
+        if (rocketExtenderEnabled) c++;
+        if (elytraRecastEnabled) c++;
         if (alwaysSprintEnabled) c++;
         if (noJumpDelayEnabled) c++;
         if (safeWalkEnabled) c++;
@@ -685,6 +744,16 @@ public final class ModConfig {
         if (triggerBotEnabled) c++;
         if (keepSprintEnabled) c++;
         if (noMissCooldownEnabled) c++;
+        if (spearKillEnabled) c++;
+        if (windHopEnabled) c++;
+        if (anchorAuraEnabled) c++;
+        if (holeSnapEnabled) c++;
+        if (autoTrapEnabled) c++;
+        if (selfTrapEnabled) c++;
+        if (holeFillerEnabled) c++;
+        if (antiPhaseEnabled) c++;
+        if (antiPearlEnabled) c++;
+        if (autoBowReleaseEnabled) c++;
         if (backtrackEnabled) c++;
         if (hudEnabled) c++;
         if (freeThirdPersonEnabled) c++;
@@ -743,6 +812,10 @@ public final class ModConfig {
         uncapFireworkSpeed = getBool(p, "uncapFireworkSpeed", false);
         int fw = getInt(p, "maxFireworkSpeedBps", 50);
         maxFireworkSpeedBps = fw <= 0 ? 0 : clamp(fw, MIN_FIREWORK_BPS, MAX_FIREWORK_BPS);
+        rocketExtenderEnabled = getBool(p, "rocketExtenderEnabled", false);
+        rocketExtenderTimeoutSec = clamp(getInt(p, "rocketExtenderTimeoutSec", 15), 3, 55);
+        rocketExtenderHold = getBool(p, "rocketExtenderHold", false);
+        elytraRecastEnabled = getBool(p, "elytraRecastEnabled", false);
 
         alwaysSprintEnabled = getBool(p, "alwaysSprintEnabled", false);
         noJumpDelayEnabled = getBool(p, "noJumpDelayEnabled", false);
@@ -820,6 +893,7 @@ public final class ModConfig {
         superKbLegit = getBool(p, "superKbLegit", true);
         maceSmashEnabled = getBool(p, "maceSmashEnabled", false);
         maceSmashHeight = clamp(getInt(p, "maceSmashHeight", 16), 5, 19);
+        maceElytraSwap = getBool(p, "maceElytraSwap", true);
         tpHitEnabled = getBool(p, "tpHitEnabled", false);
         tpHitRange = clamp(getInt(p, "tpHitRange", 12), 5, 16);
         bowPearlBombEnabled = getBool(p, "bowPearlBombEnabled", false);
@@ -897,6 +971,36 @@ public final class ModConfig {
         noMissCooldownEnabled = getBool(p, "noMissCooldownEnabled", false);
         noMissRemoveDelay = getBool(p, "noMissRemoveDelay", true);
         noMissCancelAirSwing = getBool(p, "noMissCancelAirSwing", false);
+
+        spearKillEnabled = getBool(p, "spearKillEnabled", false);
+        spearMaxRange = clamp(getInt(p, "spearMaxRange", 45), 6, 120);
+        spearMaxSpeedTenths = clamp(getInt(p, "spearMaxSpeedTenths", 70), 20, 100);
+        spearBoostMode = getBool(p, "spearBoostMode", false);
+
+        windHopEnabled = getBool(p, "windHopEnabled", false);
+        windHopHorizontal = getBool(p, "windHopHorizontal", true);
+        windHopPitch = clamp(getInt(p, "windHopPitch", 72), 55, 90);
+
+        anchorAuraEnabled = getBool(p, "anchorAuraEnabled", false);
+        anchorRangeTenths = clamp(getInt(p, "anchorRangeTenths", 44), 25, 55);
+        anchorMinDmg = clamp(getInt(p, "anchorMinDmg", 6), 1, 36);
+        anchorMaxSelfDmg = clamp(getInt(p, "anchorMaxSelfDmg", 10), 1, 36);
+        anchorDelayTicks = clamp(getInt(p, "anchorDelayTicks", 1), 0, 8);
+        anchorRotate = getBool(p, "anchorRotate", true);
+
+        holeSnapEnabled = getBool(p, "holeSnapEnabled", false);
+        holeSnapRange = clamp(getInt(p, "holeSnapRange", 5), 2, 8);
+        holeSnapAutoDisable = getBool(p, "holeSnapAutoDisable", true);
+
+        autoTrapEnabled = getBool(p, "autoTrapEnabled", false);
+        selfTrapEnabled = getBool(p, "selfTrapEnabled", false);
+        holeFillerEnabled = getBool(p, "holeFillerEnabled", false);
+        antiPhaseEnabled = getBool(p, "antiPhaseEnabled", false);
+        antiPearlEnabled = getBool(p, "antiPearlEnabled", false);
+
+        autoBowReleaseEnabled = getBool(p, "autoBowReleaseEnabled", false);
+        autoBowChargeTicks = clamp(getInt(p, "autoBowChargeTicks", 6), 3, 20);
+        autoBowCrossbow = getBool(p, "autoBowCrossbow", true);
         backtrackEnabled = getBool(p, "backtrackEnabled", false);
         backtrackDelayMs = clamp(getInt(p, "backtrackDelayMs", 120), 20, 350);
         backtrackRangeTenths = clamp(getInt(p, "backtrackRangeTenths", 35), 20, 60);
@@ -1006,6 +1110,10 @@ public final class ModConfig {
         setInt(p, "elytraReplaceDurability", elytraReplaceDurability);
         setBool(p, "uncapFireworkSpeed", uncapFireworkSpeed);
         setInt(p, "maxFireworkSpeedBps", maxFireworkSpeedBps);
+        setBool(p, "rocketExtenderEnabled", rocketExtenderEnabled);
+        setInt(p, "rocketExtenderTimeoutSec", rocketExtenderTimeoutSec);
+        setBool(p, "rocketExtenderHold", rocketExtenderHold);
+        setBool(p, "elytraRecastEnabled", elytraRecastEnabled);
 
         setBool(p, "alwaysSprintEnabled", alwaysSprintEnabled);
         setBool(p, "noJumpDelayEnabled", noJumpDelayEnabled);
@@ -1082,6 +1190,7 @@ public final class ModConfig {
         setBool(p, "superKbLegit", superKbLegit);
         setBool(p, "maceSmashEnabled", maceSmashEnabled);
         setInt(p, "maceSmashHeight", maceSmashHeight);
+        setBool(p, "maceElytraSwap", maceElytraSwap);
         setBool(p, "tpHitEnabled", tpHitEnabled);
         setInt(p, "tpHitRange", tpHitRange);
         setBool(p, "bowPearlBombEnabled", bowPearlBombEnabled);
@@ -1158,6 +1267,36 @@ public final class ModConfig {
         setBool(p, "noMissCooldownEnabled", noMissCooldownEnabled);
         setBool(p, "noMissRemoveDelay", noMissRemoveDelay);
         setBool(p, "noMissCancelAirSwing", noMissCancelAirSwing);
+
+        setBool(p, "spearKillEnabled", spearKillEnabled);
+        setInt(p, "spearMaxRange", spearMaxRange);
+        setInt(p, "spearMaxSpeedTenths", spearMaxSpeedTenths);
+        setBool(p, "spearBoostMode", spearBoostMode);
+
+        setBool(p, "windHopEnabled", windHopEnabled);
+        setBool(p, "windHopHorizontal", windHopHorizontal);
+        setInt(p, "windHopPitch", windHopPitch);
+
+        setBool(p, "anchorAuraEnabled", anchorAuraEnabled);
+        setInt(p, "anchorRangeTenths", anchorRangeTenths);
+        setInt(p, "anchorMinDmg", anchorMinDmg);
+        setInt(p, "anchorMaxSelfDmg", anchorMaxSelfDmg);
+        setInt(p, "anchorDelayTicks", anchorDelayTicks);
+        setBool(p, "anchorRotate", anchorRotate);
+
+        setBool(p, "holeSnapEnabled", holeSnapEnabled);
+        setInt(p, "holeSnapRange", holeSnapRange);
+        setBool(p, "holeSnapAutoDisable", holeSnapAutoDisable);
+
+        setBool(p, "autoTrapEnabled", autoTrapEnabled);
+        setBool(p, "selfTrapEnabled", selfTrapEnabled);
+        setBool(p, "holeFillerEnabled", holeFillerEnabled);
+        setBool(p, "antiPhaseEnabled", antiPhaseEnabled);
+        setBool(p, "antiPearlEnabled", antiPearlEnabled);
+
+        setBool(p, "autoBowReleaseEnabled", autoBowReleaseEnabled);
+        setInt(p, "autoBowChargeTicks", autoBowChargeTicks);
+        setBool(p, "autoBowCrossbow", autoBowCrossbow);
         setBool(p, "backtrackEnabled", backtrackEnabled);
         setInt(p, "backtrackDelayMs", backtrackDelayMs);
         setInt(p, "backtrackRangeTenths", backtrackRangeTenths);
@@ -1302,7 +1441,7 @@ public final class ModConfig {
         try {
             Files.createDirectories(CONFIG_PATH.getParent());
             try (OutputStream out = Files.newOutputStream(CONFIG_PATH)) {
-                p.store(out, "VVVariousTweaks 4.4.0 Config");
+                p.store(out, "VVVariousTweaks 4.5.0 Config");
             }
         } catch (IOException ignored) {
         }

@@ -1240,6 +1240,52 @@ public class ConfigScreen extends Screen {
         nmc.toggle("Анти-промах", () -> ModConfig.noMissCancelAirSwing, () -> ModConfig.noMissCancelAirSwing = !ModConfig.noMissCancelAirSwing,
                 "Отменяет взмах ЛКМ в воздух, если под прицелом нет цели/блока.");
 
+        ModuleEntry sk = c.add("spearkill", "SpearKill", "Атака и разгон копьём 26.3 (KineticWeapon): рывок к цели под прицелом или SpearBoost (.spear).", ConfigScreen::isRiskyBlocked,
+                () -> ModConfig.spearKillEnabled, SpearKill::toggle);
+        sk.slider("Дальность", 6, 120, () -> ModConfig.spearMaxRange, v -> ModConfig.spearMaxRange = v,
+                v -> "Дист.: " + v + " бл.", "Максимальная дистанция поиска цели для рывка копьём.");
+        sk.slider("Скорость", 20, 100, () -> ModConfig.spearMaxSpeedTenths, v -> ModConfig.spearMaxSpeedTenths = v,
+                v -> String.format("Скор.: %.1f", v / 10.0), "Максимальная скорость рывка копьём за тик.");
+        sk.toggle("SpearBoost", () -> ModConfig.spearBoostMode, () -> ModConfig.spearBoostMode = !ModConfig.spearBoostMode,
+                "ВКЛ — ускорение по взгляду вместо телепорт-рывка туда-обратно.");
+
+        ModuleEntry aa = c.add("anchoraura", "AnchorAura", "Автоустановка, зарядка светящимся камнем и подрыв якорей возрождения вне Незера (.anchor).", () -> false,
+                () -> ModConfig.anchorAuraEnabled, AnchorAura::toggle);
+        aa.slider("Дистанция", 25, 55, () -> ModConfig.anchorRangeTenths, v -> ModConfig.anchorRangeTenths = v,
+                v -> String.format("Дист.: %.1f бл.", v / 10.0), "Дальность установки и подрыва якорей.");
+        aa.slider("Мин. урон", 1, 36, () -> ModConfig.anchorMinDmg, v -> ModConfig.anchorMinDmg = v,
+                v -> "Мин. урон: " + v, "Минимальный урон якоря по врагу.");
+        aa.slider("Макс. себе", 1, 36, () -> ModConfig.anchorMaxSelfDmg, v -> ModConfig.anchorMaxSelfDmg = v,
+                v -> "Макс. себе: " + v, "Максимальный допустимый урон себе.");
+        aa.slider("Задержка", 0, 8, () -> ModConfig.anchorDelayTicks, v -> ModConfig.anchorDelayTicks = v,
+                v -> "Пауза: " + v + "т", "Пауза в тиках между действиями AnchorAura.");
+        aa.toggle("Повороты", () -> ModConfig.anchorRotate, () -> ModConfig.anchorRotate = !ModConfig.anchorRotate,
+                "Серверные повороты на якорь через RotationManager.");
+
+        c.add("autotrap", "AutoTrap", "Автоматически застраивает ближайшего врага обсидианом (стены + крыша).", () -> false,
+                () -> ModConfig.autoTrapEnabled, () -> ModConfig.autoTrapEnabled = !ModConfig.autoTrapEnabled);
+        c.add("selftrap", "SelfTrap", "Автоматически закрывает вашу голову обсидианом сверху от кристаллов и булавы.", () -> false,
+                () -> ModConfig.selfTrapEnabled, () -> ModConfig.selfTrapEnabled = !ModConfig.selfTrapEnabled);
+        c.add("holefiller", "HoleFiller", "Автоматически заливает обсидианом свободные холки рядом с врагом.", () -> false,
+                () -> ModConfig.holeFillerEnabled, () -> ModConfig.holeFillerEnabled = !ModConfig.holeFillerEnabled);
+        c.add("antiphase", "AntiPhase", "Ставит блок/лестницу в ноги врага, пытающегося зафазиться в стену.", () -> false,
+                () -> ModConfig.antiPhaseEnabled, () -> ModConfig.antiPhaseEnabled = !ModConfig.antiPhaseEnabled);
+        c.add("antipearl", "AntiPearl", "Прогнозирует траекторию вражеского жемчуга и ставит обсидиан в точку прилёта.", () -> false,
+                () -> ModConfig.antiPearlEnabled, () -> {
+                    ModConfig.antiPearlEnabled = !ModConfig.antiPearlEnabled;
+                    if (!ModConfig.antiPearlEnabled) TacticalTrap.reset();
+                });
+
+        ModuleEntry abr = c.add("autobow", "AutoBowRelease", "Автоматически отпускает тетиву лука на заданном натяжении + автовыстрел арбалета.", () -> false,
+                () -> ModConfig.autoBowReleaseEnabled, () -> {
+                    ModConfig.autoBowReleaseEnabled = !ModConfig.autoBowReleaseEnabled;
+                    if (!ModConfig.autoBowReleaseEnabled) AutoBowRelease.reset();
+                });
+        abr.slider("Натяжение", 3, 20, () -> ModConfig.autoBowChargeTicks, v -> ModConfig.autoBowChargeTicks = v,
+                v -> "Тиков: " + v, "Число тиков натяжения лука перед автовыстрелом.");
+        abr.toggle("Арбалет", () -> ModConfig.autoBowCrossbow, () -> ModConfig.autoBowCrossbow = !ModConfig.autoBowCrossbow,
+                "Автоматически выстреливать уже заряженный арбалет в руке.");
+
         ModuleEntry bt = c.add("backtrack", "Backtrack", "Задерживает входящие пакеты позиции цели в бою (LiquidBounce) для стабильных комбо под GrimAC.",
                 () -> false, () -> ModConfig.backtrackEnabled, () -> {
                     ModConfig.backtrackEnabled = !ModConfig.backtrackEnabled;
@@ -1259,10 +1305,12 @@ public class ConfigScreen extends Screen {
         skb.toggle("Легит W-tap", () -> ModConfig.superKbLegit, () -> ModConfig.superKbLegit = !ModConfig.superKbLegit,
                 "ВКЛ — легитная пауза спринта (для GrimAC); ВЫКЛ — пакетный STOP/START спринта.");
 
-        ModuleEntry mace = c.add("macesmash", "Удар булавой", "Пакетный скачок вверх для мощного удара булавой с земли.", ConfigScreen::isRiskyBlocked,
+        ModuleEntry mace = c.add("macesmash", "Удар булавой", "Пакетный скачок вверх + автосвап на булаву при пикировании с элитр/падении.", ConfigScreen::isRiskyBlocked,
                 () -> ModConfig.maceSmashEnabled, () -> ModConfig.maceSmashEnabled = !ModConfig.maceSmashEnabled);
         mace.slider("Высота", 5, 19, () -> ModConfig.maceSmashHeight, v -> ModConfig.maceSmashHeight = v,
                 v -> "Высота: " + v + " бл.", "Высота виртуального падения булавой.");
+        mace.toggle("Элитры-свап", () -> ModConfig.maceElytraSwap, () -> ModConfig.maceElytraSwap = !ModConfig.maceElytraSwap,
+                "Скрыто подставлять булаву из хотбара при атаке в падении или полёте на элитрах.");
 
         ModuleEntry tpHit = c.add("tphit", "TP-Hit", "Удар по врагам и клик по рычагам/дверям до 16 блоков за 1 тик.", ConfigScreen::isRiskyBlocked,
                 () -> ModConfig.tpHitEnabled, () -> ModConfig.tpHitEnabled = !ModConfig.tpHitEnabled);
@@ -1311,6 +1359,16 @@ public class ConfigScreen extends Screen {
                 v -> ModConfig.maxFireworkSpeedBps = v,
                 v -> "Скорость: " + v + " бл/с", "Целевая скорость полёта на фейерверке.");
 
+        ModuleEntry re = c.add("rocketextender", "RocketExtender", "Продлевает полёт одной ракеты удержанием ping-пакетов (Open-Zio / .rocket).", ConfigScreen::isRiskyBlocked,
+                () -> ModConfig.rocketExtenderEnabled, RocketExtender::toggle);
+        re.slider("Таймаут с", 3, 55, () -> ModConfig.rocketExtenderTimeoutSec, v -> ModConfig.rocketExtenderTimeoutSec = v,
+                v -> "Лимит: " + v + "с", "Максимальное время продления одной ракеты.");
+        re.toggle("Держать без эл.", () -> ModConfig.rocketExtenderHold, () -> ModConfig.rocketExtenderHold = !ModConfig.rocketExtenderHold,
+                "Не сбрасывать продление при кратком выходе из полёта.");
+
+        c.add("elytrarecast", "ElytraRecast", "Моментально перезапускает элитры при касании земли, если зажат пробел (LiquidBounce 26.3).", () -> false,
+                () -> ModConfig.elytraRecastEnabled, () -> ModConfig.elytraRecastEnabled = !ModConfig.elytraRecastEnabled);
+
         c.add("nokinetic", "Анти-удар стен", "Гасит скорость перед столкновением со стеной.", () -> false,
                 () -> ModConfig.noKineticDamageEnabled, () -> ModConfig.noKineticDamageEnabled = !ModConfig.noKineticDamageEnabled);
         c.add("elytrabounce", "Элитры-прыжки", "Разгон на элитрах под скрытым углом по удержанию пробела.", () -> false,
@@ -1353,6 +1411,20 @@ public class ConfigScreen extends Screen {
                     ModConfig.snapTapEnabled = !ModConfig.snapTapEnabled;
                     if (!ModConfig.snapTapEnabled) SnapTap.reset();
                 });
+
+        ModuleEntry wh = c.add("windhop", "WindHop", "Авто-прыжок и рывок Зарядом ветра при удержании пробела (LiquidBounce + Nurik / .windhop).", () -> false,
+                () -> ModConfig.windHopEnabled, AutoWindCharge::toggle);
+        wh.toggle("Гориз. рывок", () -> ModConfig.windHopHorizontal, () -> ModConfig.windHopHorizontal = !ModConfig.windHopHorizontal,
+                "На спринте бросать заряд назад-вниз для дальнего рывка вперёд.");
+        wh.slider("Угол броска", 55, 90, () -> ModConfig.windHopPitch, v -> ModConfig.windHopPitch = v,
+                v -> "Угол: " + v + "°", "Угол наклона камеры для горизонтального рывка.");
+
+        ModuleEntry hs = c.add("holesnap", "HoleSnap", "Быстрый затяг в ближайшую безопасную холку 1×1 (Open-Zio / .holesnap).", () -> false,
+                () -> ModConfig.holeSnapEnabled, HoleSnap::toggle);
+        hs.slider("Радиус", 2, 8, () -> ModConfig.holeSnapRange, v -> ModConfig.holeSnapRange = v,
+                v -> "Радиус: " + v + " бл.", "Максимальная дистанция поиска безопасной холки.");
+        hs.toggle("Автовыкл.", () -> ModConfig.holeSnapAutoDisable, () -> ModConfig.holeSnapAutoDisable = !ModConfig.holeSnapAutoDisable,
+                "Автоматически выключаться после попадания в центр холки.");
         c.add("guimove", "Gui Move", "Ходьба и прыжки в открытом инвентаре (автопауза при вводе текста и перетаскивании в GrimAC).", () -> false,
                 () -> ModConfig.guiMoveEnabled, () -> ModConfig.guiMoveEnabled = !ModConfig.guiMoveEnabled);
 
