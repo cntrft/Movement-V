@@ -26,7 +26,12 @@ import org.lavaelytraunfix.BlinkState;
 import org.lavaelytraunfix.CarriedItemSync;
 import org.lavaelytraunfix.LavaSpoofState;
 import org.lavaelytraunfix.ModConfig;
+import org.lavaelytraunfix.Backtrack;
+import org.lavaelytraunfix.GhostBlockFixer;
+import org.lavaelytraunfix.GrimModules;
 import org.lavaelytraunfix.MovementFeatures;
+import org.lavaelytraunfix.core.SlotManager;
+import org.lavaelytraunfix.core.SprintController;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -54,7 +59,7 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
     }
 
     @Unique
-    private int mv$silentSwapPrevSlot = -1;
+    private boolean mv$acquiredCombatSwap = false;
 
     @Unique
     private boolean mv$stoppedSprintForCrit = false;
@@ -71,6 +76,13 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
     @Override
     public void vv$syncCarriedItem() {
         this.ensureHasSentCarriedItem();
+    }
+
+    @Inject(method = "destroyBlock", at = @At("TAIL"), require = 0)
+    private void onDestroyBlockTail(BlockPos pos, CallbackInfoReturnable<Boolean> cir) {
+        if (Boolean.TRUE.equals(cir.getReturnValue())) {
+            GhostBlockFixer.onBlockBroken(pos);
+        }
     }
 
     @Inject(method = "startDestroyBlock", at = @At("TAIL"), require = 0)
@@ -90,9 +102,11 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
             if (this.destroyProgress >= threshold && this.destroyProgress < 1.0F) {
                 LocalPlayer lp = net.minecraft.client.Minecraft.getInstance().player;
                 if (lp != null && lp.connection != null) {
+                    int seq = GrimModules.nextPredictionSequence(lp.level());
                     lp.connection.send(new ServerboundPlayerActionPacket(
-                            ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK, pos, direction
+                            ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK, pos, direction, seq
                     ));
+                    GhostBlockFixer.onBlockBroken(pos);
                     this.destroyProgress = 1.0F;
                     this.destroyDelay = 0;
                 }
@@ -102,7 +116,7 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
 
     @Inject(method = "attack", at = @At("HEAD"), cancellable = true)
     private void beforeAttack(Player player, Entity target, CallbackInfo ci) {
-        this.mv$silentSwapPrevSlot = -1;
+        this.mv$acquiredCombatSwap = false;
         this.mv$stoppedSprintForCrit = false;
         this.mv$boostedKnockbackSprint = false;
 
@@ -121,12 +135,13 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
             return;
         }
 
-        // 1. Silent Swap: Ломатель щитов -> Авто-добыча -> Свап на Breach/Огонь
+        Backtrack.onAttack(livingTarget);
+
+        // 1. Silent Swap через SlotManager (не конфликтует с KillAura / CrystalAura)
         int currentSlot = localPlayer.getInventory().getSelectedSlot();
         int swapSlot = chooseSilentSwapSlot(localPlayer, livingTarget);
-        if (swapSlot != -1 && swapSlot != currentSlot) {
-            this.mv$silentSwapPrevSlot = currentSlot;
-            localPlayer.getInventory().setSelectedSlot(swapSlot);
+        if (swapSlot != -1 && swapSlot != currentSlot && !SlotManager.isLocked()) {
+            this.mv$acquiredCombatSwap = SlotManager.acquireSilent(localPlayer, "CombatSwap", swapSlot);
         }
 
         boolean canPacketPos = !LavaSpoofState.isActive() && !BlinkState.active && !LavaSpoofState.inTpHit;
@@ -183,29 +198,24 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
             }
         }
 
-        // 4. Super Knockback (в режиме GrimAC работает как легитный W-tap без двойного пакета в 1 тик)
+        // 4. Super Knockback через SprintController (без дублирования пакетов с KillAura)
         if (!didCrit
                 && ModConfig.superKnockbackEnabled
                 && !LavaSpoofState.isActive()
                 && !localPlayer.isPassenger()) {
             if (ModConfig.grimAcModeEnabled) {
-                if (localPlayer.isSprinting()) {
-                    this.mv$boostedKnockbackSprint = true;
-                }
-            } else {
-                LavaSpoofState.sendingInternalPacket = true;
-                try {
-                    if (localPlayer.isSprinting()) {
+                this.mv$boostedKnockbackSprint = SprintController.requestAttackSprintStop(localPlayer, true);
+            } else if (localPlayer.isSprinting()) {
+                this.mv$boostedKnockbackSprint = SprintController.requestAttackSprintStop(localPlayer, false);
+                if (this.mv$boostedKnockbackSprint) {
+                    LavaSpoofState.sendingInternalPacket = true;
+                    try {
                         localPlayer.connection.send(new ServerboundPlayerCommandPacket(
-                                localPlayer, ServerboundPlayerCommandPacket.Action.STOP_SPRINTING
+                                localPlayer, ServerboundPlayerCommandPacket.Action.START_SPRINTING
                         ));
+                    } finally {
+                        LavaSpoofState.sendingInternalPacket = false;
                     }
-                    localPlayer.connection.send(new ServerboundPlayerCommandPacket(
-                            localPlayer, ServerboundPlayerCommandPacket.Action.START_SPRINTING
-                    ));
-                    this.mv$boostedKnockbackSprint = true;
-                } finally {
-                    LavaSpoofState.sendingInternalPacket = false;
                 }
             }
         }
@@ -214,7 +224,7 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
     @Inject(method = "attack", at = @At("TAIL"))
     private void afterAttack(Player player, Entity target, CallbackInfo ci) {
         if (!(player instanceof LocalPlayer localPlayer)) {
-            this.mv$silentSwapPrevSlot = -1;
+            this.mv$acquiredCombatSwap = false;
             this.mv$stoppedSprintForCrit = false;
             this.mv$boostedKnockbackSprint = false;
             return;
@@ -222,7 +232,7 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
 
         if (this.mv$boostedKnockbackSprint) {
             this.mv$boostedKnockbackSprint = false;
-            if (ModConfig.grimAcModeEnabled || !localPlayer.isSprinting() || ModConfig.noHungerEnabled) {
+            if (!ModConfig.grimAcModeEnabled && (!localPlayer.isSprinting() || ModConfig.noHungerEnabled)) {
                 LavaSpoofState.sendingInternalPacket = true;
                 try {
                     localPlayer.connection.send(new ServerboundPlayerCommandPacket(
@@ -248,11 +258,9 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
             }
         }
 
-        if (this.mv$silentSwapPrevSlot != -1) {
-            int restore = this.mv$silentSwapPrevSlot;
-            this.mv$silentSwapPrevSlot = -1;
-            localPlayer.getInventory().setSelectedSlot(restore);
-            this.ensureHasSentCarriedItem();
+        if (this.mv$acquiredCombatSwap) {
+            this.mv$acquiredCombatSwap = false;
+            SlotManager.release(localPlayer);
         }
     }
 

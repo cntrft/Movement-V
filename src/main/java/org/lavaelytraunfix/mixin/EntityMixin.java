@@ -9,6 +9,7 @@ import net.minecraft.world.phys.Vec3;
 import org.lavaelytraunfix.LavaSpoofState;
 import org.lavaelytraunfix.FreeCameraState;
 import org.lavaelytraunfix.GrimModules;
+import org.lavaelytraunfix.core.RotationManager;
 import org.lavaelytraunfix.ModConfig;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -147,6 +148,18 @@ public abstract class EntityMixin {
             double newX = result.x * cos - result.z * sin;
             double newZ = result.z * cos + result.x * sin;
             result = new Vec3(newX, result.y, newZ);
+        }
+
+        // MoveFix (StrafeFix): при активной серверной ротации приводим вектор к 8-направленному вводу в системе serverYaw
+        if (RotationManager.isMoveFixActive(player)
+                && (result.x * result.x + result.z * result.z >= 1.0e-6)) {
+            int[] wasd = RotationManager.computeAdjustedWasd(player);
+            if (wasd[0] != 0 || wasd[1] != 0) {
+                double scale = Math.hypot(result.x, result.z);
+                double norm = Math.hypot(wasd[0], wasd[1]);
+                double mul = Math.min(1.0, scale) / norm;
+                result = new Vec3(wasd[0] * mul, result.y, wasd[1] * mul);
+            }
         }
 
         return result;

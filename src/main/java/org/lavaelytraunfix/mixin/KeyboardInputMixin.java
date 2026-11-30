@@ -1,0 +1,29 @@
+package org.lavaelytraunfix.mixin;
+
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import net.minecraft.client.player.KeyboardInput;
+import net.minecraft.world.entity.player.Input;
+import org.lavaelytraunfix.GrimModules;
+import org.lavaelytraunfix.SnapTap;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+
+@Mixin(KeyboardInput.class)
+public abstract class KeyboardInputMixin {
+
+    @ModifyExpressionValue(
+            method = "tick",
+            at = @At(value = "NEW", target = "(ZZZZZZZ)Lnet/minecraft/world/entity/player/Input;"),
+            require = 0
+    )
+    private Input modifyKeyboardInput(Input original) {
+        Input res = SnapTap.apply(original);
+        if (res != null && GrimModules.consumeGrimNoFallJump()) {
+            res = new Input(
+                    res.forward(), res.backward(), res.left(), res.right(),
+                    true, res.shift(), res.sprint()
+            );
+        }
+        return res;
+    }
+}

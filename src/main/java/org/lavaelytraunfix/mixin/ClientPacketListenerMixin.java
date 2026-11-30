@@ -12,6 +12,7 @@ import net.minecraft.network.protocol.game.ClientboundSoundPacket;
 import net.minecraft.world.phys.Vec3;
 import org.lavaelytraunfix.ChatCommands;
 import org.lavaelytraunfix.GrimModules;
+import org.lavaelytraunfix.core.SetbackTracker;
 import org.lavaelytraunfix.ModConfig;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
@@ -45,9 +46,14 @@ public abstract class ClientPacketListenerMixin {
     @Inject(method = "handleMovePlayer", at = @At("HEAD"), require = 0)
     private void beforeHandleMovePlayerNoRotate(ClientboundPlayerPositionPacket packet, CallbackInfo ci) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.isSameThread() && ModConfig.noRotateEnabled && mc.player != null) {
-            this.mv$noRotateYaw = mc.player.getYRot();
-            this.mv$noRotatePitch = mc.player.getXRot();
+        if (mc.isSameThread() && mc.player != null) {
+            SetbackTracker.onSetback();
+            if (ModConfig.noRotateEnabled) {
+                this.mv$noRotateYaw = mc.player.getYRot();
+                this.mv$noRotatePitch = mc.player.getXRot();
+            } else {
+                this.mv$noRotateYaw = Float.NaN;
+            }
         } else {
             this.mv$noRotateYaw = Float.NaN;
         }
@@ -133,11 +139,11 @@ public abstract class ClientPacketListenerMixin {
             return;
         }
         LocalPlayer player = mc.player;
-        if (player == null) {
+        if (player == null || packet.id() != player.getId()) {
             return;
         }
         if (ModConfig.grimAcModeEnabled) {
-            if (GrimModules.canGrimSkipVelocity(player)) {
+            if (!GrimModules.isVelocity2371Active() && GrimModules.canGrimSkipVelocity(player)) {
                 this.mv$savedMotionVelocity = player.getDeltaMovement();
             }
             return;
@@ -187,7 +193,7 @@ public abstract class ClientPacketListenerMixin {
             return;
         }
         if (ModConfig.grimAcModeEnabled) {
-            if (GrimModules.canGrimSkipVelocity(player)) {
+            if (!GrimModules.isVelocity2371Active() && GrimModules.canGrimSkipVelocity(player)) {
                 this.mv$savedExplosionVelocity = player.getDeltaMovement();
             }
             return;

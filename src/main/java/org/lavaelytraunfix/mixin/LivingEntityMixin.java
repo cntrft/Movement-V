@@ -6,6 +6,7 @@ import net.minecraft.world.phys.Vec3;
 import org.lavaelytraunfix.LavaSpoofState;
 import org.lavaelytraunfix.ModConfig;
 import org.lavaelytraunfix.MovementFeatures;
+import org.lavaelytraunfix.core.RotationManager;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -22,6 +23,10 @@ public abstract class LivingEntityMixin {
 
     @Unique
     private float mv$savedTravelPitch = Float.NaN;
+    @Unique
+    private float mv$savedTravelYaw = Float.NaN;
+    @Unique
+    private float mv$savedJumpYaw = Float.NaN;
 
     @Inject(method = "aiStep", at = @At("HEAD"))
     private void disableJumpDelay(CallbackInfo ci) {
@@ -32,10 +37,25 @@ public abstract class LivingEntityMixin {
         }
     }
 
+    @Inject(method = "jumpFromGround", at = @At("HEAD"))
+    private void beforeJumpMoveFix(CallbackInfo ci) {
+        if ((Object) this instanceof LocalPlayer player && RotationManager.isMoveFixActive(player)) {
+            this.mv$savedJumpYaw = player.getYRot();
+            player.setYRot(RotationManager.getCurrentYaw());
+        }
+    }
+
     @Inject(method = "jumpFromGround", at = @At("TAIL"))
     private void applyHighJump(CallbackInfo ci) {
+        if (!Float.isNaN(this.mv$savedJumpYaw)) {
+            if ((Object) this instanceof LocalPlayer player) {
+                player.setYRot(this.mv$savedJumpYaw);
+            }
+            this.mv$savedJumpYaw = Float.NaN;
+        }
         if ((Object) this instanceof LocalPlayer player
                 && ModConfig.highJumpEnabled
+                && !ModConfig.grimAcModeEnabled
                 && !LavaSpoofState.isActive()
                 && !MovementFeatures.isElytraBouncing(player)) {
             Vec3 dm = player.getDeltaMovement();
@@ -58,14 +78,25 @@ public abstract class LivingEntityMixin {
 
     @Inject(method = "travel", at = @At("HEAD"))
     private void beforeTravelBouncePitch(Vec3 travelVector, CallbackInfo ci) {
-        if ((Object) this instanceof LocalPlayer player && MovementFeatures.isElytraBouncing(player)) {
-            this.mv$savedTravelPitch = player.getXRot();
-            player.setXRot(MovementFeatures.BOUNCE_OPTIMAL_PITCH);
+        if ((Object) this instanceof LocalPlayer player) {
+            if (RotationManager.isMoveFixActive(player)) {
+                this.mv$savedTravelYaw = player.getYRot();
+                player.setYRot(RotationManager.getCurrentYaw());
+            } else if (MovementFeatures.isElytraBouncing(player)) {
+                this.mv$savedTravelPitch = player.getXRot();
+                player.setXRot(MovementFeatures.BOUNCE_OPTIMAL_PITCH);
+            }
         }
     }
 
     @Inject(method = "travel", at = @At("RETURN"))
     private void afterTravelBouncePitch(Vec3 travelVector, CallbackInfo ci) {
+        if (!Float.isNaN(this.mv$savedTravelYaw)) {
+            if ((Object) this instanceof LocalPlayer player) {
+                player.setYRot(this.mv$savedTravelYaw);
+            }
+            this.mv$savedTravelYaw = Float.NaN;
+        }
         if (!Float.isNaN(this.mv$savedTravelPitch)) {
             if ((Object) this instanceof LocalPlayer player) {
                 player.setXRot(this.mv$savedTravelPitch);

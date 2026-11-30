@@ -1,0 +1,52 @@
+package org.lavaelytraunfix.mixin;
+
+import net.minecraft.network.Connection;
+import net.minecraft.network.PacketListener;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientboundBundlePacket;
+import net.minecraft.server.RunningOnDifferentThreadException;
+import org.lavaelytraunfix.Backtrack;
+import org.lavaelytraunfix.GrimModules;
+import org.lavaelytraunfix.core.IncomingPacketQueue;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+@Mixin(Connection.class)
+public abstract class ConnectionMixin {
+
+    @Shadow
+    private static <T extends PacketListener> void genericsFtw(Packet<T> packet, PacketListener listener) {
+    }
+
+    @Inject(method = "genericsFtw", at = @At("HEAD"), cancellable = true, require = 0)
+    private static void onReceivePacket(Packet<?> packet, PacketListener listener, CallbackInfo ci) {
+        if (IncomingPacketQueue.replaying || packet == null) {
+            return;
+        }
+
+        if (packet instanceof ClientboundBundlePacket bundle) {
+            ci.cancel();
+            for (Packet<?> sub : bundle.subPackets()) {
+                try {
+                    genericsFtw(sub, listener);
+                } catch (RunningOnDifferentThreadException ignored) {
+                }
+            }
+            return;
+        }
+
+        // 1. Velocity Grim-2.3.71 имеет приоритет на входящие пакеты
+        if (GrimModules.onVelocity2371Incoming(packet)) {
+            ci.cancel();
+            return;
+        }
+
+        // 2. Backtrack (если Velocity 2.3.71 не держит очередь)
+        if (Backtrack.onIncomingPacket(packet)) {
+            ci.cancel();
+        }
+    }
+}

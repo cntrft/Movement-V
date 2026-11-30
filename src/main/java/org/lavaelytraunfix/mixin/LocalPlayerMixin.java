@@ -8,7 +8,20 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import org.lavaelytraunfix.AutoEat;
+import org.lavaelytraunfix.Backtrack;
+import org.lavaelytraunfix.SnapTap;
+import org.lavaelytraunfix.core.PostRotationExecutor;
+import org.lavaelytraunfix.CrystalAura;
+import org.lavaelytraunfix.GhostBlockFixer;
+import org.lavaelytraunfix.GrimModules;
 import org.lavaelytraunfix.KillAura;
+import org.lavaelytraunfix.NamiModules;
+import org.lavaelytraunfix.Surround;
+import org.lavaelytraunfix.core.RotationManager;
+import org.lavaelytraunfix.core.SetbackTracker;
+import org.lavaelytraunfix.core.SlotManager;
+import org.lavaelytraunfix.core.SprintController;
 import org.lavaelytraunfix.LavaSpoofState;
 import org.lavaelytraunfix.ModConfig;
 import org.lavaelytraunfix.MovementFeatures;
@@ -51,6 +64,20 @@ public abstract class LocalPlayerMixin {
             org.lavaelytraunfix.BedrockBreaker.reset();
             org.lavaelytraunfix.NameTagState.PLAYER_TAGS.clear();
             MovementFeatures.resetCounters();
+            KillAura.reset();
+            CrystalAura.reset();
+            Surround.reset();
+            AutoEat.reset();
+            GhostBlockFixer.reset();
+            GrimModules.reset();
+            NamiModules.reset();
+            RotationManager.reset();
+            SprintController.reset();
+            SlotManager.reset();
+            Backtrack.reset(false);
+            SnapTap.reset();
+            PostRotationExecutor.reset();
+            SetbackTracker.reset();
         }
 
         // Air Freeze: удерживаем игрока в воздухе, но автоматически отключаем при телепорте (хорус / жемчуг)
@@ -109,12 +136,18 @@ public abstract class LocalPlayerMixin {
                 }
             }
 
-            // Скрытый серверный поворот для KillAura (совместим с GrimAC)
-            if (KillAura.rotationActive && ModConfig.auraEnabled) {
+            // GrimAC NoFall 2.3.71 (LiquidBounce): при приземлении шлёт StatusOnly(true) и запрашивает прыжок
+            if (GrimModules.handleGrimNoFallPreSendPosition(player)) {
+                ci.cancel();
+                return;
+            }
+
+            // Единый менеджер серверных ротаций (KillAura / CrystalAura / Surround / GrimScaffold / PearlPhase)
+            if (RotationManager.isRotating()) {
                 this.mv$savedSendYaw = player.getYRot();
                 this.mv$savedSendPitch = player.getXRot();
-                player.setYRot(KillAura.serverYaw);
-                player.setXRot(KillAura.serverPitch);
+                player.setYRot(RotationManager.getCurrentYaw());
+                player.setXRot(RotationManager.getCurrentPitch());
             } else if (MovementFeatures.isElytraBouncing(player)) {
                 this.mv$savedSendPitch = player.getXRot();
                 player.setXRot(MovementFeatures.BOUNCE_OPTIMAL_PITCH);
@@ -405,6 +438,8 @@ public abstract class LocalPlayerMixin {
     @Inject(method = "sendPosition", at = @At("TAIL"))
     private void afterSendPosition(CallbackInfo ci) {
         LocalPlayer player = (LocalPlayer) (Object) this;
+        // Фиксируем фактически отправленный на сервер угол до восстановления камеры игрока
+        RotationManager.onSentRotation(player.getYRot(), player.getXRot());
         if (!Float.isNaN(this.mv$savedSendYaw)) {
             player.setYRot(this.mv$savedSendYaw);
             this.mv$savedSendYaw = Float.NaN;
@@ -414,6 +449,7 @@ public abstract class LocalPlayerMixin {
             this.mv$savedSendPitch = Float.NaN;
         }
         LavaSpoofState.wasOnGround = player.onGround();
+        PostRotationExecutor.onPostSendPosition();
     }
 
     @Unique

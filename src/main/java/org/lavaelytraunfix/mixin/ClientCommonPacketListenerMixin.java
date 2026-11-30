@@ -7,6 +7,9 @@ import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerInputPacket;
+import net.minecraft.world.entity.player.Input;
+import org.lavaelytraunfix.core.RotationManager;
 import org.lavaelytraunfix.AirFreezeState;
 import org.lavaelytraunfix.BlinkState;
 import org.lavaelytraunfix.ChatCommands;
@@ -52,6 +55,12 @@ public abstract class ClientCommonPacketListenerMixin {
             return;
         }
 
+        // Grim Velocity 2.3.71: отслеживание кликов/Pong и заморозка Pos-пакетов во время ожидания BlockUpdate
+        if (GrimModules.onVelocity2371Outgoing(packet)) {
+            ci.cancel();
+            return;
+        }
+
         // Grim Velocity (GRIM_SKIP): тихий тик без пакета позиции
         if (ModConfig.grimAcModeEnabled
                 && GrimModules.grimVelocityFreezeTicks > 0
@@ -81,6 +90,22 @@ public abstract class ClientCommonPacketListenerMixin {
                     BlinkState.flush(player);
                     ChatCommands.sendChat("§b[VVVariousTweaks] §eБлинк: достигнут лимит 400 пакетов, выполнен сброс.");
                 }
+                return;
+            }
+        }
+
+        // 0. MoveFix для ServerboundPlayerInputPacket (критично для симуляции GrimAC в 1.21.2+ / 26.3)
+        if (packet instanceof ServerboundPlayerInputPacket inputPkt && RotationManager.isMoveFixActive(player)) {
+            Input orig = inputPkt.input();
+            Input fixed = RotationManager.rewritePlayerInputPacket(player, orig);
+            if (fixed != orig && !fixed.equals(orig)) {
+                LavaSpoofState.sendingInternalPacket = true;
+                try {
+                    this.send(new ServerboundPlayerInputPacket(fixed));
+                } finally {
+                    LavaSpoofState.sendingInternalPacket = false;
+                }
+                ci.cancel();
                 return;
             }
         }
@@ -116,8 +141,9 @@ public abstract class ClientCommonPacketListenerMixin {
             return;
         }
 
-        // 3. NoFall
+        // 3. NoFall (вне GrimAC; в режиме GrimAC используется NoFallGrim2371 в LocalPlayerMixin)
         if (ModConfig.noFallEnabled
+                && !ModConfig.grimAcModeEnabled
                 && !move.isOnGround()
                 && !player.isFallFlying()
                 && !player.isInWater()
