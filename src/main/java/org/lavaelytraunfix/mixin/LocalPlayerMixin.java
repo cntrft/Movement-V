@@ -154,29 +154,6 @@ public abstract class LocalPlayerMixin {
         }
 
         switch (LavaSpoofState.phase) {
-            case GROUND_TAKEOFF -> {
-                // Сначала отправляем onGround=false, затем START_FALL_FLYING, затем ждём 2 тика перед выстрелом ракеты
-                sendPos(player, player.position());
-                player.connection.send(new ServerboundPlayerCommandPacket(
-                        player,
-                        ServerboundPlayerCommandPacket.Action.START_FALL_FLYING
-                ));
-                player.setOnGround(false);
-                player.startFallFlying();
-
-                Vec3 look = player.getLookAngle();
-                double launchY = Math.max(0.45, look.y * 0.55 + 0.30);
-                player.setDeltaMovement(look.x * 0.65, launchY, look.z * 0.65);
-
-                if (LavaSpoofState.fireworkHand != null) {
-                    LavaSpoofState.phase = LavaSpoofState.Phase.FIREWORK_WAIT;
-                    LavaSpoofState.waitTicks = 2;
-                } else {
-                    LavaSpoofState.reset();
-                }
-                ci.cancel();
-            }
-
             case SURFACE_HOLD -> {
                 holdPlayerAt(player, LavaSpoofState.surfaceTakeoffPos);
                 if (LavaSpoofState.waitTicks > 0) {
