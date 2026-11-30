@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "id": "lavaelytraunfix",
-  "version": "4.2.3",
+  "version": "4.3.0",
   "name": "VVVariousTweaks",
-  "description": "Custom Profiles, Vanilla Sprint/Swim, Crisp ClickGUI + VVVariousTweaks 4.1: GrimAC 2.3.71-73 bypasses (Velocity/NoSlow/NoFall), PostRotationExecutor, Backtrack, SnapTap, Synergy Core, KillAura, CrystalAura, Surround, Universal Binds and Pastel Pink ClickGUI for 26.3.",
+  "description": "VVVariousTweaks 4.3: InventoryActionManager, InventoryResync, AutoTotem v2 (Lethal/MaceDive/Offhand), AutoArmor (SaveArmor), Replenish, AutoXP, AutoTool, ToolSaver, ElytraReplace, AutoLog v2, TickManager (TPS), TotemPop Tracker + GrimAC 2.3.71-73 & Pastel Pink ClickGUI for 26.3.",
   "environment": "client",
   "entrypoints": {
     "client": [
