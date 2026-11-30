@@ -141,14 +141,15 @@ public final class GuiDraw {
     }
 
     public static boolean isMouseDown(int button) {
+        boolean tracked = (button >= 0 && button < MOUSE_DOWN.length) && MOUSE_DOWN[button];
+        if (tracked) {
+            return true;
+        }
         Minecraft mc = Minecraft.getInstance();
         if (mc != null && mc.mouseHandler != null) {
             if (button == InputConstants.MOUSE_BUTTON_LEFT) return mc.mouseHandler.isLeftPressed();
             if (button == InputConstants.MOUSE_BUTTON_RIGHT) return mc.mouseHandler.isRightPressed();
             if (button == InputConstants.MOUSE_BUTTON_MIDDLE) return mc.mouseHandler.isMiddlePressed();
-        }
-        if (button >= 0 && button < MOUSE_DOWN.length) {
-            return MOUSE_DOWN[button];
         }
         return false;
     }
