@@ -151,7 +151,6 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
         if (canPacketPos
                 && ModConfig.maceSmashEnabled
                 && !ModConfig.antiMovedWronglyEnabled
-                && !ModConfig.grimAcModeEnabled
                 && localPlayer.getMainHandItem().is(Items.MACE)
                 && livingTarget.hurtTime == 0
                 && localPlayer.getAttackStrengthScale(0.5F) > 0.85F
@@ -169,7 +168,6 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
         if (canPacketPos
                 && !didMaceSmash
                 && ModConfig.packetCriticalsEnabled
-                && !ModConfig.grimAcModeEnabled
                 && localPlayer.onGround()
                 && localPlayer.getAttackStrengthScale(0.5F) > 0.9F
                 && !localPlayer.isInWater()
@@ -203,7 +201,7 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
                 && ModConfig.superKnockbackEnabled
                 && !LavaSpoofState.isActive()
                 && !localPlayer.isPassenger()) {
-            if (ModConfig.grimAcModeEnabled) {
+            if (ModConfig.superKbLegit) {
                 this.mv$boostedKnockbackSprint = SprintController.requestAttackSprintStop(localPlayer, true);
             } else if (localPlayer.isSprinting()) {
                 this.mv$boostedKnockbackSprint = SprintController.requestAttackSprintStop(localPlayer, false);
@@ -232,7 +230,7 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
 
         if (this.mv$boostedKnockbackSprint) {
             this.mv$boostedKnockbackSprint = false;
-            if (!ModConfig.grimAcModeEnabled && (!localPlayer.isSprinting() || ModConfig.noHungerEnabled)) {
+            if (!ModConfig.superKbLegit && (!localPlayer.isSprinting() || ModConfig.noHungerEnabled)) {
                 LavaSpoofState.sendingInternalPacket = true;
                 try {
                     localPlayer.connection.send(new ServerboundPlayerCommandPacket(
@@ -290,7 +288,6 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
                 && usedTicks >= 10
                 && ModConfig.waterDipRiptideEnabled
                 && !ModConfig.antiMovedWronglyEnabled
-                && !ModConfig.grimAcModeEnabled
                 && !LavaSpoofState.isActive()
                 && !BlinkState.active
                 && !AirFreezeState.active
@@ -307,7 +304,6 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
 
         if (!ModConfig.bowPearlBombEnabled
                 || ModConfig.antiMovedWronglyEnabled
-                || ModConfig.grimAcModeEnabled
                 || LavaSpoofState.isActive()
                 || BlinkState.active
                 || lp.isPassenger()) {
@@ -348,7 +344,6 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
         if (!LavaSpoofState.sendingInternalUseItem
                 && ModConfig.surfaceTakeoffEnabled
                 && !ModConfig.antiMovedWronglyEnabled
-                && !ModConfig.grimAcModeEnabled
                 && !LavaSpoofState.isActive()
                 && !localPlayer.isFallFlying()
                 && (localPlayer.isInWater() || localPlayer.isInLava())
@@ -368,7 +363,6 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
 
         if (ModConfig.bowPearlBombEnabled
                 && !ModConfig.antiMovedWronglyEnabled
-                && !ModConfig.grimAcModeEnabled
                 && !LavaSpoofState.isActive()
                 && !BlinkState.active
                 && !LavaSpoofState.skipPearlBomb

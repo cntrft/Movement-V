@@ -31,7 +31,7 @@ public abstract class PlayerMixin {
         }
 
         if (ModConfig.safeWalkEnabled
-                && !ModConfig.grimAcModeEnabled
+                && !ModConfig.safeWalkLegitShift
                 && !player.isFallFlying()
                 && !player.isInWater()
                 && !player.isInLava()

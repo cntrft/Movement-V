@@ -55,7 +55,6 @@ public abstract class LivingEntityMixin {
         }
         if ((Object) this instanceof LocalPlayer player
                 && ModConfig.highJumpEnabled
-                && !ModConfig.grimAcModeEnabled
                 && !LavaSpoofState.isActive()
                 && !MovementFeatures.isElytraBouncing(player)) {
             Vec3 dm = player.getDeltaMovement();

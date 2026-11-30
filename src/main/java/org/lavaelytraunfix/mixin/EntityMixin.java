@@ -47,7 +47,7 @@ public abstract class EntityMixin {
     @Inject(method = "makeStuckInBlock", at = @At("HEAD"), cancellable = true)
     private void disableBlockSlowdown(BlockState state, Vec3 motionMultiplier, CallbackInfo ci) {
         if (ModConfig.noSlowEnabled && (Object) this instanceof LocalPlayer) {
-            if (!ModConfig.grimAcModeEnabled || state.getBlock() instanceof WebBlock) {
+            if (ModConfig.noSlowMode == 0 || state.getBlock() instanceof WebBlock) {
                 ci.cancel();
             }
         }
@@ -56,7 +56,7 @@ public abstract class EntityMixin {
     @Inject(method = "getBlockSpeedFactor", at = @At("RETURN"), cancellable = true)
     private void disableSoulSandHoneySlow(CallbackInfoReturnable<Float> cir) {
         if (ModConfig.noSlowEnabled
-                && !ModConfig.grimAcModeEnabled
+                && ModConfig.noSlowMode == 0
                 && (Object) this instanceof LocalPlayer
                 && cir.getReturnValueF() < 1.0F) {
             cir.setReturnValue(1.0F);
@@ -129,7 +129,7 @@ public abstract class EntityMixin {
         Vec3 result = relative;
         boolean boostSneak = ModConfig.fastSneakEnabled && player.isShiftKeyDown();
         boolean allowNoSlow = ModConfig.noSlowEnabled
-                && (!ModConfig.grimAcModeEnabled || GrimModules.noSlowAllowThisTick);
+                && (ModConfig.noSlowMode == 0 || GrimModules.noSlowAllowThisTick);
         boolean boostItem = allowNoSlow && player.isUsingItem()
                 && (!player.isShiftKeyDown() || ModConfig.fastSneakEnabled);
         if ((boostSneak || boostItem) && (result.x * result.x + result.z * result.z >= 1.0e-6)) {

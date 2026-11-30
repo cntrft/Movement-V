@@ -62,7 +62,7 @@ public abstract class ClientCommonPacketListenerMixin {
         }
 
         // Grim Velocity (GRIM_SKIP): тихий тик без пакета позиции
-        if (ModConfig.grimAcModeEnabled
+        if (GrimModules.isVelocityGrimSkipActive()
                 && GrimModules.grimVelocityFreezeTicks > 0
                 && packet instanceof ServerboundMovePlayerPacket) {
             ci.cancel();
@@ -71,7 +71,7 @@ public abstract class ClientCommonPacketListenerMixin {
 
         // Air Freeze: полностью замораживаем пакеты движения
         if (AirFreezeState.active) {
-            if (!ModConfig.airFreezeEnabled || ModConfig.antiMovedWronglyEnabled || ModConfig.grimAcModeEnabled) {
+            if (!ModConfig.airFreezeEnabled || ModConfig.antiMovedWronglyEnabled) {
                 AirFreezeState.disable();
             } else if (packet instanceof ServerboundMovePlayerPacket) {
                 ci.cancel();
@@ -81,7 +81,7 @@ public abstract class ClientCommonPacketListenerMixin {
 
         // Blink: копим пакеты движения в буфер
         if (BlinkState.active) {
-            if (!ModConfig.blinkEnabled || ModConfig.antiMovedWronglyEnabled || ModConfig.grimAcModeEnabled) {
+            if (!ModConfig.blinkEnabled || ModConfig.antiMovedWronglyEnabled) {
                 BlinkState.flush(player);
             } else if (packet instanceof ServerboundMovePlayerPacket move) {
                 BlinkState.enqueue(move);
@@ -143,7 +143,7 @@ public abstract class ClientCommonPacketListenerMixin {
 
         // 3. NoFall (вне GrimAC; в режиме GrimAC используется NoFallGrim2371 в LocalPlayerMixin)
         if (ModConfig.noFallEnabled
-                && !ModConfig.grimAcModeEnabled
+                && ModConfig.noFallMode == 0
                 && !move.isOnGround()
                 && !player.isFallFlying()
                 && !player.isInWater()

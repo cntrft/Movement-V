@@ -142,8 +142,11 @@ public abstract class ClientPacketListenerMixin {
         if (player == null || packet.id() != player.getId()) {
             return;
         }
-        if (ModConfig.grimAcModeEnabled) {
-            if (!GrimModules.isVelocity2371Active() && GrimModules.canGrimSkipVelocity(player)) {
+        if (GrimModules.isVelocity2371Active()) {
+            return;
+        }
+        if (GrimModules.isVelocityGrimSkipActive()) {
+            if (GrimModules.canGrimSkipVelocity(player)) {
                 this.mv$savedMotionVelocity = player.getDeltaMovement();
             }
             return;
@@ -169,7 +172,7 @@ public abstract class ClientPacketListenerMixin {
         if (after == before) {
             return;
         }
-        if (ModConfig.grimAcModeEnabled) {
+        if (GrimModules.isVelocityGrimSkipActive()) {
             player.setDeltaMovement(Vec3.ZERO);
             GrimModules.grimVelocityFreezeTicks = 2;
             return;
@@ -192,8 +195,11 @@ public abstract class ClientPacketListenerMixin {
         if (player == null) {
             return;
         }
-        if (ModConfig.grimAcModeEnabled) {
-            if (!GrimModules.isVelocity2371Active() && GrimModules.canGrimSkipVelocity(player)) {
+        if (GrimModules.isVelocity2371Active()) {
+            return;
+        }
+        if (GrimModules.isVelocityGrimSkipActive()) {
+            if (GrimModules.canGrimSkipVelocity(player)) {
                 this.mv$savedExplosionVelocity = player.getDeltaMovement();
             }
             return;
@@ -219,7 +225,7 @@ public abstract class ClientPacketListenerMixin {
         if (after == before) {
             return;
         }
-        if (ModConfig.grimAcModeEnabled) {
+        if (GrimModules.isVelocityGrimSkipActive()) {
             player.setDeltaMovement(Vec3.ZERO);
             GrimModules.grimVelocityFreezeTicks = 2;
             return;
