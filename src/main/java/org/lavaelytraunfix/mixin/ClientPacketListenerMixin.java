@@ -4,16 +4,23 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundExplodePacket;
 import net.minecraft.network.protocol.game.ClientboundLevelEventPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
+import net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
+import net.minecraft.network.protocol.game.ClientboundSetHeldSlotPacket;
 import net.minecraft.network.protocol.game.ClientboundSoundPacket;
 import net.minecraft.world.phys.Vec3;
 import org.lavaelytraunfix.ChatCommands;
+import org.lavaelytraunfix.CrystalAura;
 import org.lavaelytraunfix.GrimModules;
-import org.lavaelytraunfix.core.SetbackTracker;
 import org.lavaelytraunfix.ModConfig;
+import org.lavaelytraunfix.SpeedMine;
+import org.lavaelytraunfix.Surround;
+import org.lavaelytraunfix.core.SetbackTracker;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -40,6 +47,43 @@ public abstract class ClientPacketListenerMixin {
     private void interceptClientCommands(String message, CallbackInfo ci) {
         if (ChatCommands.handle(message)) {
             ci.cancel();
+        }
+    }
+
+    @Inject(method = "handleSetHeldSlot", at = @At("HEAD"), cancellable = true, require = 0)
+    private void onHandleSetHeldSlot(ClientboundSetHeldSlotPacket packet, CallbackInfo ci) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.isSameThread() && GrimModules.onServerSetHeldSlot(packet)) {
+            ci.cancel();
+        }
+    }
+
+    @Inject(method = "handleAddEntity", at = @At("RETURN"), require = 0)
+    private void onHandleAddEntityReturn(ClientboundAddEntityPacket packet, CallbackInfo ci) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.isSameThread()) {
+            CrystalAura.onEntitySpawn(packet);
+        }
+    }
+
+    @Inject(method = "handleBlockUpdate", at = @At("RETURN"), require = 0)
+    private void onHandleBlockUpdateReturn(ClientboundBlockUpdatePacket packet, CallbackInfo ci) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.isSameThread() && packet != null) {
+            BlockPos pos = packet.getPos();
+            var state = packet.getBlockState();
+            SpeedMine.onBlockUpdate(pos, state);
+            Surround.onBlockUpdate(pos, state);
+            CrystalAura.onBlockUpdate(pos, state);
+        }
+    }
+
+    @Inject(method = "handleChunkBlocksUpdate", at = @At("RETURN"), require = 0)
+    private void onHandleChunkBlocksUpdateReturn(ClientboundSectionBlocksUpdatePacket packet, CallbackInfo ci) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.isSameThread() && packet != null) {
+            Surround.onSectionBlocksUpdate(packet);
+            CrystalAura.onSectionBlocksUpdate(packet);
         }
     }
 
@@ -132,7 +176,7 @@ public abstract class ClientPacketListenerMixin {
         return dirs[idx];
     }
 
-    @Inject(method = "handleSetEntityMotion", at = @At("HEAD"))
+    @Inject(method = "handleSetEntityMotion", at = @At("HEAD"), cancellable = true)
     private void beforeEntityMotion(ClientboundSetEntityMotionPacket packet, CallbackInfo ci) {
         Minecraft mc = Minecraft.getInstance();
         if (!mc.isSameThread() || !ModConfig.antiVelocityEnabled) {
@@ -142,7 +186,13 @@ public abstract class ClientPacketListenerMixin {
         if (player == null || packet.id() != player.getId()) {
             return;
         }
-        if (GrimModules.isVelocity2371Active()) {
+        if (GrimModules.isVelocity2371Active() || GrimModules.isVelocityJumpResetActive()) {
+            return;
+        }
+        if (GrimModules.isVelocityMioGrimActive()) {
+            if (GrimModules.tryMioGrimCancelKnockback(player)) {
+                ci.cancel();
+            }
             return;
         }
         if (GrimModules.isVelocityGrimSkipActive()) {
@@ -195,7 +245,13 @@ public abstract class ClientPacketListenerMixin {
         if (player == null) {
             return;
         }
-        if (GrimModules.isVelocity2371Active()) {
+        if (GrimModules.isVelocity2371Active() || GrimModules.isVelocityJumpResetActive()) {
+            return;
+        }
+        if (GrimModules.isVelocityMioGrimActive()) {
+            if (GrimModules.tryMioGrimCancelKnockback(player)) {
+                this.mv$savedExplosionVelocity = player.getDeltaMovement();
+            }
             return;
         }
         if (GrimModules.isVelocityGrimSkipActive()) {
@@ -223,6 +279,10 @@ public abstract class ClientPacketListenerMixin {
         }
         Vec3 after = player.getDeltaMovement();
         if (after == before) {
+            return;
+        }
+        if (GrimModules.isVelocityMioGrimActive()) {
+            player.setDeltaMovement(before);
             return;
         }
         if (GrimModules.isVelocityGrimSkipActive()) {

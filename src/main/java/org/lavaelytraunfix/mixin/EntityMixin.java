@@ -47,7 +47,7 @@ public abstract class EntityMixin {
     @Inject(method = "makeStuckInBlock", at = @At("HEAD"), cancellable = true)
     private void disableBlockSlowdown(BlockState state, Vec3 motionMultiplier, CallbackInfo ci) {
         if (ModConfig.noSlowEnabled && (Object) this instanceof LocalPlayer) {
-            if (ModConfig.noSlowMode == 0 || state.getBlock() instanceof WebBlock) {
+            if (ModConfig.noSlowMode == 0 || ModConfig.noSlowBlocksEnabled || state.getBlock() instanceof WebBlock) {
                 ci.cancel();
             }
         }
@@ -56,7 +56,7 @@ public abstract class EntityMixin {
     @Inject(method = "getBlockSpeedFactor", at = @At("RETURN"), cancellable = true)
     private void disableSoulSandHoneySlow(CallbackInfoReturnable<Float> cir) {
         if (ModConfig.noSlowEnabled
-                && ModConfig.noSlowMode == 0
+                && (ModConfig.noSlowMode == 0 || ModConfig.noSlowBlocksEnabled)
                 && (Object) this instanceof LocalPlayer
                 && cir.getReturnValueF() < 1.0F) {
             cir.setReturnValue(1.0F);

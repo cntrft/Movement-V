@@ -30,6 +30,7 @@ import org.lavaelytraunfix.Backtrack;
 import org.lavaelytraunfix.GhostBlockFixer;
 import org.lavaelytraunfix.GrimModules;
 import org.lavaelytraunfix.MovementFeatures;
+import org.lavaelytraunfix.SpeedMine;
 import org.lavaelytraunfix.ToolHelper;
 import org.lavaelytraunfix.core.SlotManager;
 import org.lavaelytraunfix.core.SprintController;
@@ -94,6 +95,10 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
         LocalPlayer lp = net.minecraft.client.Minecraft.getInstance().player;
         if (ToolHelper.handleBlockBreak(lp, pos)) {
             cir.setReturnValue(false);
+            return;
+        }
+        if (SpeedMine.startMining(lp, pos, direction, false)) {
+            cir.setReturnValue(true);
         }
     }
 
@@ -117,7 +122,7 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
         if (ModConfig.noBreakDelayEnabled) {
             this.destroyDelay = 0;
         }
-        if (ModConfig.speedMineEnabled && this.isDestroying) {
+        if (ModConfig.speedMineEnabled && ModConfig.speedMineMode == 1 && this.isDestroying) {
             float threshold = ModConfig.clamp(ModConfig.speedMinePercent, 70, 100) / 100.0F;
             if (this.destroyProgress >= threshold && this.destroyProgress < 1.0F) {
                 LocalPlayer lp = net.minecraft.client.Minecraft.getInstance().player;

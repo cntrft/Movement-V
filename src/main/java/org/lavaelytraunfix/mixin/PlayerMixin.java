@@ -1,13 +1,18 @@
 package org.lavaelytraunfix.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.player.Player;
+import org.lavaelytraunfix.KeepSprint;
 import org.lavaelytraunfix.LavaSpoofState;
 import org.lavaelytraunfix.ModConfig;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyArgs;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
 
 @Mixin(Player.class)
 public abstract class PlayerMixin {
@@ -45,5 +50,45 @@ public abstract class PlayerMixin {
         if (ModConfig.noFluidPushEnabled && (Object) this instanceof LocalPlayer) {
             cir.setReturnValue(false);
         }
+    }
+
+    // === KeepSprint (LiquidBounce 26.3 MixinPlayer) ===
+
+    @ModifyArgs(
+            method = "causeExtraKnockback",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/phys/Vec3;multiply(DDD)Lnet/minecraft/world/phys/Vec3;"),
+            require = 0
+    )
+    private void applyKeepSprintMotion(Args args) {
+        if ((Object) this instanceof LocalPlayer lp && KeepSprint.isActive()) {
+            double motion = KeepSprint.getMotion(lp);
+            args.set(0, motion);
+            args.set(2, motion);
+        }
+    }
+
+    @WrapWithCondition(
+            method = "causeExtraKnockback",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/player/Player;setSprinting(Z)V", ordinal = 0),
+            require = 0
+    )
+    private boolean preserveSprintOnAttack(Player instance, boolean sprinting) {
+        if ((Object) this instanceof LocalPlayer) {
+            KeepSprint.sprinting = sprinting;
+            return !KeepSprint.isActive() || sprinting;
+        }
+        return true;
+    }
+
+    @ModifyExpressionValue(
+            method = "attack",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/player/Player;isSprinting()Z"),
+            require = 0
+    )
+    private boolean spoofKeepSprintState(boolean original) {
+        if ((Object) this instanceof LocalPlayer && KeepSprint.isActive()) {
+            return KeepSprint.sprinting;
+        }
+        return original;
     }
 }

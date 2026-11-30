@@ -9,6 +9,7 @@ import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerInputPacket;
 import net.minecraft.world.entity.player.Input;
+import org.lavaelytraunfix.core.PacketRateLimiter;
 import org.lavaelytraunfix.core.RotationManager;
 import org.lavaelytraunfix.AirFreezeState;
 import org.lavaelytraunfix.BlinkState;
@@ -47,6 +48,11 @@ public abstract class ClientCommonPacketListenerMixin {
         if (ModConfig.xCarryEnabled
                 && packet instanceof ServerboundContainerClosePacket
                 && player.containerMenu == player.inventoryMenu) {
+            ci.cancel();
+            return;
+        }
+
+        if (PacketRateLimiter.shouldCancelPacket(packet)) {
             ci.cancel();
             return;
         }

@@ -1,6 +1,7 @@
 package org.lavaelytraunfix.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.KeyboardInput;
 import net.minecraft.world.entity.player.Input;
 import org.lavaelytraunfix.GrimModules;
@@ -20,11 +21,15 @@ public abstract class KeyboardInputMixin {
     private Input modifyKeyboardInput(Input original) {
         Input res = SnapTap.apply(original);
         res = SprintController.modifyInput(res);
-        if (res != null && GrimModules.consumeGrimNoFallJump()) {
-            res = new Input(
-                    res.forward(), res.backward(), res.left(), res.right(),
-                    true, res.shift(), res.sprint()
-            );
+        if (res != null) {
+            boolean forceJump = GrimModules.consumeGrimNoFallJump()
+                    || GrimModules.consumeJumpReset(Minecraft.getInstance().player);
+            if (forceJump && !res.jump()) {
+                res = new Input(
+                        res.forward(), res.backward(), res.left(), res.right(),
+                        true, res.shift(), res.sprint()
+                );
+            }
         }
         return res;
     }
