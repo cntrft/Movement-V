@@ -20,7 +20,9 @@
     "EntityRendererMixin",
     "NameTagFeatureRendererMixin",
     "MinecraftMixin",
-    "ScreenMixin"
+    "ScreenMixin",
+    "ConnectionMixin",
+    "KeyboardInputMixin"
   ],
   "server": []
 }
