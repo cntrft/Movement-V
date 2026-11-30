@@ -5,6 +5,7 @@ import net.minecraft.client.multiplayer.MultiPlayerGameMode;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.common.ClientboundDisconnectPacket;
 import net.minecraft.network.protocol.common.ServerboundPongPacket;
@@ -15,10 +16,12 @@ import net.minecraft.network.protocol.game.ClientboundLoginPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
+import net.minecraft.network.protocol.game.ClientboundSetHeldSlotPacket;
 import net.minecraft.network.protocol.game.ServerboundAttackPacket;
 import net.minecraft.network.protocol.game.ServerboundInteractPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
+import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
 import net.minecraft.network.protocol.game.ServerboundSpectatorActionPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
@@ -28,8 +31,8 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.BucketItem;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.SwingAnimation;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
@@ -40,6 +43,7 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.lavaelytraunfix.core.IncomingPacketQueue;
+import org.lavaelytraunfix.core.InventoryActionManager;
 import org.lavaelytraunfix.core.RotationManager;
 import org.lavaelytraunfix.core.SetbackTracker;
 import org.lavaelytraunfix.core.SlotManager;
@@ -50,6 +54,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 
 public final class GrimModules {
     public static final String SCAFFOLD_OWNER = "GrimScaffold";
@@ -57,12 +62,18 @@ public final class GrimModules {
     private static final Map<UUID, String> SEEN_PLAYERS = new HashMap<>();
     private static Level lastVisualLevel = null;
 
-    // Grim NoSlow state (Grim-2.3.71 / DutyCycle)
+    // NoSlow state (Grim 2.3.71 / DutyCycle / Mio Grim / 2b2t Swap)
     private static int noSlowDutyTick = 0;
     public static boolean noSlowAllowThisTick = false;
 
     // Grim Velocity GRIM_SKIP freeze ticks
     public static int grimVelocityFreezeTicks = 0;
+
+    // Mio Grim Velocity compensation pending (Open-Zio GrimVelocityHandler)
+    private static boolean mioGrimCompPending = false;
+
+    // JumpReset cooldown (LiquidBounce VelocityJumpReset)
+    private static int jumpResetTicks = 0;
 
     // Grim Velocity 2.3.71 state (LiquidBounce VelocityGrim2371)
     private static volatile boolean vel2371CancelNext = false;
@@ -95,6 +106,8 @@ public final class GrimModules {
         noSlowDutyTick = 0;
         noSlowAllowThisTick = false;
         grimVelocityFreezeTicks = 0;
+        mioGrimCompPending = false;
+        jumpResetTicks = 0;
         resetVelocity2371(false);
         grimNoFallArmed = false;
         grimNoFallNeedJump = false;
@@ -120,6 +133,7 @@ public final class GrimModules {
     public static void tick(LocalPlayer player) {
         if (airPlaceCooldown > 0) airPlaceCooldown--;
         if (scaffoldCooldown > 0) scaffoldCooldown--;
+        if (jumpResetTicks < 100) jumpResetTicks++;
 
         if (player == null || !player.isAlive()) {
             reset();
@@ -133,7 +147,31 @@ public final class GrimModules {
         tickVisualRange(player);
     }
 
-    // === 1. Grim NoSlow (Grim-2.3.71 / DutyCycle + Web Bypass) ===
+    // === 0. NoServerSlot (LiquidBounce ModuleNoSlotSet + Open-Zio AntiCheat) ===
+
+    public static boolean onServerSetHeldSlot(ClientboundSetHeldSlotPacket packet) {
+        if (!ModConfig.noServerSlotEnabled || packet == null) {
+            return false;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc.player;
+        if (player == null || player.connection == null || !player.isAlive()) {
+            return false;
+        }
+        int clientSlot = player.getInventory().getSelectedSlot();
+        if (packet.slot() == clientSlot) {
+            return false;
+        }
+        LavaSpoofState.sendingInternalPacket = true;
+        try {
+            player.connection.send(new ServerboundSetCarriedItemPacket(clientSlot));
+        } finally {
+            LavaSpoofState.sendingInternalPacket = false;
+        }
+        return true;
+    }
+
+    // === 1. NoSlow (0=Обычный, 1=Grim 2.3.71, 2=DutyCycle, 3=Mio Grim, 4=2b2t Swap) ===
 
     private static void tickGrimNoSlow(LocalPlayer player) {
         if (!ModConfig.noSlowEnabled) {
@@ -142,15 +180,15 @@ public final class GrimModules {
             return;
         }
 
-        if (ModConfig.noSlowMode == 0) {
+        int mode = ModConfig.clamp(ModConfig.noSlowMode, 0, 4);
+        if (mode == 0) {
             noSlowAllowThisTick = true;
             return;
         }
 
         if (player.isUsingItem() && !player.isFallFlying()) {
-            if (ModConfig.noSlowMode == 1) {
+            if (mode == 1) {
                 // Grim 2.3.71 (LiquidBounce NoSlowSharedGrim2371):
-                // 2 тика без замедления с отправкой UseItemPacket(sequence), 1 тик с ванильным замедлением
                 noSlowAllowThisTick = noSlowDutyTick < 2;
                 if (noSlowAllowThisTick && player.connection != null) {
                     int seq = nextPredictionSequence(player.level());
@@ -167,9 +205,26 @@ public final class GrimModules {
                     }
                 }
                 noSlowDutyTick = (noSlowDutyTick >= 2) ? 0 : (noSlowDutyTick + 1);
-            } else {
+            } else if (mode == 2) {
                 // DutyCycle (BepHax): 2 тика без замедления, 1 тик с ванильным замедлением
                 noSlowAllowThisTick = noSlowDutyTick < 2;
+                noSlowDutyTick = (noSlowDutyTick >= 2) ? 0 : (noSlowDutyTick + 1);
+            } else if (mode == 3) {
+                // Mio Grim Offhand-Trick (Open-Zio NoSlowModule.handleGrimItemUse)
+                noSlowAllowThisTick = true;
+                handleMioGrimNoSlow(player);
+            } else if (mode == 4) {
+                // 2b2t Swap (Open-Zio NoSlowModule)
+                noSlowAllowThisTick = true;
+                if (noSlowDutyTick == 0 && InventoryActionManager.canOperateInventory(player)) {
+                    int swapSlot = find2b2tSwapSlot(player);
+                    int sel = player.getInventory().getSelectedSlot();
+                    if (swapSlot != -1) {
+                        int menuSlot = 36 + sel;
+                        InventoryActionManager.swapSlotWithHotbar(player, menuSlot, swapSlot, InventoryActionManager.PRIO_REPLENISH, false);
+                        InventoryActionManager.swapSlotWithHotbar(player, menuSlot, swapSlot, InventoryActionManager.PRIO_REPLENISH, false);
+                    }
+                }
                 noSlowDutyTick = (noSlowDutyTick >= 2) ? 0 : (noSlowDutyTick + 1);
             }
         } else {
@@ -203,7 +258,63 @@ public final class GrimModules {
         }
     }
 
-    // === 2. Grim Velocity (Режим 0: Grim-2.3.71 из LiquidBounce | Режим 1: GRIM_SKIP из BepHax) ===
+    private static void handleMioGrimNoSlow(LocalPlayer player) {
+        if (player.connection == null) return;
+        InteractionHand usedHand = player.getUsedItemHand();
+        InteractionHand otherHand = (usedHand == InteractionHand.MAIN_HAND)
+                ? InteractionHand.OFF_HAND
+                : InteractionHand.MAIN_HAND;
+        ItemStack otherStack = player.getItemInHand(otherHand);
+        int seq = nextPredictionSequence(player.level());
+
+        LavaSpoofState.sendingInternalPacket = true;
+        try {
+            if (!isUsableSlowItem(otherStack)) {
+                player.connection.send(new ServerboundUseItemPacket(
+                        otherHand, seq,
+                        RotationManager.getLastSentYaw(),
+                        RotationManager.getLastSentPitch()
+                ));
+            } else if (otherHand == InteractionHand.MAIN_HAND) {
+                int sel = player.getInventory().getSelectedSlot();
+                int next = (sel + 1) % 9;
+                player.connection.send(new ServerboundSetCarriedItemPacket(next));
+                player.connection.send(new ServerboundUseItemPacket(
+                        InteractionHand.MAIN_HAND, seq,
+                        RotationManager.getLastSentYaw(),
+                        RotationManager.getLastSentPitch()
+                ));
+                player.connection.send(new ServerboundSetCarriedItemPacket(sel));
+            }
+        } finally {
+            LavaSpoofState.sendingInternalPacket = false;
+        }
+    }
+
+    private static boolean isUsableSlowItem(ItemStack st) {
+        if (st == null || st.isEmpty()) return false;
+        return st.has(DataComponents.FOOD)
+                || st.is(Items.BOW)
+                || st.is(Items.CROSSBOW)
+                || st.is(Items.SHIELD)
+                || st.is(Items.ENDER_PEARL)
+                || st.is(Items.TRIDENT)
+                || st.is(Items.POTION);
+    }
+
+    private static int find2b2tSwapSlot(LocalPlayer player) {
+        int sel = player.getInventory().getSelectedSlot();
+        for (int i = 0; i < 9; i++) {
+            if (i == sel) continue;
+            ItemStack st = player.getInventory().getItem(i);
+            if (!st.isEmpty() && !isUsableSlowItem(st)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    // === 2. AntiVelocity (0=Обычный %, 1=Grim 2.3.71, 2=GRIM_SKIP, 3=Mio Grim, 4=JumpReset) ===
 
     public static boolean isVelocity2371Active() {
         return ModConfig.antiVelocityEnabled && ModConfig.velocityMode == 1;
@@ -213,13 +324,108 @@ public final class GrimModules {
         return ModConfig.antiVelocityEnabled && ModConfig.velocityMode == 2;
     }
 
+    public static boolean isVelocityMioGrimActive() {
+        return ModConfig.antiVelocityEnabled && ModConfig.velocityMode == 3;
+    }
+
+    public static boolean isVelocityJumpResetActive() {
+        return ModConfig.antiVelocityEnabled && ModConfig.velocityMode == 4;
+    }
+
     public static boolean isVelocity2371OwningQueue() {
         return isVelocity2371Active() && (vel2371Delay || vel2371WaitForUpdate);
     }
 
     /**
+     * Mio Grim Velocity (Open-Zio GrimVelocityHandler):
+     * проверяет, можно ли безопасно отменить нокбэк и отправить STOP_DESTROY_BLOCK компенсацию.
+     */
+    public static boolean tryMioGrimCancelKnockback(LocalPlayer player) {
+        if (!isVelocityMioGrimActive() || player == null || player.level() == null) {
+            return false;
+        }
+        if (player.isFallFlying() || !SetbackTracker.hasPassed(150L) || isInCobweb(player)) {
+            return false;
+        }
+        if (findMioCompensationBlock(player) == null) {
+            return false;
+        }
+        mioGrimCompPending = true;
+        return true;
+    }
+
+    private static BlockPos findMioCompensationBlock(LocalPlayer player) {
+        Level level = player.level();
+        if (level == null) return null;
+        AABB bounds = player.getBoundingBox();
+        int minX = (int) Math.floor(bounds.minX);
+        int minY = (int) Math.floor(bounds.minY);
+        int minZ = (int) Math.floor(bounds.minZ);
+        int maxX = (int) Math.floor(bounds.maxX);
+        int maxY = (int) Math.floor(bounds.maxY);
+        int maxZ = (int) Math.floor(bounds.maxZ);
+
+        BlockPos best = null;
+        double bestVol = -1.0;
+        for (int x = minX; x <= maxX; x++) {
+            for (int y = minY; y <= maxY; y++) {
+                for (int z = minZ; z <= maxZ; z++) {
+                    BlockPos bp = new BlockPos(x, y, z);
+                    BlockState st = level.getBlockState(bp);
+                    if (st.isAir() || !level.getFluidState(bp).isEmpty()) {
+                        double vol = bounds.intersect(new AABB(bp)).getSize();
+                        if (vol > bestVol) {
+                            bestVol = vol;
+                            best = bp;
+                        }
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    private static boolean isInCobweb(LocalPlayer player) {
+        Level level = player.level();
+        if (level == null) return false;
+        AABB bb = player.getBoundingBox();
+        for (int x = (int) Math.floor(bb.minX); x <= (int) Math.floor(bb.maxX); x++) {
+            for (int y = (int) Math.floor(bb.minY); y <= (int) Math.floor(bb.maxY); y++) {
+                for (int z = (int) Math.floor(bb.minZ); z <= (int) Math.floor(bb.maxZ); z++) {
+                    if (level.getBlockState(new BlockPos(x, y, z)).getBlock() instanceof WebBlock) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Легитный JumpReset (LiquidBounce 26.3 VelocityJumpReset):
+     * вызывается из KeyboardInputMixin.tick().
+     */
+    public static boolean consumeJumpReset(LocalPlayer player) {
+        if (!isVelocityJumpResetActive() || player == null || !player.isAlive()) {
+            return false;
+        }
+        if (player.hurtTime != 9 || !player.onGround() || !player.isSprinting()
+                || player.isInWater() || player.isInLava() || player.isFallFlying()) {
+            return false;
+        }
+        if (jumpResetTicks < 2) {
+            return false;
+        }
+        int chance = ModConfig.clamp(ModConfig.velocityJumpChance, 10, 100);
+        if (chance < 100 && ThreadLocalRandom.current().nextInt(100) >= chance) {
+            return false;
+        }
+        jumpResetTicks = 0;
+        return true;
+    }
+
+    /**
      * Вызывается из ConnectionMixin (может быть Netty-поток).
-     * Возвращает true, если пакет обработан/отложен модулем Velocity Grim-2.3.71.
      */
     public static boolean onVelocity2371Incoming(Packet<?> packet) {
         if (!isVelocity2371Active()) {
@@ -271,15 +477,11 @@ public final class GrimModules {
             }
             vel2371Delay = true;
             vel2371NeedClick = true;
-            return true; // Отменяем входящий пакет откидывания
+            return true;
         }
         return false;
     }
 
-    /**
-     * Вызывается из ClientCommonPacketListenerMixin.onSendPacket.
-     * Возвращает true, если исходящий пакет нужно отменить.
-     */
     public static boolean onVelocity2371Outgoing(Packet<?> packet) {
         if (!isVelocity2371Active()) {
             return false;
@@ -350,6 +552,36 @@ public final class GrimModules {
     }
 
     private static void tickGrimVelocity(LocalPlayer player) {
+        // Mio Grim STOP_DESTROY_BLOCK компенсация
+        if (isVelocityMioGrimActive()) {
+            if (mioGrimCompPending) {
+                mioGrimCompPending = false;
+                BlockPos target = findMioCompensationBlock(player);
+                if (target != null && player.connection != null) {
+                    LavaSpoofState.sendingInternalPacket = true;
+                    try {
+                        player.connection.send(new ServerboundMovePlayerPacket.PosRot(
+                                player.getX(), player.getY(), player.getZ(),
+                                RotationManager.getLastSentYaw(),
+                                RotationManager.getLastSentPitch(),
+                                player.onGround(),
+                                player.horizontalCollision
+                        ));
+                        player.connection.send(new ServerboundPlayerActionPacket(
+                                ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK,
+                                target,
+                                Direction.DOWN,
+                                nextPredictionSequence(player.level())
+                        ));
+                    } finally {
+                        LavaSpoofState.sendingInternalPacket = false;
+                    }
+                }
+            }
+            return;
+        }
+        mioGrimCompPending = false;
+
         if (isVelocity2371Active()) {
             if (!SetbackTracker.hasPassed(250L)) {
                 resetVelocity2371(true);
@@ -395,7 +627,6 @@ public final class GrimModules {
                         vel2371WaitForUpdate = true;
                         vel2371NeedClick = false;
                     } else {
-                        // Под ногами нет опоры (в воздухе) — мягко сбрасываем, чтобы не зависнуть
                         vel2371FreezeTicks++;
                         if (vel2371FreezeTicks > 4) {
                             resetVelocity2371(true);
@@ -448,10 +679,6 @@ public final class GrimModules {
         }
     }
 
-    /**
-     * Вызывается из LocalPlayerMixin.handlePacketEngine перед sendPosition().
-     * В момент приземления под GrimAC отправляет StatusOnly(true) и запрашивает легитный микро-прыжок.
-     */
     public static boolean handleGrimNoFallPreSendPosition(LocalPlayer player) {
         if (!ModConfig.noFallEnabled || ModConfig.noFallMode != 1 || !grimNoFallArmed) {
             return false;

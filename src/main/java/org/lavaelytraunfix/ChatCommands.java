@@ -102,6 +102,37 @@ public final class ChatCommands {
                 return true;
             }
 
+            case ".blocker" -> {
+                Blocker.toggle();
+                return true;
+            }
+
+            case ".am", ".automine" -> {
+                AutoMine.toggle();
+                return true;
+            }
+
+            case ".sm", ".speedmine" -> {
+                ModConfig.speedMineEnabled = !ModConfig.speedMineEnabled;
+                if (!ModConfig.speedMineEnabled) SpeedMine.reset();
+                ModConfig.save();
+                feedback("SpeedMine: " + (ModConfig.speedMineEnabled ? "§aВКЛ" : "§7ВЫКЛ"));
+                return true;
+            }
+
+            case ".trigger", ".triggerbot", ".tb" -> {
+                TriggerBot.toggle();
+                return true;
+            }
+
+            case ".keepsprint", ".ks" -> {
+                ModConfig.keepSprintEnabled = !ModConfig.keepSprintEnabled;
+                if (!ModConfig.keepSprintEnabled) KeepSprint.reset();
+                ModConfig.save();
+                feedback("KeepSprint: " + (ModConfig.keepSprintEnabled ? "§aВКЛ" : "§7ВЫКЛ"));
+                return true;
+            }
+
             case ".xp", ".autoxp", ".mend" -> {
                 AutoXP.toggle();
                 return true;
@@ -204,8 +235,8 @@ public final class ChatCommands {
                 feedback("§e.bb §7— сломать блок бедрока под прицелом (поршень+рычаг+кирка)");
                 feedback("§e.aura §7— вкл/выкл KillAura");
                 feedback("§e.ca §7— вкл/выкл CrystalAura");
-                feedback("§e.surround §7— вкл/выкл Surround (обстройка ног)");
-                feedback("§e.bt §7— вкл/выкл Backtrack  |  §e.snaptap §7— вкл/выкл SnapTap  |  §e.xp §7— AutoXP");
+                feedback("§e.surround §7— Surround  |  §e.blocker §7— Blocker  |  §e.am §7— AutoMine  |  §e.sm §7— SpeedMine");
+                feedback("§e.trigger §7— TriggerBot  |  §e.ks §7— KeepSprint  |  §e.bt §7— Backtrack  |  §e.xp §7— AutoXP");
                 feedback("§e.resync §7— ресинк инвентаря  |  §e.tps §7— TPS сервера  |  §e.pops §7— счётчик тотемов");
                 feedback("§e.profile <save | load | del | list> [имя] §7— пользовательские профили");
                 feedback("§e.bind <модуль> <клавиша | none> §7— назначить/снять бинд (список: §e.binds§7)");

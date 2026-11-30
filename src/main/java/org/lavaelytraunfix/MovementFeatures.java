@@ -41,6 +41,7 @@ import org.lavaelytraunfix.core.BindManager;
 import org.lavaelytraunfix.core.InventoryActionManager;
 import org.lavaelytraunfix.core.TickManager;
 import org.lavaelytraunfix.core.TotemPopManager;
+import org.lavaelytraunfix.core.PacketRateLimiter;
 import org.lavaelytraunfix.core.PostRotationExecutor;
 import org.lavaelytraunfix.core.RotationManager;
 import org.lavaelytraunfix.core.SetbackTracker;
@@ -95,6 +96,12 @@ public final class MovementFeatures {
         KillAura.reset();
         CrystalAura.reset();
         Surround.reset();
+        Blocker.reset();
+        SpeedMine.reset();
+        AutoMine.reset();
+        TriggerBot.reset();
+        KeepSprint.reset();
+        PacketRateLimiter.reset();
         AutoEat.reset();
         GhostBlockFixer.reset();
         RotationManager.reset();
@@ -530,11 +537,16 @@ public final class MovementFeatures {
         ToolHelper.tick(player);
         InventoryActionManager.tickResync(player);
         GhostBlockFixer.tick(player);
-        // 2. Строительство и бой: Bedrock, Surround, CrystalAura, KillAura, GrimModules
+        // 2. Строительство, пакетная добыча и бой:
         BedrockBreaker.tick(player);
+        Blocker.tick(player);
         Surround.tick(player);
+        AutoMine.tick(player);
+        SpeedMine.tick(player);
         CrystalAura.tick(player);
         KillAura.tick(player);
+        TriggerBot.tick(player);
+        KeepSprint.onPostTick(player);
         Backtrack.tick(player);
         GrimModules.tick(player);
         // 3. Финальный тик единого менеджера ротаций: приоритеты, GCD, плавный шаг

@@ -6,6 +6,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import org.lavaelytraunfix.core.BindManager;
+import org.lavaelytraunfix.core.PacketRateLimiter;
 import org.lavaelytraunfix.core.ProfileManager;
 import org.lavaelytraunfix.gui.GuiDraw;
 import com.mojang.blaze3d.platform.InputConstants;
@@ -1134,6 +1135,10 @@ public class ConfigScreen extends Screen {
                 "Отправлять анимацию взмаха рукой.");
         aura.toggle("TPS-синк", () -> ModConfig.auraTpsSync, () -> ModConfig.auraTpsSync = !ModConfig.auraTpsSync,
                 "Синхронизировать заряд удара с реальным TPS сервера (TickManager).");
+        aura.toggle("Гуманиз. рот.", () -> ModConfig.rotHumanizeEnabled, () -> ModConfig.rotHumanizeEnabled = !ModConfig.rotHumanizeEnabled,
+                "Плавное нелинейное сглаживание и анти-паттерн дельт в RotationManager (идеи Nurik).");
+        aura.slider("Скор. рот.", 15, 90, () -> ModConfig.rotSmoothSpeed, v -> ModConfig.rotSmoothSpeed = v,
+                v -> "Скор. рот.: " + v + "°", "Максимальный шаг гуманизированного поворота за тик.");
 
         ModuleEntry ca = c.add("crystalaura", "CrystalAura", "Гибридная кристаллаура (Nami + Shoreline + BepHax): точный урон, StrictDirection и NoSelfPop (кл. / .ca).",
                 () -> false, () -> ModConfig.crystalAuraEnabled, () -> { ModConfig.crystalAuraEnabled = !ModConfig.crystalAuraEnabled; if (!ModConfig.crystalAuraEnabled) CrystalAura.reset(); });
@@ -1165,8 +1170,18 @@ public class ConfigScreen extends Screen {
         ca.toggle("AntiWeak", () -> ModConfig.crystalAntiWeak, () -> ModConfig.crystalAntiWeak = !ModConfig.crystalAntiWeak, "Свап на оружие при эффекте Слабости.");
         ca.toggle("Multitask", () -> ModConfig.crystalMultitask, () -> ModConfig.crystalMultitask = !ModConfig.crystalMultitask, "Разрешить ставить/взрывать кристаллы во время использования предмета.");
         ca.toggle("Взмах", () -> ModConfig.crystalSwing, () -> ModConfig.crystalSwing = !ModConfig.crystalSwing, "Отправлять анимацию взмаха рукой.");
+        ca.toggle("InstantBreak", () -> ModConfig.crystalInstantBreak, () -> ModConfig.crystalInstantBreak = !ModConfig.crystalInstantBreak,
+                "Мгновенно взрывать кристалл прямо по пакету его спавна (и ставить по слому блока).");
+        ca.slider("Extrapolate", 0, 4, () -> ModConfig.crystalExtrapolateTicks, v -> ModConfig.crystalExtrapolateTicks = v,
+                v -> "Прогноз: " + v + "т", "Прогноз движения врага на 0–4 тика вперёд при расчёте урона.");
+        ca.toggle("BasePlace", () -> ModConfig.crystalBasePlace, () -> ModConfig.crystalBasePlace = !ModConfig.crystalBasePlace,
+                "Подставлять обсидиан рядом с врагом, если нет готовой опоры под кристалл.");
+        ca.toggle("MineIgnore", () -> ModConfig.crystalMineIgnore, () -> ModConfig.crystalMineIgnore = !ModConfig.crystalMineIgnore,
+                "Считать доламываемые SpeedMine / чужие блоки прозрачными при расчёте урона.");
+        ca.slider("DamageRatio", 0, 30, () -> ModConfig.crystalMinRatioTenths, v -> ModConfig.crystalMinRatioTenths = v,
+                v -> v == 0 ? "Ratio: выкл" : String.format("Ratio: %.1fx", v / 10.0), "Минимальное отношение урона врагу к урону по себе.");
 
-        ModuleEntry sur = c.add("surround", "Surround", "Обстройка ног обсидианом / энд-сундуками с автоцентром и поворотами (кл. / .surround).",
+        ModuleEntry sur = c.add("surround", "Surround", "Обстройка ног (Mio FeetPlace): Sequential Pre-Replace, сбивание кристаллов, Extend и DoubleHeight (.surround).",
                 () -> false, () -> ModConfig.surroundEnabled, Surround::toggle);
         sur.toggle("Автоцентр", () -> ModConfig.surroundAutoCenter, () -> ModConfig.surroundAutoCenter = !ModConfig.surroundAutoCenter,
                 "Центрироваться в середине блока при включении.");
@@ -1174,6 +1189,56 @@ public class ConfigScreen extends Screen {
                 "Автоматически выключаться при прыжке вверх.");
         sur.toggle("Повороты", () -> ModConfig.surroundRotate, () -> ModConfig.surroundRotate = !ModConfig.surroundRotate,
                 "Поворачивать серверный взгляд на ставимый блок.");
+        sur.toggle("Extend", () -> ModConfig.surroundExtend, () -> ModConfig.surroundExtend = !ModConfig.surroundExtend,
+                "Расширять обстройку на весь реальный хитбокс игрока, если вы на стыке блоков.");
+        sur.toggle("Бить крист.", () -> ModConfig.surroundBreakCrystals, () -> ModConfig.surroundBreakCrystals = !ModConfig.surroundBreakCrystals,
+                "Сбивать кристаллы, мешающие постановке обсидиана (с защитой NoSelfPop).");
+        sur.toggle("Sequential", () -> ModConfig.surroundSequential, () -> ModConfig.surroundSequential = !ModConfig.surroundSequential,
+                "Мгновенно восстанавливать сломанную стену в тот же тик по пакету обновления блока.");
+        sur.toggle("DoubleHeight", () -> ModConfig.surroundDoubleHeight, () -> ModConfig.surroundDoubleHeight = !ModConfig.surroundDoubleHeight,
+                "Достраивать второй ряд обсидиана на уровне головы от FacePlace.");
+
+        ModuleEntry blk = c.add("blocker", "Blocker", "Защита ломаемого surround и потолка (Anti-City + Anti-CEV) по прогрессу копания врагов (.blocker).",
+                () -> false, () -> ModConfig.blockerEnabled, Blocker::toggle);
+        blk.toggle("Стены (City)", () -> ModConfig.blockerSurround, () -> ModConfig.blockerSurround = !ModConfig.blockerSurround,
+                "Ставить внешний обсидиан при копании вашего surround.");
+        blk.toggle("Лицо (Face)", () -> ModConfig.blockerFace, () -> ModConfig.blockerFace = !ModConfig.blockerFace,
+                "Ставить блок сверху над ломаемой стеной.");
+        blk.toggle("Anti-CEV", () -> ModConfig.blockerAntiCev, () -> ModConfig.blockerAntiCev = !ModConfig.blockerAntiCev,
+                "Ставить блок выше потолка, когда враг копает блок над вашей головой.");
+        blk.slider("Порог трещ.", 1, 9, () -> ModConfig.blockerMinStage, v -> ModConfig.blockerMinStage = v,
+                v -> "Стадия: " + v + "/9", "Стадия разрушения блока, на которой Blocker реагирует.");
+
+        ModuleEntry tb = c.add("triggerbot", "TriggerBot", "Легитная автоатака строго по цели под прицелом без поворотов (LiquidBounce + Nurik / .trigger).",
+                () -> false, () -> ModConfig.triggerBotEnabled, TriggerBot::toggle);
+        tb.slider("Заряд удара", 50, 100, () -> ModConfig.triggerBotDelayPercent, v -> ModConfig.triggerBotDelayPercent = v,
+                v -> "Заряд: " + v + "%", "Минимальный заряд оружия перед ударом.");
+        String[] tbTargets = {"Игроки+Мобы", "Игроки", "Мобы", "Все"};
+        tb.cycle(() -> "Цели: " + tbTargets[ModConfig.clamp(ModConfig.triggerBotTargetMode, 0, 3)],
+                () -> ModConfig.triggerBotTargetMode = (ModConfig.triggerBotTargetMode + 1) % 4, "Кого атакует TriggerBot.");
+        tb.toggle("Только криты", () -> ModConfig.triggerBotCritsOnly, () -> ModConfig.triggerBotCritsOnly = !ModConfig.triggerBotCritsOnly,
+                "Бить только на спаде прыжка (критические удары).");
+        tb.toggle("Только оружие", () -> ModConfig.triggerBotOnlyWeapon, () -> ModConfig.triggerBotOnlyWeapon = !ModConfig.triggerBotOnlyWeapon,
+                "Срабатывать только с мечом/топором/булавой/трезубцем в руке.");
+        tb.toggle("Multitask", () -> ModConfig.triggerBotMultitask, () -> ModConfig.triggerBotMultitask = !ModConfig.triggerBotMultitask,
+                "Разрешить атаку во время использования предмета.");
+
+        ModuleEntry ks = c.add("keepsprint", "KeepSprint", "Не гасит спринт и скорость бега до 60% при ударе по цели (LiquidBounce 26.3 / .keepsprint).",
+                () -> false, () -> ModConfig.keepSprintEnabled, () -> {
+                    ModConfig.keepSprintEnabled = !ModConfig.keepSprintEnabled;
+                    if (!ModConfig.keepSprintEnabled) KeepSprint.reset();
+                });
+        ks.slider("Скорость", 60, 100, () -> ModConfig.keepSprintMotionPercent, v -> ModConfig.keepSprintMotionPercent = v,
+                v -> "Скорость: " + v + "%", "Сохраняемая горизонтальная скорость при ударе (ваниль 60%).");
+        ks.slider("При уроне", 60, 100, () -> ModConfig.keepSprintHurtPercent, v -> ModConfig.keepSprintHurtPercent = v,
+                v -> "В бою: " + v + "%", "Сохраняемая скорость, когда вы сами получаете урон.");
+
+        ModuleEntry nmc = c.add("nomisscooldown", "NoMissCooldown", "Убирает 10-тиковый штраф промаха (missTime) и/или отменяет взмах в воздух (LiquidBounce 26.3).",
+                () -> false, () -> ModConfig.noMissCooldownEnabled, () -> ModConfig.noMissCooldownEnabled = !ModConfig.noMissCooldownEnabled);
+        nmc.toggle("Без штрафа", () -> ModConfig.noMissRemoveDelay, () -> ModConfig.noMissRemoveDelay = !ModConfig.noMissRemoveDelay,
+                "Убирает задержку 10 тиков при промахе ЛКМ.");
+        nmc.toggle("Анти-промах", () -> ModConfig.noMissCancelAirSwing, () -> ModConfig.noMissCancelAirSwing = !ModConfig.noMissCancelAirSwing,
+                "Отменяет взмах ЛКМ в воздух, если под прицелом нет цели/блока.");
 
         ModuleEntry bt = c.add("backtrack", "Backtrack", "Задерживает входящие пакеты позиции цели в бою (LiquidBounce) для стабильных комбо под GrimAC.",
                 () -> false, () -> ModConfig.backtrackEnabled, () -> {
@@ -1406,23 +1471,37 @@ public class ConfigScreen extends Screen {
         log.toggle("Битая броня", () -> ModConfig.autoLogLowArmor, () -> ModConfig.autoLogLowArmor = !ModConfig.autoLogLowArmor,
                 "Выйти, если любой элемент брони упал ниже 10% прочности.");
 
-        ModuleEntry vel = c.add("velocity", "Анти-откид.", "Уменьшает или отменяет откидывание (Обычный %, Grim 2.3.71 или GRIM_SKIP).", () -> false,
+        ModuleEntry vel = c.add("velocity", "Анти-откид.", "Уменьшает или отменяет откидывание (Обычный %, Grim 2.3.71, GRIM_SKIP, Mio Grim, JumpReset).", () -> false,
                 () -> ModConfig.antiVelocityEnabled, () -> ModConfig.antiVelocityEnabled = !ModConfig.antiVelocityEnabled);
-        String[] velModes = {"Обычный (%)", "Grim 2.3.71", "GRIM_SKIP"};
-        vel.cycle(() -> "Режим: " + velModes[ModConfig.clamp(ModConfig.velocityMode, 0, 2)],
-                () -> ModConfig.velocityMode = (ModConfig.velocityMode + 1) % 3,
-                "Обычный (%) — масштабирует откид; Grim 2.3.71 и GRIM_SKIP — обходы GrimAC.");
+        String[] velModes = {"Обычный (%)", "Grim 2.3.71", "GRIM_SKIP", "Mio Grim", "JumpReset"};
+        vel.cycle(() -> "Режим: " + velModes[ModConfig.clamp(ModConfig.velocityMode, 0, 4)],
+                () -> ModConfig.velocityMode = (ModConfig.velocityMode + 1) % 5,
+                "Mio Grim — STOP_DESTROY без фриза; JumpReset — 100% легитный прыжок на hurtTime=9.");
         vel.slider("Процент", 0, 100, () -> ModConfig.velocityPercent, v -> ModConfig.velocityPercent = v,
                 v -> "Откид: " + v + "%", "Процент оставляемого откидывания (для режима «Обычный (%)»).");
+        vel.slider("Шанс Jump", 10, 100, () -> ModConfig.velocityJumpChance, v -> ModConfig.velocityJumpChance = v,
+                v -> "Шанс: " + v + "%", "Шанс срабатывания легитного JumpReset при ударе.");
 
-        ModuleEntry ns = c.add("noslow", "NoSlow", "Убирает замедление при еде и в паутине (Обычный, Grim 2.3.71 или DutyCycle).", () -> false,
+        ModuleEntry ns = c.add("noslow", "NoSlow", "Убирает замедление при еде, в паутине, на слизи/мёде/снегу (Обычный, Grim 2.3.71, DutyCycle, Mio Grim, 2b2t).", () -> false,
                 () -> ModConfig.noSlowEnabled, () -> ModConfig.noSlowEnabled = !ModConfig.noSlowEnabled);
-        String[] nsModes = {"Обычный", "Grim 2.3.71", "DutyCycle"};
-        ns.cycle(() -> "Режим: " + nsModes[ModConfig.clamp(ModConfig.noSlowMode, 0, 2)],
-                () -> ModConfig.noSlowMode = (ModConfig.noSlowMode + 1) % 3,
-                "Обычный — полное снятие; Grim 2.3.71 и DutyCycle — обходы GrimAC + паутина.");
+        String[] nsModes = {"Обычный", "Grim 2.3.71", "DutyCycle", "Mio Grim", "2b2t Swap"};
+        ns.cycle(() -> "Режим: " + nsModes[ModConfig.clamp(ModConfig.noSlowMode, 0, 4)],
+                () -> ModConfig.noSlowMode = (ModConfig.noSlowMode + 1) % 5,
+                "Mio Grim — пакет второй рукой; 2b2t Swap — двойной свап слота; Grim 2.3.71 / DutyCycle.");
+        ns.toggle("Слизь/Мёд/Снег", () -> ModConfig.noSlowBlocksEnabled, () -> ModConfig.noSlowBlocksEnabled = !ModConfig.noSlowBlocksEnabled,
+                "Снимать замедление со слизи, мёда, песка душ и рыхлого снега.");
+
         c.add("norotate", "NoRotate", "Запрещает серверу дёргать камеру при телепортах и откатах.", () -> false,
                 () -> ModConfig.noRotateEnabled, () -> ModConfig.noRotateEnabled = !ModConfig.noRotateEnabled);
+        c.add("noserverslot", "NoServerSlot", "Запрещает серверу принудительно переключать активный слот хотбара (LiquidBounce / Mio).", () -> false,
+                () -> ModConfig.noServerSlotEnabled, () -> ModConfig.noServerSlotEnabled = !ModConfig.noServerSlotEnabled);
+        ModuleEntry pl = c.add("packetlimiter", "PacketLimiter", "Глобальный предохранитель частоты пакетов (Mio AntiCheat), защищает от кика за спам пакетами.", () -> false,
+                () -> ModConfig.packetLimiterEnabled, () -> {
+                    ModConfig.packetLimiterEnabled = !ModConfig.packetLimiterEnabled;
+                    if (!ModConfig.packetLimiterEnabled) PacketRateLimiter.reset();
+                });
+        pl.slider("Макс. пак/с", 120, 450, () -> ModConfig.packetLimiterMaxPerSec, v -> ModConfig.packetLimiterMaxPerSec = v,
+                v -> "Лимит: " + v + "/с", "Максимальное число исходящих пакетов действий в секунду (рекомендуется 280).");
         c.add("visualrange", "Радар игроков", "VisualRangeNotifier: оповещает в чат и звуком о появлении игроков рядом.", () -> false,
                 () -> ModConfig.visualRangeNotifierEnabled, () -> ModConfig.visualRangeNotifierEnabled = !ModConfig.visualRangeNotifierEnabled);
         c.add("friendprotect", "Защита друзей", "Запрещает бить друзей (" + ModConfig.getFriends().size() + " в списке .friend).", () -> false,
@@ -1488,10 +1567,44 @@ public class ConfigScreen extends Screen {
     private CategoryCol buildOtherCategory() {
         CategoryCol c = new CategoryCol("Прочее");
 
-        ModuleEntry sm = c.add("speedmine", "SpeedMine", "Пакетно доламывает блоки раньше срока (отлично работает в паре с GhostBlockFixer).", () -> false,
-                () -> ModConfig.speedMineEnabled, () -> ModConfig.speedMineEnabled = !ModConfig.speedMineEnabled);
-        sm.slider("Долом %", 70, 100, () -> ModConfig.speedMinePercent, v -> ModConfig.speedMinePercent = v,
-                v -> "Долом: " + v + "%", "Процент прогресса для пакетного завершения.");
+        ModuleEntry sm = c.add("speedmine", "SpeedMine", "Пакетный майнер (Open-Zio + Meteor 26.3): PacketMine, Grim, DoubleBreak, Instant Rebreak и Silent AutoSwap (.sm).", () -> false,
+                () -> ModConfig.speedMineEnabled, () -> {
+                    ModConfig.speedMineEnabled = !ModConfig.speedMineEnabled;
+                    if (!ModConfig.speedMineEnabled) SpeedMine.reset();
+                });
+        String[] smModes = {"Пакетный (Mio)", "Долом (Клас.)"};
+        sm.cycle(() -> "Режим: " + smModes[ModConfig.clamp(ModConfig.speedMineMode, 0, 1)],
+                () -> { ModConfig.speedMineMode = (ModConfig.speedMineMode + 1) % 2; SpeedMine.reset(); },
+                "Пакетный — полноценный PacketMine без удержания ЛКМ; Долом — классический режим.");
+        sm.slider("Порог %", 70, 100, () -> ModConfig.speedMinePercent, v -> ModConfig.speedMinePercent = v,
+                v -> "Порог: " + v + "%", "Процент прогресса для завершения добычи (рекомендуется 95–100% под GrimAC).");
+        sm.slider("Дистанция", 30, 60, () -> ModConfig.speedMineRangeTenths, v -> ModConfig.speedMineRangeTenths = v,
+                v -> String.format("Дист.: %.1f бл.", v / 10.0), "Максимальная дистанция пакетного копания.");
+        sm.toggle("Grim режим", () -> ModConfig.speedMineGrim, () -> ModConfig.speedMineGrim = !ModConfig.speedMineGrim,
+                "Чистая GrimAC-последовательность пакетов STOP/START/STOP/ABORT.");
+        sm.toggle("DoubleBreak", () -> ModConfig.speedMineDoubleBreak, () -> ModConfig.speedMineDoubleBreak = !ModConfig.speedMineDoubleBreak,
+                "Параллельное копание 2 блоков одновременно (Mio ExtraBreak).");
+        sm.toggle("InstantRebreak", () -> ModConfig.speedMineInstantRebreak, () -> ModConfig.speedMineInstantRebreak = !ModConfig.speedMineInstantRebreak,
+                "Мгновенный перекоп блока, если враг поставил новый на ту же точку.");
+        sm.toggle("AutoSwap", () -> ModConfig.speedMineAutoSwap, () -> ModConfig.speedMineAutoSwap = !ModConfig.speedMineAutoSwap,
+                "Скрытый свап на лучшую кирку в момент завершения копания.");
+        sm.toggle("Повороты", () -> ModConfig.speedMineRotate, () -> ModConfig.speedMineRotate = !ModConfig.speedMineRotate,
+                "Серверные повороты на копаемый блок через RotationManager.");
+        sm.toggle("TPS-синк", () -> ModConfig.speedMineTpsSync, () -> ModConfig.speedMineTpsSync = !ModConfig.speedMineTpsSync,
+                "Учитывать реальный TPS сервера при подсчёте прогресса.");
+        sm.toggle("Multitask", () -> ModConfig.speedMineMultitask, () -> ModConfig.speedMineMultitask = !ModConfig.speedMineMultitask,
+                "Завершать копание, даже если вы едите или используете предмет.");
+
+        ModuleEntry am = c.add("automine", "AutoMine", "Автовыбор целей для SpeedMine: Auto-City врага, Burrow, Anti-Crawl, AvoidSelf и AntiRegear (.am).", () -> false,
+                () -> ModConfig.autoMineEnabled, AutoMine::toggle);
+        am.slider("Дистанция", 30, 60, () -> ModConfig.autoMineRangeTenths, v -> ModConfig.autoMineRangeTenths = v,
+                v -> String.format("Дист.: %.1f бл.", v / 10.0), "Дальность поиска блоков врага.");
+        am.toggle("Anti-Crawl", () -> ModConfig.autoMineAntiCrawl, () -> ModConfig.autoMineAntiCrawl = !ModConfig.autoMineAntiCrawl,
+                "Автоматически выкапывать блок над головой, если вас загнали в ползание.");
+        am.toggle("AvoidSelf", () -> ModConfig.autoMineAvoidSelf, () -> ModConfig.autoMineAvoidSelf = !ModConfig.autoMineAvoidSelf,
+                "Не копать блоки собственного surround.");
+        am.toggle("AntiRegear", () -> ModConfig.autoMineAntiRegear, () -> ModConfig.autoMineAntiRegear = !ModConfig.autoMineAntiRegear,
+                "Ломать вражеские шалкеры поблизости.");
 
         ModuleEntry gbf = c.add("ghostblockfixer", "GhostBlockFixer", "Автоматически убирает фантомные блоки после SpeedMine и рассинхронов GrimAC.", () -> false,
                 () -> ModConfig.ghostBlockFixerEnabled, () -> { ModConfig.ghostBlockFixerEnabled = !ModConfig.ghostBlockFixerEnabled; if (!ModConfig.ghostBlockFixerEnabled) GhostBlockFixer.reset(); });

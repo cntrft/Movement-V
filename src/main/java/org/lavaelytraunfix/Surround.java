@@ -6,12 +6,16 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket;
+import net.minecraft.network.protocol.game.ServerboundAttackPacket;
+import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.SwingAnimation;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -19,6 +23,18 @@ import org.lavaelytraunfix.core.RotationManager;
 import org.lavaelytraunfix.core.SetbackTracker;
 import org.lavaelytraunfix.core.SlotManager;
 
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Surround (обновлённый по Open-Zio FeetPlace + Meteor 26.3):
+ * - Extend: учитывает реальный AABB игрока (если вы стоите на стыке 2–4 блоков).
+ * - BreakCrystals: сбивает кристаллы, мешающие постановке обсидиана (с проверкой NoSelfPop).
+ * - Sequential / Pre-Replace: мгновенно заменяет сломанный блок в тот же тик по ClientboundBlockUpdatePacket.
+ * - DoubleHeight: опциональный второй уровень защиты от FacePlace.
+ */
 public final class Surround {
     public static final String ROT_OWNER = "Surround";
     private static int startY = Integer.MIN_VALUE;
@@ -44,6 +60,41 @@ public final class Surround {
         }
         ModConfig.save();
         ChatCommands.sendChat("§b[VVVariousTweaks] §fSurround: " + (ModConfig.surroundEnabled ? "§aВКЛ" : "§7ВЫКЛ"));
+    }
+
+    /**
+     * Sequential / Pre-Replace: реакция на пакет обновления блока в тот же тик.
+     */
+    public static void onBlockUpdate(BlockPos pos, BlockState newState) {
+        if (!ModConfig.surroundEnabled || !ModConfig.surroundSequential || pos == null || !newState.canBeReplaced()) {
+            return;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc.player;
+        if (player == null || mc.level == null || mc.gameMode == null || !player.isAlive()
+                || !player.onGround() || player.isPassenger() || LavaSpoofState.isActive()
+                || BedrockBreaker.isActive() || !SetbackTracker.hasPassed(200L)) {
+            return;
+        }
+        List<BlockPos> targets = collectSurroundPositions(player, false);
+        if (!targets.contains(pos)) {
+            return;
+        }
+        int obiSlot = findBlastResistantSlot(player);
+        if (obiSlot == -1) return;
+
+        tryPlaceSingle(player, mc.gameMode, mc.level, pos, obiSlot, true);
+    }
+
+    public static void onSectionBlocksUpdate(ClientboundSectionBlocksUpdatePacket packet) {
+        if (!ModConfig.surroundEnabled || !ModConfig.surroundSequential || packet == null) {
+            return;
+        }
+        packet.runUpdates((pos, state) -> {
+            if (state.canBeReplaced()) {
+                onBlockUpdate(pos, state);
+            }
+        });
     }
 
     public static void tick(LocalPlayer player) {
@@ -106,52 +157,20 @@ public final class Surround {
             return;
         }
 
-        BlockPos feet = player.blockPosition();
-        Direction[] cardinals = {Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST};
+        List<BlockPos> targets = collectSurroundPositions(player, ModConfig.surroundDoubleHeight);
         int maxPerTick = ModConfig.moveFixEnabled ? 1 : 3;
         int placed = 0;
 
         MultiPlayerGameMode gm = mc.gameMode;
-        for (Direction dir : cardinals) {
+        for (BlockPos targetPos : targets) {
             if (placed >= maxPerTick) break;
-            BlockPos targetPos = feet.relative(dir);
             if (!mc.level.getBlockState(targetPos).canBeReplaced()) {
                 continue;
             }
-            if (hasBlockingEntity(mc.level, targetPos)) {
-                continue;
-            }
-
-            BlockHitResult hit = findSupportHit(mc.level, targetPos);
-            if (hit == null) {
-                BlockPos belowSupport = targetPos.below();
-                if (mc.level.getBlockState(belowSupport).canBeReplaced()) {
-                    hit = findSupportHit(mc.level, belowSupport);
-                }
-            }
-            if (hit == null) {
-                continue;
-            }
-
-            if (ModConfig.surroundRotate) {
-                Vec3 eye = player.getEyePosition();
-                float yaw = RotationManager.getYawTo(eye, hit.getLocation());
-                float pitch = RotationManager.getPitchTo(eye, hit.getLocation());
-                RotationManager.request(ROT_OWNER, RotationManager.PRIO_SURROUND, yaw, pitch, 2, false);
-                if (ModConfig.moveFixEnabled
-                        && !RotationManager.isServerAimedAtBox(eye, new AABB(hit.getBlockPos()), 4.8)) {
-                    return;
-                }
-            }
-
-            boolean swapped = SlotManager.acquireSilent(player, ROT_OWNER, obiSlot);
-            if (!swapped) return;
-            try {
-                gm.useItemOn(player, InteractionHand.MAIN_HAND, hit);
-                player.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, false);
+            if (tryPlaceSingle(player, gm, mc.level, targetPos, obiSlot, false)) {
                 placed++;
-            } finally {
-                SlotManager.release(player);
+            } else if (ModConfig.surroundRotate && ModConfig.moveFixEnabled) {
+                return;
             }
         }
 
@@ -160,7 +179,128 @@ public final class Surround {
         }
     }
 
-    private static boolean hasBlockingEntity(Level level, BlockPos pos) {
+    private static boolean tryPlaceSingle(
+            LocalPlayer player, MultiPlayerGameMode gm, Level level,
+            BlockPos targetPos, int obiSlot, boolean immediate
+    ) {
+        if (player.getEyePosition().distanceToSqr(Vec3.atCenterOf(targetPos)) > 23.04) {
+            return false;
+        }
+
+        // Если мешает кристалл — сначала сбиваем его (с защитой NoSelfPop)
+        if (ModConfig.surroundBreakCrystals && breakBlockingCrystalIfSafe(player, gm, targetPos)) {
+            if (ModConfig.moveFixEnabled && !immediate) {
+                return true;
+            }
+        }
+
+        if (hasBlockingEntity(level, targetPos)) {
+            return false;
+        }
+
+        BlockHitResult hit = findSupportHit(level, targetPos);
+        if (hit == null) {
+            BlockPos belowSupport = targetPos.below();
+            if (level.getBlockState(belowSupport).canBeReplaced()) {
+                hit = findSupportHit(level, belowSupport);
+            }
+        }
+        if (hit == null) {
+            return false;
+        }
+
+        if (ModConfig.surroundRotate && !immediate) {
+            Vec3 eye = player.getEyePosition();
+            float yaw = RotationManager.getYawTo(eye, hit.getLocation());
+            float pitch = RotationManager.getPitchTo(eye, hit.getLocation());
+            RotationManager.request(ROT_OWNER, RotationManager.PRIO_SURROUND, yaw, pitch, 2, false);
+            if (ModConfig.moveFixEnabled
+                    && !RotationManager.isServerAimedAtBox(eye, new AABB(hit.getBlockPos()), 4.8)) {
+                return false;
+            }
+        }
+
+        boolean swapped = SlotManager.acquireSilent(player, ROT_OWNER, obiSlot);
+        if (!swapped) return false;
+        try {
+            gm.useItemOn(player, InteractionHand.MAIN_HAND, hit);
+            player.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, false);
+            return true;
+        } finally {
+            SlotManager.release(player);
+        }
+    }
+
+    public static List<BlockPos> collectSurroundPositions(LocalPlayer player, boolean includeDoubleHeight) {
+        Set<BlockPos> occupied = new LinkedHashSet<>();
+        int footY = Mth.floor(player.getY() + 0.15);
+
+        if (ModConfig.surroundExtend) {
+            AABB bb = player.getBoundingBox().deflate(0.001, 0.0, 0.001);
+            int minX = Mth.floor(bb.minX);
+            int maxX = Mth.floor(bb.maxX);
+            int minZ = Mth.floor(bb.minZ);
+            int maxZ = Mth.floor(bb.maxZ);
+            for (int x = minX; x <= maxX; x++) {
+                for (int z = minZ; z <= maxZ; z++) {
+                    occupied.add(new BlockPos(x, footY, z));
+                }
+            }
+        } else {
+            occupied.add(player.blockPosition());
+        }
+
+        Set<BlockPos> ring = new LinkedHashSet<>();
+        Direction[] cardinals = {Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST};
+        for (BlockPos cell : occupied) {
+            for (Direction d : cardinals) {
+                BlockPos side = cell.relative(d);
+                if (!occupied.contains(side)) {
+                    ring.add(side);
+                }
+            }
+        }
+
+        List<BlockPos> result = new ArrayList<>(ring);
+        if (includeDoubleHeight) {
+            for (BlockPos p : ring) {
+                result.add(p.above());
+            }
+        }
+        return result;
+    }
+
+    public static boolean breakBlockingCrystalIfSafe(LocalPlayer player, MultiPlayerGameMode gm, BlockPos pos) {
+        Level level = player.level();
+        if (level == null || player.connection == null) return false;
+        AABB box = new AABB(pos).inflate(0.2);
+        float selfHp = player.getHealth() + player.getAbsorptionAmount();
+
+        for (Entity e : level.getEntities(player, box, CrystalAura::isEndCrystal)) {
+            if (!e.isAlive()) continue;
+            double selfDmg = CrystalAura.calcCrystalDamage(level, new Vec3(e.getX(), e.getY(), e.getZ()), player);
+            if (selfDmg >= selfHp - 1.5) continue; // Защита NoSelfPop
+            if (player.getEyePosition().distanceTo(RotationManager.clampPointToBox(player.getEyePosition(), e.getBoundingBox())) > 4.5) {
+                continue;
+            }
+            if (ModConfig.surroundRotate) {
+                Vec3 eye = player.getEyePosition();
+                Vec3 aim = RotationManager.clampPointToBox(eye, e.getBoundingBox());
+                RotationManager.request(
+                        ROT_OWNER, RotationManager.PRIO_SURROUND,
+                        RotationManager.getYawTo(eye, aim),
+                        RotationManager.getPitchTo(eye, aim),
+                        2, false
+                );
+            }
+            player.connection.send(new ServerboundAttackPacket(e.getId()));
+            player.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, false);
+            return true;
+        }
+        return false;
+    }
+
+    public static boolean hasBlockingEntity(Level level, BlockPos pos) {
         AABB box = new AABB(pos);
         for (Entity e : level.getEntities((Entity) null, box, ent -> ent != null && ent.isAlive() && !ent.isSpectator())) {
             String path = BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).getPath();
@@ -171,7 +311,7 @@ public final class Surround {
         return false;
     }
 
-    private static BlockHitResult findSupportHit(Level level, BlockPos target) {
+    public static BlockHitResult findSupportHit(Level level, BlockPos target) {
         for (Direction d : Direction.values()) {
             BlockPos neighbor = target.relative(d);
             if (!level.getBlockState(neighbor).canBeReplaced()) {
@@ -187,7 +327,7 @@ public final class Surround {
         return null;
     }
 
-    private static int findBlastResistantSlot(LocalPlayer player) {
+    public static int findBlastResistantSlot(LocalPlayer player) {
         int echestSlot = -1;
         for (int i = 0; i < 9; i++) {
             ItemStack st = player.getInventory().getItem(i);

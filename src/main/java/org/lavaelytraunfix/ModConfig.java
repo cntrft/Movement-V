@@ -3,6 +3,7 @@ package org.lavaelytraunfix;
 import net.fabricmc.loader.api.FabricLoader;
 import org.lavaelytraunfix.core.BindManager;
 import org.lavaelytraunfix.core.InventoryActionManager;
+import org.lavaelytraunfix.core.PacketRateLimiter;
 import org.lavaelytraunfix.core.PostRotationExecutor;
 import org.lavaelytraunfix.core.RotationManager;
 import org.lavaelytraunfix.core.SetbackTracker;
@@ -89,6 +90,11 @@ public final class ModConfig {
 
     public static boolean antiMovedWronglyEnabled = false;
     public static boolean moveFixEnabled = true;
+    public static boolean rotHumanizeEnabled = false;
+    public static int rotSmoothSpeed = 42;
+    public static boolean packetLimiterEnabled = false;
+    public static int packetLimiterMaxPerSec = 280;
+    public static boolean noServerSlotEnabled = false;
 
     // === Список друзей ===
     private static final Set<String> FRIENDS = new LinkedHashSet<>();
@@ -148,9 +154,11 @@ public final class ModConfig {
     public static int noFallMode = 1; // 0=Пакетный, 1=Grim 2.3.71
     public static boolean antiVelocityEnabled = false;
     public static int velocityPercent = 0;
-    public static int velocityMode = 1; // 0=Обычный (%), 1=Grim 2.3.71, 2=GRIM_SKIP
+    public static int velocityMode = 1; // 0=Обычный (%), 1=Grim 2.3.71, 2=GRIM_SKIP, 3=Mio Grim, 4=JumpReset
+    public static int velocityJumpChance = 100;
     public static boolean noSlowEnabled = false;
-    public static int noSlowMode = 1; // 0=Обычный, 1=Grim 2.3.71, 2=DutyCycle
+    public static int noSlowMode = 1; // 0=Обычный, 1=Grim 2.3.71, 2=DutyCycle, 3=Mio Grim, 4=2b2t Swap
+    public static boolean noSlowBlocksEnabled = true;
     public static boolean noSlipEnabled = false;
     public static boolean autoTotemEnabled = false;
     public static int autoTotemHealth = 12;
@@ -234,12 +242,44 @@ public final class ModConfig {
     public static boolean crystalAntiWeak = true;
     public static boolean crystalMultitask = false;
     public static boolean crystalSwing = true;
+    public static boolean crystalInstantBreak = true;
+    public static int crystalExtrapolateTicks = 2;
+    public static boolean crystalBasePlace = false;
+    public static boolean crystalMineIgnore = true;
+    public static int crystalMinRatioTenths = 10;
 
     // === Surround / FeetTrap ===
     public static boolean surroundEnabled = false;
     public static boolean surroundAutoCenter = true;
     public static boolean surroundAutoDisableJump = true;
     public static boolean surroundRotate = true;
+    public static boolean surroundExtend = true;
+    public static boolean surroundBreakCrystals = true;
+    public static boolean surroundSequential = true;
+    public static boolean surroundDoubleHeight = false;
+
+    // === Blocker (Open-Zio) ===
+    public static boolean blockerEnabled = false;
+    public static boolean blockerSurround = true;
+    public static boolean blockerFace = true;
+    public static boolean blockerAntiCev = true;
+    public static int blockerMinStage = 4;
+
+    // === Легит-бой (TriggerBot, KeepSprint, NoMissCooldown) ===
+    public static boolean triggerBotEnabled = false;
+    public static int triggerBotDelayPercent = 94;
+    public static int triggerBotTargetMode = 0; // 0=Игроки+Мобы, 1=Игроки, 2=Мобы, 3=Все
+    public static boolean triggerBotCritsOnly = false;
+    public static boolean triggerBotOnlyWeapon = true;
+    public static boolean triggerBotMultitask = false;
+
+    public static boolean keepSprintEnabled = false;
+    public static int keepSprintMotionPercent = 100;
+    public static int keepSprintHurtPercent = 100;
+
+    public static boolean noMissCooldownEnabled = false;
+    public static boolean noMissRemoveDelay = true;
+    public static boolean noMissCancelAirSwing = false;
 
     // === Backtrack (LiquidBounce) ===
     public static boolean backtrackEnabled = false;
@@ -283,7 +323,22 @@ public final class ModConfig {
     public static boolean visualRangeNotifierEnabled = false;
     public static boolean xCarryEnabled = false;
     public static boolean speedMineEnabled = false;
-    public static int speedMinePercent = 85;
+    public static int speedMineMode = 0; // 0=Пакетный (Mio), 1=Долом (Классика)
+    public static int speedMinePercent = 95;
+    public static int speedMineRangeTenths = 48;
+    public static boolean speedMineGrim = true;
+    public static boolean speedMineDoubleBreak = true;
+    public static boolean speedMineInstantRebreak = true;
+    public static boolean speedMineAutoSwap = true;
+    public static boolean speedMineRotate = true;
+    public static boolean speedMineTpsSync = true;
+    public static boolean speedMineMultitask = false;
+
+    public static boolean autoMineEnabled = false;
+    public static int autoMineRangeTenths = 46;
+    public static boolean autoMineAntiCrawl = true;
+    public static boolean autoMineAvoidSelf = true;
+    public static boolean autoMineAntiRegear = true;
     public static boolean fastPlaceEnabled = false;
     public static boolean noBreakDelayEnabled = false;
     public static boolean ghostBlockFixerEnabled = false;
@@ -503,6 +558,10 @@ public final class ModConfig {
         auraEnabled = false;
         crystalAuraEnabled = false;
         surroundEnabled = false;
+        blockerEnabled = false;
+        triggerBotEnabled = false;
+        keepSprintEnabled = false;
+        noMissCooldownEnabled = false;
         backtrackEnabled = false;
 
         hudEnabled = false;
@@ -521,7 +580,10 @@ public final class ModConfig {
         globalEventsEnabled = false;
         visualRangeNotifierEnabled = false;
         xCarryEnabled = false;
+        packetLimiterEnabled = false;
+        noServerSlotEnabled = false;
         speedMineEnabled = false;
+        autoMineEnabled = false;
         fastPlaceEnabled = false;
         noBreakDelayEnabled = false;
         ghostBlockFixerEnabled = false;
@@ -535,6 +597,12 @@ public final class ModConfig {
         KillAura.reset();
         CrystalAura.reset();
         Surround.reset();
+        Blocker.reset();
+        SpeedMine.reset();
+        AutoMine.reset();
+        TriggerBot.reset();
+        KeepSprint.reset();
+        PacketRateLimiter.reset();
         AutoEat.reset();
         AutoArmor.reset();
         Replenish.reset();
@@ -613,6 +681,10 @@ public final class ModConfig {
         if (auraEnabled) c++;
         if (crystalAuraEnabled) c++;
         if (surroundEnabled) c++;
+        if (blockerEnabled) c++;
+        if (triggerBotEnabled) c++;
+        if (keepSprintEnabled) c++;
+        if (noMissCooldownEnabled) c++;
         if (backtrackEnabled) c++;
         if (hudEnabled) c++;
         if (freeThirdPersonEnabled) c++;
@@ -629,7 +701,10 @@ public final class ModConfig {
         if (globalEventsEnabled) c++;
         if (visualRangeNotifierEnabled) c++;
         if (xCarryEnabled) c++;
+        if (packetLimiterEnabled) c++;
+        if (noServerSlotEnabled) c++;
         if (speedMineEnabled) c++;
+        if (autoMineEnabled) c++;
         if (fastPlaceEnabled) c++;
         if (noBreakDelayEnabled) c++;
         if (ghostBlockFixerEnabled) c++;
@@ -644,6 +719,11 @@ public final class ModConfig {
     public static void readFeatureSettings(Properties p) {
         antiMovedWronglyEnabled = getBool(p, "antiMovedWronglyEnabled", false);
         moveFixEnabled = getBool(p, "moveFixEnabled", true);
+        rotHumanizeEnabled = getBool(p, "rotHumanizeEnabled", false);
+        rotSmoothSpeed = clamp(getInt(p, "rotSmoothSpeed", 42), 15, 90);
+        packetLimiterEnabled = getBool(p, "packetLimiterEnabled", false);
+        packetLimiterMaxPerSec = clamp(getInt(p, "packetLimiterMaxPerSec", 280), 120, 450);
+        noServerSlotEnabled = getBool(p, "noServerSlotEnabled", false);
         friendProtectEnabled = getBool(p, "friendProtectEnabled", false);
 
         lavaSpoofEnabled = getBool(p, "lavaSpoofEnabled", false);
@@ -697,9 +777,11 @@ public final class ModConfig {
         noFallMode = clamp(getInt(p, "noFallMode", 1), 0, 1);
         antiVelocityEnabled = getBool(p, "antiVelocityEnabled", false);
         velocityPercent = clamp(getInt(p, "velocityPercent", 0), 0, 100);
-        velocityMode = clamp(getInt(p, "velocityMode", 1), 0, 2);
+        velocityMode = clamp(getInt(p, "velocityMode", 1), 0, 4);
+        velocityJumpChance = clamp(getInt(p, "velocityJumpChance", 100), 10, 100);
         noSlowEnabled = getBool(p, "noSlowEnabled", false);
-        noSlowMode = clamp(getInt(p, "noSlowMode", 1), 0, 2);
+        noSlowMode = clamp(getInt(p, "noSlowMode", 1), 0, 4);
+        noSlowBlocksEnabled = getBool(p, "noSlowBlocksEnabled", true);
         noSlipEnabled = getBool(p, "noSlipEnabled", false);
         autoTotemEnabled = getBool(p, "autoTotemEnabled", false);
         autoTotemHealth = clamp(getInt(p, "autoTotemHealth", 12), 4, 20);
@@ -780,11 +862,41 @@ public final class ModConfig {
         crystalAntiWeak = getBool(p, "crystalAntiWeak", true);
         crystalMultitask = getBool(p, "crystalMultitask", false);
         crystalSwing = getBool(p, "crystalSwing", true);
+        crystalInstantBreak = getBool(p, "crystalInstantBreak", true);
+        crystalExtrapolateTicks = clamp(getInt(p, "crystalExtrapolateTicks", 2), 0, 4);
+        crystalBasePlace = getBool(p, "crystalBasePlace", false);
+        crystalMineIgnore = getBool(p, "crystalMineIgnore", true);
+        crystalMinRatioTenths = clamp(getInt(p, "crystalMinRatioTenths", 10), 0, 30);
 
         surroundEnabled = getBool(p, "surroundEnabled", false);
         surroundAutoCenter = getBool(p, "surroundAutoCenter", true);
         surroundAutoDisableJump = getBool(p, "surroundAutoDisableJump", true);
         surroundRotate = getBool(p, "surroundRotate", true);
+        surroundExtend = getBool(p, "surroundExtend", true);
+        surroundBreakCrystals = getBool(p, "surroundBreakCrystals", true);
+        surroundSequential = getBool(p, "surroundSequential", true);
+        surroundDoubleHeight = getBool(p, "surroundDoubleHeight", false);
+
+        blockerEnabled = getBool(p, "blockerEnabled", false);
+        blockerSurround = getBool(p, "blockerSurround", true);
+        blockerFace = getBool(p, "blockerFace", true);
+        blockerAntiCev = getBool(p, "blockerAntiCev", true);
+        blockerMinStage = clamp(getInt(p, "blockerMinStage", 4), 1, 9);
+
+        triggerBotEnabled = getBool(p, "triggerBotEnabled", false);
+        triggerBotDelayPercent = clamp(getInt(p, "triggerBotDelayPercent", 94), 50, 100);
+        triggerBotTargetMode = clamp(getInt(p, "triggerBotTargetMode", 0), 0, 3);
+        triggerBotCritsOnly = getBool(p, "triggerBotCritsOnly", false);
+        triggerBotOnlyWeapon = getBool(p, "triggerBotOnlyWeapon", true);
+        triggerBotMultitask = getBool(p, "triggerBotMultitask", false);
+
+        keepSprintEnabled = getBool(p, "keepSprintEnabled", false);
+        keepSprintMotionPercent = clamp(getInt(p, "keepSprintMotionPercent", 100), 60, 100);
+        keepSprintHurtPercent = clamp(getInt(p, "keepSprintHurtPercent", 100), 60, 100);
+
+        noMissCooldownEnabled = getBool(p, "noMissCooldownEnabled", false);
+        noMissRemoveDelay = getBool(p, "noMissRemoveDelay", true);
+        noMissCancelAirSwing = getBool(p, "noMissCancelAirSwing", false);
         backtrackEnabled = getBool(p, "backtrackEnabled", false);
         backtrackDelayMs = clamp(getInt(p, "backtrackDelayMs", 120), 20, 350);
         backtrackRangeTenths = clamp(getInt(p, "backtrackRangeTenths", 35), 20, 60);
@@ -824,7 +936,22 @@ public final class ModConfig {
         visualRangeNotifierEnabled = getBool(p, "visualRangeNotifierEnabled", false);
         xCarryEnabled = getBool(p, "xCarryEnabled", false);
         speedMineEnabled = getBool(p, "speedMineEnabled", false);
-        speedMinePercent = clamp(getInt(p, "speedMinePercent", 85), 70, 100);
+        speedMineMode = clamp(getInt(p, "speedMineMode", 0), 0, 1);
+        speedMinePercent = clamp(getInt(p, "speedMinePercent", 95), 70, 100);
+        speedMineRangeTenths = clamp(getInt(p, "speedMineRangeTenths", 48), 30, 60);
+        speedMineGrim = getBool(p, "speedMineGrim", true);
+        speedMineDoubleBreak = getBool(p, "speedMineDoubleBreak", true);
+        speedMineInstantRebreak = getBool(p, "speedMineInstantRebreak", true);
+        speedMineAutoSwap = getBool(p, "speedMineAutoSwap", true);
+        speedMineRotate = getBool(p, "speedMineRotate", true);
+        speedMineTpsSync = getBool(p, "speedMineTpsSync", true);
+        speedMineMultitask = getBool(p, "speedMineMultitask", false);
+
+        autoMineEnabled = getBool(p, "autoMineEnabled", false);
+        autoMineRangeTenths = clamp(getInt(p, "autoMineRangeTenths", 46), 30, 60);
+        autoMineAntiCrawl = getBool(p, "autoMineAntiCrawl", true);
+        autoMineAvoidSelf = getBool(p, "autoMineAvoidSelf", true);
+        autoMineAntiRegear = getBool(p, "autoMineAntiRegear", true);
         fastPlaceEnabled = getBool(p, "fastPlaceEnabled", false);
         noBreakDelayEnabled = getBool(p, "noBreakDelayEnabled", false);
         ghostBlockFixerEnabled = getBool(p, "ghostBlockFixerEnabled", false);
@@ -856,6 +983,11 @@ public final class ModConfig {
     public static void writeFeatureSettings(Properties p) {
         setBool(p, "antiMovedWronglyEnabled", antiMovedWronglyEnabled);
         setBool(p, "moveFixEnabled", moveFixEnabled);
+        setBool(p, "rotHumanizeEnabled", rotHumanizeEnabled);
+        setInt(p, "rotSmoothSpeed", rotSmoothSpeed);
+        setBool(p, "packetLimiterEnabled", packetLimiterEnabled);
+        setInt(p, "packetLimiterMaxPerSec", packetLimiterMaxPerSec);
+        setBool(p, "noServerSlotEnabled", noServerSlotEnabled);
         setBool(p, "friendProtectEnabled", friendProtectEnabled);
 
         setBool(p, "lavaSpoofEnabled", lavaSpoofEnabled);
@@ -908,8 +1040,10 @@ public final class ModConfig {
         setBool(p, "antiVelocityEnabled", antiVelocityEnabled);
         setInt(p, "velocityPercent", velocityPercent);
         setInt(p, "velocityMode", velocityMode);
+        setInt(p, "velocityJumpChance", velocityJumpChance);
         setBool(p, "noSlowEnabled", noSlowEnabled);
         setInt(p, "noSlowMode", noSlowMode);
+        setBool(p, "noSlowBlocksEnabled", noSlowBlocksEnabled);
         setBool(p, "noSlipEnabled", noSlipEnabled);
         setBool(p, "autoTotemEnabled", autoTotemEnabled);
         setInt(p, "autoTotemHealth", autoTotemHealth);
@@ -989,11 +1123,41 @@ public final class ModConfig {
         setBool(p, "crystalAntiWeak", crystalAntiWeak);
         setBool(p, "crystalMultitask", crystalMultitask);
         setBool(p, "crystalSwing", crystalSwing);
+        setBool(p, "crystalInstantBreak", crystalInstantBreak);
+        setInt(p, "crystalExtrapolateTicks", crystalExtrapolateTicks);
+        setBool(p, "crystalBasePlace", crystalBasePlace);
+        setBool(p, "crystalMineIgnore", crystalMineIgnore);
+        setInt(p, "crystalMinRatioTenths", crystalMinRatioTenths);
 
         setBool(p, "surroundEnabled", surroundEnabled);
         setBool(p, "surroundAutoCenter", surroundAutoCenter);
         setBool(p, "surroundAutoDisableJump", surroundAutoDisableJump);
         setBool(p, "surroundRotate", surroundRotate);
+        setBool(p, "surroundExtend", surroundExtend);
+        setBool(p, "surroundBreakCrystals", surroundBreakCrystals);
+        setBool(p, "surroundSequential", surroundSequential);
+        setBool(p, "surroundDoubleHeight", surroundDoubleHeight);
+
+        setBool(p, "blockerEnabled", blockerEnabled);
+        setBool(p, "blockerSurround", blockerSurround);
+        setBool(p, "blockerFace", blockerFace);
+        setBool(p, "blockerAntiCev", blockerAntiCev);
+        setInt(p, "blockerMinStage", blockerMinStage);
+
+        setBool(p, "triggerBotEnabled", triggerBotEnabled);
+        setInt(p, "triggerBotDelayPercent", triggerBotDelayPercent);
+        setInt(p, "triggerBotTargetMode", triggerBotTargetMode);
+        setBool(p, "triggerBotCritsOnly", triggerBotCritsOnly);
+        setBool(p, "triggerBotOnlyWeapon", triggerBotOnlyWeapon);
+        setBool(p, "triggerBotMultitask", triggerBotMultitask);
+
+        setBool(p, "keepSprintEnabled", keepSprintEnabled);
+        setInt(p, "keepSprintMotionPercent", keepSprintMotionPercent);
+        setInt(p, "keepSprintHurtPercent", keepSprintHurtPercent);
+
+        setBool(p, "noMissCooldownEnabled", noMissCooldownEnabled);
+        setBool(p, "noMissRemoveDelay", noMissRemoveDelay);
+        setBool(p, "noMissCancelAirSwing", noMissCancelAirSwing);
         setBool(p, "backtrackEnabled", backtrackEnabled);
         setInt(p, "backtrackDelayMs", backtrackDelayMs);
         setInt(p, "backtrackRangeTenths", backtrackRangeTenths);
@@ -1033,7 +1197,22 @@ public final class ModConfig {
         setBool(p, "visualRangeNotifierEnabled", visualRangeNotifierEnabled);
         setBool(p, "xCarryEnabled", xCarryEnabled);
         setBool(p, "speedMineEnabled", speedMineEnabled);
+        setInt(p, "speedMineMode", speedMineMode);
         setInt(p, "speedMinePercent", speedMinePercent);
+        setInt(p, "speedMineRangeTenths", speedMineRangeTenths);
+        setBool(p, "speedMineGrim", speedMineGrim);
+        setBool(p, "speedMineDoubleBreak", speedMineDoubleBreak);
+        setBool(p, "speedMineInstantRebreak", speedMineInstantRebreak);
+        setBool(p, "speedMineAutoSwap", speedMineAutoSwap);
+        setBool(p, "speedMineRotate", speedMineRotate);
+        setBool(p, "speedMineTpsSync", speedMineTpsSync);
+        setBool(p, "speedMineMultitask", speedMineMultitask);
+
+        setBool(p, "autoMineEnabled", autoMineEnabled);
+        setInt(p, "autoMineRangeTenths", autoMineRangeTenths);
+        setBool(p, "autoMineAntiCrawl", autoMineAntiCrawl);
+        setBool(p, "autoMineAvoidSelf", autoMineAvoidSelf);
+        setBool(p, "autoMineAntiRegear", autoMineAntiRegear);
         setBool(p, "fastPlaceEnabled", fastPlaceEnabled);
         setBool(p, "noBreakDelayEnabled", noBreakDelayEnabled);
         setBool(p, "ghostBlockFixerEnabled", ghostBlockFixerEnabled);
@@ -1123,7 +1302,7 @@ public final class ModConfig {
         try {
             Files.createDirectories(CONFIG_PATH.getParent());
             try (OutputStream out = Files.newOutputStream(CONFIG_PATH)) {
-                p.store(out, "VVVariousTweaks 4.3.1 Config");
+                p.store(out, "VVVariousTweaks 4.4.0 Config");
             }
         } catch (IOException ignored) {
         }
