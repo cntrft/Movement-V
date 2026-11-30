@@ -34,7 +34,6 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
-import java.lang.reflect.Method;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.function.Predicate;
@@ -71,10 +70,6 @@ public final class MovementFeatures {
     private static boolean pitch40Climbing = false;
     private static double pitch40PeakY = Double.NaN;
 
-
-    private static boolean clickLookupDone = false;
-    private static Method cachedClickMethod = null;
-    private static Object cachedPickupEnum = null;
 
     private MovementFeatures() {}
 
@@ -740,15 +735,19 @@ public final class MovementFeatures {
             }
         }
 
-        if (player.containerMenu != player.inventoryMenu || !player.containerMenu.getCarried().isEmpty()) {
+        if (!InventoryActionManager.canOperateInventory(player)) {
             return false;
         }
+        int selectedHotbar = player.getInventory().getSelectedSlot();
         for (int slot = 9; slot < 36; slot++) {
             if (matcher.test(player.getInventory().getItem(slot))) {
-                int hotbarContainerSlot = 36 + player.getInventory().getSelectedSlot();
-                if (swapContainerSlots(player, slot, hotbarContainerSlot)) {
+                if (InventoryActionManager.swapSlotWithHotbar(
+                        player, slot, selectedHotbar, InventoryActionManager.PRIO_TOTEM, false
+                )) {
                     callUseItemInternal(gm, player, InteractionHand.MAIN_HAND);
-                    swapContainerSlots(player, slot, hotbarContainerSlot);
+                    InventoryActionManager.swapSlotWithHotbar(
+                            player, slot, selectedHotbar, InventoryActionManager.PRIO_TOTEM, false
+                    );
                     return true;
                 }
             }
@@ -766,16 +765,15 @@ public final class MovementFeatures {
     }
 
     public static boolean equipOffhandItem(LocalPlayer player, Predicate<ItemStack> matcher) {
-        if (matcher.test(player.getOffhandItem())) {
-            return false;
-        }
-        if (player.containerMenu != player.inventoryMenu || !player.containerMenu.getCarried().isEmpty()) {
+        if (matcher.test(player.getOffhandItem()) || !InventoryActionManager.canOperateInventory(player)) {
             return false;
         }
         for (int i = 0; i < 36; i++) {
             if (matcher.test(player.getInventory().getItem(i))) {
-                int containerSlot = i < 9 ? 36 + i : i;
-                return swapContainerSlots(player, containerSlot, 45);
+                int containerSlot = InventoryActionManager.toContainerSlot(i);
+                return InventoryActionManager.swapSlotWithOffhand(
+                        player, containerSlot, InventoryActionManager.PRIO_TOTEM, false
+                );
             }
         }
         return false;
@@ -1173,11 +1171,13 @@ public final class MovementFeatures {
         if (LavaSpoofState.hasUsableElytra(player)) {
             return true;
         }
-        if (player.containerMenu != player.inventoryMenu || !player.containerMenu.getCarried().isEmpty()) {
+        if (!InventoryActionManager.canOperateInventory(player)) {
             return false;
         }
         int slot = findUsableElytraSlot(player);
-        if (slot != -1 && swapContainerSlots(player, slot, 6)) {
+        if (slot != -1 && InventoryActionManager.swapTwoSlots(
+                player, slot, 6, InventoryActionManager.PRIO_ELYTRA, false
+        )) {
             lastArmorSlot = slot;
             return true;
         }
@@ -1185,11 +1185,13 @@ public final class MovementFeatures {
     }
 
     public static boolean equipChestplateNow(LocalPlayer player) {
-        if (player.containerMenu != player.inventoryMenu || !player.containerMenu.getCarried().isEmpty()) {
+        if (!InventoryActionManager.canOperateInventory(player)) {
             return false;
         }
         int slot = findChestplateSlot(player);
-        return slot != -1 && swapContainerSlots(player, slot, 6);
+        return slot != -1 && InventoryActionManager.swapTwoSlots(
+                player, slot, 6, InventoryActionManager.PRIO_ELYTRA, false
+        );
     }
 
     private static int findUsableElytraSlot(LocalPlayer player) {
@@ -1225,52 +1227,6 @@ public final class MovementFeatures {
         }
         Equippable eq = st.get(DataComponents.EQUIPPABLE);
         return eq != null && eq.slot() == EquipmentSlot.CHEST;
-    }
-
-    private static boolean swapContainerSlots(LocalPlayer player, int slotA, int slotB) {
-        MultiPlayerGameMode gm = Minecraft.getInstance().gameMode;
-        if (gm == null || slotA == slotB) {
-            return false;
-        }
-        ensureClickMethod();
-        if (cachedClickMethod == null || cachedPickupEnum == null) {
-            return false;
-        }
-        try {
-            int id = player.inventoryMenu.containerId;
-            cachedClickMethod.invoke(gm, id, slotA, 0, cachedPickupEnum, player);
-            cachedClickMethod.invoke(gm, id, slotB, 0, cachedPickupEnum, player);
-            if (!player.inventoryMenu.getCarried().isEmpty()) {
-                cachedClickMethod.invoke(gm, id, slotA, 0, cachedPickupEnum, player);
-            }
-            return true;
-        } catch (Throwable ignored) {
-            return false;
-        }
-    }
-
-    private static void ensureClickMethod() {
-        if (clickLookupDone) {
-            return;
-        }
-        clickLookupDone = true;
-        for (Method m : MultiPlayerGameMode.class.getMethods()) {
-            Class<?>[] p = m.getParameterTypes();
-            if (p.length == 5
-                    && p[0] == int.class && p[1] == int.class && p[2] == int.class
-                    && p[3].isEnum()
-                    && Player.class.isAssignableFrom(p[4])) {
-                Object[] constants = p[3].getEnumConstants();
-                if (constants == null) continue;
-                for (Object c : constants) {
-                    if ("PICKUP".equals(((Enum<?>) c).name())) {
-                        cachedClickMethod = m;
-                        cachedPickupEnum = c;
-                        return;
-                    }
-                }
-            }
-        }
     }
 
     private static boolean isTypingScreen(Screen screen) {

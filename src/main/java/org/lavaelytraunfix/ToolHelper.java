@@ -17,6 +17,7 @@ import org.lavaelytraunfix.core.SlotManager;
  */
 public final class ToolHelper {
     private static int savedPreMineSlot = -1;
+    private static int swappedToSlot = -1;
     private static boolean autoToolSwapped = false;
     private static int idleTicksAfterBreak = 0;
     private static long lastSaverWarnMs = 0L;
@@ -25,6 +26,7 @@ public final class ToolHelper {
 
     public static void reset() {
         savedPreMineSlot = -1;
+        swappedToSlot = -1;
         autoToolSwapped = false;
         idleTicksAfterBreak = 0;
         lastSaverWarnMs = 0L;
@@ -47,12 +49,21 @@ public final class ToolHelper {
             return;
         }
         idleTicksAfterBreak++;
+        if (player.getInventory().getSelectedSlot() != swappedToSlot) {
+            // Игрок сам переключил слот — не перебиваем его выбор
+            autoToolSwapped = false;
+            savedPreMineSlot = -1;
+            swappedToSlot = -1;
+            idleTicksAfterBreak = 0;
+            return;
+        }
         if (idleTicksAfterBreak >= 3) {
             if (!SlotManager.isLocked() && savedPreMineSlot >= 0 && savedPreMineSlot <= 8) {
                 SlotManager.selectNormal(player, "AutoTool", savedPreMineSlot);
             }
             autoToolSwapped = false;
             savedPreMineSlot = -1;
+            swappedToSlot = -1;
             idleTicksAfterBreak = 0;
         }
     }
@@ -80,6 +91,7 @@ public final class ToolHelper {
                     savedPreMineSlot = cur;
                     autoToolSwapped = true;
                 }
+                swappedToSlot = best;
                 idleTicksAfterBreak = 0;
                 SlotManager.selectNormal(player, "AutoTool", best);
             }
@@ -106,7 +118,7 @@ public final class ToolHelper {
             return false;
         }
         ItemStack held = player.getMainHandItem();
-        if (isProtectedWeapon(held) && isToolCritical(held)) {
+        if ((isProtectedWeapon(held) || isProtectedTool(held)) && isToolCritical(held)) {
             int safeSlot = findSafeFallbackSlot(player);
             if (safeSlot != -1 && !SlotManager.isLocked()) {
                 SlotManager.selectNormal(player, "ToolSaver", safeSlot);

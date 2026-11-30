@@ -53,6 +53,7 @@ public final class AutoArmor {
         }
 
         int minDurPct = ModConfig.clamp(ModConfig.autoArmorMinDurability, 0, 50);
+        int effectiveSavePct = (minDurPct > 0) ? minDurPct : (ModConfig.autoArmorSaveArmor ? 5 : 0);
 
         for (int idx = 0; idx < 4; idx++) {
             EquipmentSlot slot = ARMOR_SLOTS[idx];
@@ -71,7 +72,7 @@ public final class AutoArmor {
                 continue;
             }
 
-            boolean wornDamaged = !worn.isEmpty() && minDurPct > 0 && isBelowDurability(worn, minDurPct);
+            boolean wornDamaged = !worn.isEmpty() && effectiveSavePct > 0 && isBelowDurability(worn, effectiveSavePct);
             int wornScore = wornDamaged ? -1 : scoreArmor(worn, slot, player);
 
             int bestInvIdx = -1;
@@ -81,7 +82,7 @@ public final class AutoArmor {
                 ItemStack cand = player.getInventory().getItem(i);
                 if (!matchesArmorSlot(cand, slot)) continue;
                 if (ModConfig.autoArmorNoBinding && getEnchantLevel(cand, "binding_curse") > 0) continue;
-                if (minDurPct > 0 && isBelowDurability(cand, minDurPct)) continue;
+                if (effectiveSavePct > 0 && isBelowDurability(cand, effectiveSavePct)) continue;
 
                 int sc = scoreArmor(cand, slot, player);
                 if (sc > bestScore) {
@@ -92,10 +93,16 @@ public final class AutoArmor {
 
             if (bestInvIdx != -1) {
                 int fromContainer = InventoryActionManager.toContainerSlot(bestInvIdx);
-                if (InventoryActionManager.swapTwoSlots(
-                        player, fromContainer, armorContainerSlot,
-                        InventoryActionManager.PRIO_ARMOR, true
-                )) {
+                boolean moved = worn.isEmpty()
+                        ? InventoryActionManager.quickMoveSlot(
+                                player, fromContainer,
+                                InventoryActionManager.PRIO_ARMOR, true
+                        )
+                        : InventoryActionManager.swapTwoSlots(
+                                player, fromContainer, armorContainerSlot,
+                                InventoryActionManager.PRIO_ARMOR, true
+                        );
+                if (moved) {
                     cooldownTicks = ModConfig.clamp(ModConfig.autoArmorDelayTicks, 1, 20);
                     return;
                 }

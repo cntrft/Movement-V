@@ -54,8 +54,13 @@ public final class Replenish {
         }
 
         int thresholdPct = ModConfig.clamp(ModConfig.replenishPercent, 5, 80);
+        int selectedSlot = player.getInventory().getSelectedSlot();
+        boolean usingMain = player.isUsingItem() && player.getUseItem() == player.getMainHandItem();
 
         for (int hotbar = 0; hotbar < 9; hotbar++) {
+            if (usingMain && hotbar == selectedSlot) {
+                continue;
+            }
             ItemStack cur = player.getInventory().getItem(hotbar);
             ItemStack cached = HOTBAR_CACHE[hotbar];
 

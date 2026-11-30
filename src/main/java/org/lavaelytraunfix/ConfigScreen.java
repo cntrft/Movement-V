@@ -3,6 +3,7 @@ package org.lavaelytraunfix;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import org.lavaelytraunfix.core.BindManager;
 import org.lavaelytraunfix.core.ProfileManager;
@@ -62,6 +63,12 @@ public class ConfigScreen extends Screen {
 
     private boolean prevLmb = false;
     private boolean prevRmb = false;
+    private boolean lmbHeld = false;
+    private boolean rmbHeld = false;
+    private boolean pendingLmbClick = false;
+    private boolean pendingRmbClick = false;
+    private int pendingClickX = -1;
+    private int pendingClickY = -1;
     private String hoveredDesc = null;
     private boolean hoveredBlocked = false;
     private int colW = 104;
@@ -92,10 +99,89 @@ public class ConfigScreen extends Screen {
         this.profileNameBox.active = this.profilesModalOpen;
         this.addRenderableWidget(this.profileNameBox);
 
+        this.lmbHeld = false;
+        this.rmbHeld = false;
+        this.pendingLmbClick = false;
+        this.pendingRmbClick = false;
+        this.pendingClickX = -1;
+        this.pendingClickY = -1;
+
         computeColumnWidth();
         if (!ModConfig.guiLayoutSaved || !isLayoutOnScreen()) {
             resetDefaultLayout();
         }
+    }
+
+    @Override
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubled) {
+        if (event == null) {
+            return super.mouseClicked(null, doubled);
+        }
+        int btn = event.button();
+        double cx = event.x();
+        double cy = event.y();
+
+        boolean clickedSearch = this.searchBox != null && this.searchBox.visible && this.searchBox.isMouseOver(cx, cy);
+        boolean clickedProfileBox = this.profileNameBox != null && this.profileNameBox.visible && this.profileNameBox.isMouseOver(cx, cy);
+        if (clickedSearch || clickedProfileBox) {
+            return super.mouseClicked(event, doubled);
+        }
+
+        if (this.searchBox != null) this.searchBox.setFocused(false);
+        if (this.profileNameBox != null) this.profileNameBox.setFocused(false);
+        this.setFocused(null);
+
+        if (btn == InputConstants.MOUSE_BUTTON_LEFT) {
+            this.lmbHeld = true;
+            this.pendingLmbClick = true;
+            this.pendingClickX = (int) Math.round(cx);
+            this.pendingClickY = (int) Math.round(cy);
+            return true;
+        }
+        if (btn == InputConstants.MOUSE_BUTTON_RIGHT) {
+            this.rmbHeld = true;
+            this.pendingRmbClick = true;
+            this.pendingClickX = (int) Math.round(cx);
+            this.pendingClickY = (int) Math.round(cy);
+            return true;
+        }
+        return super.mouseClicked(event, doubled);
+    }
+
+    @Override
+    public boolean mouseReleased(MouseButtonEvent event) {
+        if (event != null) {
+            int btn = event.button();
+            if (btn == InputConstants.MOUSE_BUTTON_LEFT) {
+                this.lmbHeld = false;
+            } else if (btn == InputConstants.MOUSE_BUTTON_RIGHT) {
+                this.rmbHeld = false;
+            }
+        }
+        return super.mouseReleased(event);
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (scrollY == 0.0) {
+            return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+        }
+        int dir = scrollY > 0.0 ? -1 : 1;
+        if (this.openedModule != null) {
+            this.settingsScroll = Math.max(0, this.settingsScroll + dir);
+            return true;
+        }
+        if (this.profilesModalOpen) {
+            this.profilesScroll = Math.max(0, this.profilesScroll + dir);
+            return true;
+        }
+        int colIdx = findTopHitColumn((int) Math.round(mouseX), (int) Math.round(mouseY));
+        if (colIdx >= 0 && colIdx < columns.size()) {
+            CategoryCol col = columns.get(colIdx);
+            col.scroll = Math.max(0, col.scroll + dir);
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
     }
 
     private int[] computeProfileBoxBounds() {
@@ -143,6 +229,10 @@ public class ConfigScreen extends Screen {
             ModConfig.save();
             return;
         }
+        this.lmbHeld = false;
+        this.rmbHeld = false;
+        this.pendingLmbClick = false;
+        this.pendingRmbClick = false;
         BindManager.stopListening();
         GuiDraw.resetMouseState();
         ModConfig.save();
@@ -191,12 +281,21 @@ public class ConfigScreen extends Screen {
         GuiDraw.ensureGraphics(g);
         syncEditBoxVisibility();
 
-        boolean lmb = GuiDraw.isMouseDown(InputConstants.MOUSE_BUTTON_LEFT);
-        boolean rmb = GuiDraw.isMouseDown(InputConstants.MOUSE_BUTTON_RIGHT);
-        boolean lmbClick = lmb && !prevLmb;
-        boolean rmbClick = rmb && !prevRmb;
+        boolean lmb = this.lmbHeld || GuiDraw.isMouseDown(InputConstants.MOUSE_BUTTON_LEFT);
+        boolean rmb = this.rmbHeld || GuiDraw.isMouseDown(InputConstants.MOUSE_BUTTON_RIGHT);
+        boolean hadPendingClick = this.pendingLmbClick || this.pendingRmbClick;
+        boolean lmbClick = this.pendingLmbClick || (lmb && !prevLmb);
+        boolean rmbClick = this.pendingRmbClick || (rmb && !prevRmb);
+        if (hadPendingClick && this.pendingClickX >= 0 && this.pendingClickY >= 0) {
+            mx = this.pendingClickX;
+            my = this.pendingClickY;
+        }
+        this.pendingLmbClick = false;
+        this.pendingRmbClick = false;
+        this.pendingClickX = -1;
+        this.pendingClickY = -1;
 
-        if (!lmb) {
+        if (!lmb && !lmbClick) {
             if (draggingColIdx != -1) {
                 ModConfig.guiLayoutSaved = true;
                 ModConfig.save();
@@ -247,20 +346,28 @@ public class ConfigScreen extends Screen {
         }
 
         this.frameLmb = lmb;
+        this.frameRmb = rmb;
         this.frameLmbClick = wasModuleOpen && lmbClick;
         this.frameRmbClick = wasModuleOpen && rmbClick;
+        this.frameMx = mx;
+        this.frameMy = my;
     }
 
     private boolean frameLmb = false;
+    private boolean frameRmb = false;
     private boolean frameLmbClick = false;
     private boolean frameRmbClick = false;
+    private int frameMx = 0;
+    private int frameMy = 0;
 
     public void renderClickGuiOverlay(Object g, int mx, int my) {
         GuiDraw.ensureGraphics(g);
         int accent = ModConfig.getGuiAccentArgb();
 
         if (this.openedModule != null) {
-            drawSettingsModal(g, this.openedModule, mx, my, frameLmb, frameLmbClick, accent);
+            int omx = (frameLmbClick || frameRmbClick) ? frameMx : mx;
+            int omy = (frameLmbClick || frameRmbClick) ? frameMy : my;
+            drawSettingsModal(g, this.openedModule, omx, omy, frameLmb, frameLmbClick, accent);
         }
 
         // Нижняя строка статуса / подсказок
@@ -292,7 +399,7 @@ public class ConfigScreen extends Screen {
         GuiDraw.text(g, this.font, GuiDraw.trimToWidth(this.font, footerText, this.width - 16), 8, by + 7, footerColor);
 
         prevLmb = frameLmb;
-        prevRmb = GuiDraw.isMouseDown(InputConstants.MOUSE_BUTTON_RIGHT);
+        prevRmb = frameRmb;
     }
 
     private List<ModuleEntry> getVisibleModules(CategoryCol col) {
@@ -758,7 +865,7 @@ public class ConfigScreen extends Screen {
                 if (hov && lmbClick && !s.isBlocked()) {
                     this.draggingSlider = s;
                 }
-                if (this.draggingSlider == s && lmb && !s.isBlocked()) {
+                if (this.draggingSlider == s && (lmb || lmbClick) && !s.isBlocked()) {
                     double frac = Math.max(0.0, Math.min(1.0, (double) (mx - sx) / (double) cellW));
                     int nv = min + (int) Math.round(frac * (max - min));
                     s.intSetter.accept(ModConfig.clamp(nv, min, max));

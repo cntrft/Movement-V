@@ -28,11 +28,15 @@ import org.lavaelytraunfix.core.TickManager;
 public final class KillAura {
     public static final String ROT_OWNER = "KillAura";
     public static Entity currentTarget = null;
+    private static int ticksSinceAttack = 100;
+    private static int lastTrackedSlot = -1;
 
     private KillAura() {}
 
     public static void reset() {
         currentTarget = null;
+        ticksSinceAttack = 100;
+        lastTrackedSlot = -1;
         RotationManager.clearOwner(ROT_OWNER);
     }
 
@@ -46,6 +50,15 @@ public final class KillAura {
     }
 
     public static void tick(LocalPlayer player) {
+        if (player != null) {
+            int curSlot = player.getInventory().getSelectedSlot();
+            if (curSlot != lastTrackedSlot) {
+                lastTrackedSlot = curSlot;
+                ticksSinceAttack = 0;
+            } else if (ticksSinceAttack < 1000) {
+                ticksSinceAttack++;
+            }
+        }
         Minecraft mc = Minecraft.getInstance();
         if (!ModConfig.auraEnabled
                 || player == null
@@ -102,8 +115,14 @@ public final class KillAura {
 
         boolean skipCooldown = target instanceof ShulkerBullet;
         float requiredCharge = ModConfig.clamp(ModConfig.auraDelayPercent, 0, 100) / 100.0F;
-        float chargeBase = ModConfig.auraTpsSync ? (0.5F - (20.0F - TickManager.getTps()) * 0.5F) : 0.5F;
-        float currentCharge = player.getAttackStrengthScale(chargeBase);
+        float currentCharge = player.getAttackStrengthScale(0.5F);
+        if (ModConfig.auraTpsSync && TickManager.hasData()) {
+            float tps = Mth.clamp(TickManager.getTps(), 5.0F, 20.0F);
+            float baseDelay = Math.max(1.0F, player.getCurrentItemAttackStrengthDelay());
+            float syncedDelay = baseDelay * (20.0F / tps);
+            float syncedCharge = Mth.clamp((ticksSinceAttack + 0.5F) / syncedDelay, 0.0F, 1.0F);
+            currentCharge = Math.min(currentCharge, syncedCharge);
+        }
 
         Vec3 eyePos = getBestEyePos(player, target);
         Vec3 aimPoint = RotationManager.clampPointToBox(eyePos, target.getBoundingBox());
@@ -173,6 +192,7 @@ public final class KillAura {
             }
 
             gm.attack(player, target);
+            ticksSinceAttack = 0;
             if (ModConfig.auraSwing) {
                 player.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, false);
             }

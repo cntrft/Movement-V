@@ -303,6 +303,7 @@ public final class HudRenderer {
             if (ping >= 0) {
                 sb.append(" §7").append(ping).append("ms");
             }
+            sb.append(String.format(Locale.US, " §7TPS:§f%.1f", TickManager.getTps()));
         }
         if (ModConfig.hudArmorEnabled) {
             String armor = buildArmorLine(player);

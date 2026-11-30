@@ -1,6 +1,7 @@
 package org.lavaelytraunfix;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
@@ -106,7 +107,7 @@ public final class NamiModules {
             if (!player.getOffhandItem().is(Items.TOTEM_OF_UNDYING)) {
                 boolean equipped = equipToOffhand(player, st -> st.is(Items.TOTEM_OF_UNDYING), true);
                 if (equipped) {
-                    autoTotemCooldown = 2;
+                    autoTotemCooldown = computeSwapCooldown(player, 3);
                     return;
                 }
             }
@@ -144,12 +145,12 @@ public final class NamiModules {
             final Item targetItem = desired;
             if (!player.getOffhandItem().is(targetItem)) {
                 if (equipToOffhand(player, st -> st.is(targetItem), false)) {
-                    autoTotemCooldown = 3;
+                    autoTotemCooldown = computeSwapCooldown(player, 4);
                 }
             }
         } else if (!player.getOffhandItem().is(Items.TOTEM_OF_UNDYING)) {
             if (equipToOffhand(player, st -> st.is(Items.TOTEM_OF_UNDYING), false)) {
-                autoTotemCooldown = 3;
+                autoTotemCooldown = computeSwapCooldown(player, 4);
             }
         }
     }
@@ -271,6 +272,18 @@ public final class NamiModules {
             if (matcher.test(player.getInventory().getItem(i))) return i;
         }
         return -1;
+    }
+
+    private static int computeSwapCooldown(LocalPlayer player, int minTicks) {
+        int pingMs = 0;
+        if (player != null && player.connection != null) {
+            PlayerInfo info = player.connection.getPlayerInfo(player.getUUID());
+            if (info != null) {
+                pingMs = Math.max(0, info.getLatency());
+            }
+        }
+        int pingTicks = (pingMs + 49) / 50;
+        return ModConfig.clamp(Math.max(minTicks, pingTicks + 2), minTicks, 10);
     }
 
     public static int countTotems(LocalPlayer player) {

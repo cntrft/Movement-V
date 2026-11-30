@@ -133,18 +133,32 @@ public final class AutoXP {
                 if (!swapped) return;
             }
             int count = ModConfig.clamp(ModConfig.autoXpBottlesPerTick, 1, 4);
-            for (int i = 0; i < count; i++) {
-                if (!player.getItemInHand(hand).is(Items.EXPERIENCE_BOTTLE)) {
-                    break;
+            float prevYaw = player.getYRot();
+            float prevPitch = player.getXRot();
+            boolean applyRot = ModConfig.autoXpRotate;
+            if (applyRot) {
+                player.setYRot(RotationManager.getLastSentYaw());
+                player.setXRot(RotationManager.getLastSentPitch());
+            }
+            try {
+                for (int i = 0; i < count; i++) {
+                    if (!player.getItemInHand(hand).is(Items.EXPERIENCE_BOTTLE)) {
+                        break;
+                    }
+                    LavaSpoofState.sendingInternalUseItem = true;
+                    try {
+                        gm.useItem(player, hand);
+                    } finally {
+                        LavaSpoofState.sendingInternalUseItem = false;
+                    }
+                    if (ModConfig.autoXpSwing) {
+                        player.swing(hand, SwingAnimation.DEFAULT, false);
+                    }
                 }
-                LavaSpoofState.sendingInternalUseItem = true;
-                try {
-                    gm.useItem(player, hand);
-                } finally {
-                    LavaSpoofState.sendingInternalUseItem = false;
-                }
-                if (ModConfig.autoXpSwing) {
-                    player.swing(hand, SwingAnimation.DEFAULT, false);
+            } finally {
+                if (applyRot) {
+                    player.setYRot(prevYaw);
+                    player.setXRot(prevPitch);
                 }
             }
             delayTicks = ModConfig.clamp(ModConfig.autoXpDelayTicks, 0, 5);

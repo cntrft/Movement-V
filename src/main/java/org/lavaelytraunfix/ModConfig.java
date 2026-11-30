@@ -170,7 +170,7 @@ public final class ModConfig {
     public static int autoArmorMinDurability = 10;
     public static int autoArmorDelayTicks = 2;
 
-    public static boolean totemPopTrackerEnabled = true;
+    public static boolean totemPopTrackerEnabled = false;
     public static boolean totemPopChatNotify = true;
 
     public static boolean autoLogEnabled = false;
@@ -719,7 +719,7 @@ public final class ModConfig {
         autoArmorMinDurability = clamp(getInt(p, "autoArmorMinDurability", 10), 0, 50);
         autoArmorDelayTicks = clamp(getInt(p, "autoArmorDelayTicks", 2), 1, 20);
 
-        totemPopTrackerEnabled = getBool(p, "totemPopTrackerEnabled", true);
+        totemPopTrackerEnabled = getBool(p, "totemPopTrackerEnabled", false);
         totemPopChatNotify = getBool(p, "totemPopChatNotify", true);
 
         autoLogEnabled = getBool(p, "autoLogEnabled", false);
@@ -1123,7 +1123,7 @@ public final class ModConfig {
         try {
             Files.createDirectories(CONFIG_PATH.getParent());
             try (OutputStream out = Files.newOutputStream(CONFIG_PATH)) {
-                p.store(out, "VVVariousTweaks 4.3.0 Config");
+                p.store(out, "VVVariousTweaks 4.3.1 Config");
             }
         } catch (IOException ignored) {
         }
