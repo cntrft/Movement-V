@@ -4,11 +4,12 @@ import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.common.ServerboundKeepAlivePacket;
 import net.minecraft.network.protocol.common.ServerboundPongPacket;
 import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
+import net.minecraft.network.protocol.game.ServerboundAttackPacket;
 import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
 import net.minecraft.network.protocol.game.ServerboundInteractPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
-import net.minecraft.network.protocol.game.ServerboundSwingPacket;
+import net.minecraft.network.protocol.game.ServerboundPunchPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
 import org.lavaelytraunfix.ModConfig;
@@ -17,7 +18,7 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 
 /**
- * PacketRateLimiter (из Open-Zio / Mio 2.4.4 AntiCheatModule):
+ * PacketRateLimiter (из Open-Zio / Mio 2.4.4 AntiCheatModule, адаптирован под Minecraft 26.3):
  * Защищает от кика за спам пакетами ("Too many packets") при одновременной работе
  * SpeedMine, CrystalAura, Surround и Blocker.
  * Никогда не блокирует MovePlayer, KeepAlive, AcceptTeleportation и ContainerClose.
@@ -54,7 +55,7 @@ public final class PacketRateLimiter {
         int interactLimit = Math.max(40, globalLimit / 3);
         int interactImportant = interactLimit + 15;
 
-        if (packet instanceof ServerboundSwingPacket) {
+        if (packet instanceof ServerboundPunchPacket) {
             return INTERACT_TIMESTAMPS.size() >= interactLimit;
         }
 
@@ -97,11 +98,13 @@ public final class PacketRateLimiter {
 
     private static boolean isInteractPacket(Packet<?> packet) {
         return packet instanceof ServerboundInteractPacket
+                || packet instanceof ServerboundAttackPacket
                 || packet instanceof ServerboundPlayerActionPacket;
     }
 
     private static boolean isGlobalPacket(Packet<?> packet) {
         return packet instanceof ServerboundInteractPacket
+                || packet instanceof ServerboundAttackPacket
                 || packet instanceof ServerboundUseItemPacket
                 || packet instanceof ServerboundUseItemOnPacket
                 || packet instanceof ServerboundPlayerActionPacket
