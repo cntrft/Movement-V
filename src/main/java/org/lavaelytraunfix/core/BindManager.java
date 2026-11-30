@@ -15,7 +15,6 @@ import org.lavaelytraunfix.GhostBlockFixer;
 import org.lavaelytraunfix.KillAura;
 import org.lavaelytraunfix.ModConfig;
 import org.lavaelytraunfix.MovementFeatures;
-import org.lavaelytraunfix.NamiModules;
 import org.lavaelytraunfix.SnapTap;
 import org.lavaelytraunfix.Surround;
 import org.lavaelytraunfix.gui.GuiDraw;
@@ -290,12 +289,8 @@ public final class BindManager {
                 () -> ModConfig.autoLootingEnabled = !ModConfig.autoLootingEnabled, false, false);
         reg("blink", "Блинк (Blink)", BindManager::isRiskyBlocked, () -> BlinkState.active,
                 () -> BlinkState.toggle(Minecraft.getInstance().player), true, false);
-        reg("hitboxdesync", "HitboxDesync", () -> false, () -> false,
-                () -> NamiModules.performHitboxDesync(Minecraft.getInstance().player), true, true);
 
         // Элитры
-        reg("elytrarecast", "ElytraRecast", () -> false, () -> ModConfig.elytraRecastEnabled,
-                () -> ModConfig.elytraRecastEnabled = !ModConfig.elytraRecastEnabled, false, false);
         reg("autodeploy", "Автораскрытие", () -> false, () -> ModConfig.autoDeployEnabled,
                 () -> ModConfig.autoDeployEnabled = !ModConfig.autoDeployEnabled, false, false);
         reg("autoelytraswap", "Авто-броня", () -> false, () -> ModConfig.autoElytraSwapEnabled,
@@ -304,8 +299,6 @@ public final class BindManager {
                 () -> ModConfig.autoBoostEnabled = !ModConfig.autoBoostEnabled, false, false);
         reg("pitch40", "Pitch40", () -> false, () -> ModConfig.elytraPitchEnabled,
                 () -> ModConfig.elytraPitchEnabled = !ModConfig.elytraPitchEnabled, false, false);
-        reg("pitchlock", "Фикс угла", () -> false, () -> ModConfig.pitchLockEnabled,
-                () -> ModConfig.pitchLockEnabled = !ModConfig.pitchLockEnabled, false, false);
         reg("fireworkspeed", "Ракеты", () -> false, () -> ModConfig.uncapFireworkSpeed,
                 () -> ModConfig.uncapFireworkSpeed = !ModConfig.uncapFireworkSpeed, false, false);
         reg("nokinetic", "Анти-удар стен", () -> false, () -> ModConfig.noKineticDamageEnabled,
@@ -316,8 +309,6 @@ public final class BindManager {
                 () -> ModConfig.lavaSpoofEnabled = !ModConfig.lavaSpoofEnabled, false, false);
         reg("surfacetakeoff", "С воды/лавы", BindManager::isRiskyBlocked, () -> ModConfig.surfaceTakeoffEnabled,
                 () -> ModConfig.surfaceTakeoffEnabled = !ModConfig.surfaceTakeoffEnabled, false, false);
-        reg("groundtakeoff", "С земли", BindManager::isRiskyBlocked, () -> ModConfig.groundTakeoffEnabled,
-                () -> ModConfig.groundTakeoffEnabled = !ModConfig.groundTakeoffEnabled, false, false);
         reg("airbrake", "Тормоз (Shift)", BindManager::isRiskyBlocked, () -> ModConfig.airBrakeEnabled,
                 () -> ModConfig.airBrakeEnabled = !ModConfig.airBrakeEnabled, false, false);
         reg("elytracontrol", "Контроль полёта", BindManager::isRiskyBlocked, () -> ModConfig.elytraControlEnabled,
@@ -334,14 +325,10 @@ public final class BindManager {
                 () -> ModConfig.grimScaffoldEnabled = !ModConfig.grimScaffoldEnabled, false, false);
         reg("grimairplace", "GrimAirPlace", () -> false, () -> ModConfig.grimAirPlaceEnabled,
                 () -> ModConfig.grimAirPlaceEnabled = !ModConfig.grimAirPlaceEnabled, false, false);
-        reg("grimcollide", "GrimCollide", () -> false, () -> ModConfig.grimCollideSpeedEnabled,
-                () -> ModConfig.grimCollideSpeedEnabled = !ModConfig.grimCollideSpeedEnabled, false, false);
         reg("snaptap", "SnapTap (SOCD)", () -> false, () -> ModConfig.snapTapEnabled, () -> {
             ModConfig.snapTapEnabled = !ModConfig.snapTapEnabled;
             if (!ModConfig.snapTapEnabled) SnapTap.reset();
         }, false, false);
-        reg("parkour", "Паркур", () -> false, () -> ModConfig.parkourEnabled,
-                () -> ModConfig.parkourEnabled = !ModConfig.parkourEnabled, false, false);
         reg("guimove", "Gui Move", () -> false, () -> ModConfig.guiMoveEnabled,
                 () -> ModConfig.guiMoveEnabled = !ModConfig.guiMoveEnabled, false, false);
         reg("step", "Авто-шаг (Step)", BindManager::isRiskyBlocked, () -> ModConfig.stepEnabled,
@@ -394,8 +381,6 @@ public final class BindManager {
                 () -> ModConfig.visualRangeNotifierEnabled = !ModConfig.visualRangeNotifierEnabled, false, false);
         reg("friendprotect", "Защита друзей", () -> false, () -> ModConfig.friendProtectEnabled,
                 () -> ModConfig.friendProtectEnabled = !ModConfig.friendProtectEnabled, false, false);
-        reg("antiafk", "Анти-АФК", () -> false, () -> ModConfig.antiAfkEnabled,
-                () -> ModConfig.antiAfkEnabled = !ModConfig.antiAfkEnabled, false, false);
         reg("nohunger", "Нет голода", () -> false, () -> ModConfig.noHungerEnabled,
                 () -> ModConfig.noHungerEnabled = !ModConfig.noHungerEnabled, false, false);
         reg("nocollision", "Нет коллизии", () -> false, () -> ModConfig.noCollisionEnabled,
