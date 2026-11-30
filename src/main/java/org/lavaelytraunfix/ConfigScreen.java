@@ -6,7 +6,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import org.lavaelytraunfix.core.BindManager;
 import org.lavaelytraunfix.gui.GuiDraw;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -88,6 +88,7 @@ public class ConfigScreen extends Screen {
     public void onClose() {
         if (this.listeningForBind) {
             this.listeningForBind = false;
+            BindManager.stopListening();
             return;
         }
         if (this.openedModule != null) {
@@ -147,8 +148,8 @@ public class ConfigScreen extends Screen {
             this.searchBox.visible = (this.openedModule == null);
         }
 
-        boolean lmb = GuiDraw.isMouseDown(GLFW.GLFW_MOUSE_BUTTON_LEFT);
-        boolean rmb = GuiDraw.isMouseDown(GLFW.GLFW_MOUSE_BUTTON_RIGHT);
+        boolean lmb = GuiDraw.isMouseDown(InputConstants.MOUSE_BUTTON_LEFT);
+        boolean rmb = GuiDraw.isMouseDown(InputConstants.MOUSE_BUTTON_RIGHT);
         boolean lmbClick = lmb && !prevLmb;
         boolean rmbClick = rmb && !prevRmb;
 
@@ -233,7 +234,7 @@ public class ConfigScreen extends Screen {
         GuiDraw.text(g, this.font, GuiDraw.trimToWidth(this.font, footerText, this.width - 16), 8, by + 7, footerColor);
 
         prevLmb = frameLmb;
-        prevRmb = GuiDraw.isMouseDown(GLFW.GLFW_MOUSE_BUTTON_RIGHT);
+        prevRmb = GuiDraw.isMouseDown(InputConstants.MOUSE_BUTTON_RIGHT);
     }
 
     private void drawTopBar(Object g, int mx, int my, boolean click, int accent) {
@@ -602,6 +603,8 @@ public class ConfigScreen extends Screen {
                 this.listeningForBind = !this.listeningForBind;
                 if (this.listeningForBind) {
                     BindManager.beginListening();
+                } else {
+                    BindManager.stopListening();
                 }
             } else if (frameRmbClick) {
                 this.listeningForBind = false;

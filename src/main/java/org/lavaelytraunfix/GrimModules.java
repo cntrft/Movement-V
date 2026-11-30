@@ -361,7 +361,7 @@ public final class GrimModules {
                         vel2371Delay = false;
                         IncomingPacketQueue.flushAllOnMainThread();
                         InteractionResult res = gm.useItemOn(player, InteractionHand.MAIN_HAND, hit);
-                        if (res.consumesAction()) {
+                        if (res instanceof InteractionResult.Success) {
                             player.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, false);
                         }
                         LavaSpoofState.sendingInternalPacket = true;
