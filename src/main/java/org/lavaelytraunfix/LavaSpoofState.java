@@ -27,7 +27,6 @@ public final class LavaSpoofState {
     public enum Phase {
         IDLE,
         SURFACE_HOLD,
-        GROUND_TAKEOFF,
         FIREWORK_WAIT,
         GOING_OUT,
         HOLDING,
@@ -83,13 +82,6 @@ public final class LavaSpoofState {
         fireworkHand = hand;
         waitTicks = ModConfig.holdTicks;
         phase = Phase.SURFACE_HOLD;
-    }
-
-    public static void startGroundTakeoff(Level level, InteractionHand hand) {
-        activeLevel = level;
-        fireworkHand = hand;
-        waitTicks = 0;
-        phase = Phase.GROUND_TAKEOFF;
     }
 
     public static void startDeepSpoof(Level level, Vec3 start, List<Vec3> waypoints) {

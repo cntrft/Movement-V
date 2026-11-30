@@ -97,16 +97,12 @@ public final class ModConfig {
     public static boolean lavaSpoofEnabled = false;
     public static boolean surfaceTakeoffEnabled = false;
     public static int holdTicks = 3;
-    public static boolean groundTakeoffEnabled = false;
     public static boolean autoDeployEnabled = false;
     public static boolean airBrakeEnabled = false;
     public static boolean elytraControlEnabled = false;
     public static int elytraControlSpeedBps = 25;
     public static boolean elytraBounceEnabled = false;
-    public static boolean elytraRecastEnabled = false;
     public static boolean autoBoostEnabled = false;
-    public static boolean pitchLockEnabled = false;
-    public static int pitchLockAngle = 0;
     public static boolean elytraPitchEnabled = false;
     public static boolean noKineticDamageEnabled = false;
     public static boolean autoElytraSwapEnabled = false;
@@ -127,14 +123,10 @@ public final class ModConfig {
     public static boolean reverseStepEnabled = false;
     public static boolean highJumpEnabled = false;
     public static int highJumpPercent = 140;
-    public static boolean parkourEnabled = false;
     public static boolean guiMoveEnabled = false;
     public static boolean airFreezeEnabled = false;
     public static boolean grimScaffoldEnabled = false;
     public static boolean grimAirPlaceEnabled = false;
-    public static boolean grimCollideSpeedEnabled = false;
-    public static int grimCollideBoostHundredths = 8; // 0.01..0.08
-    public static int grimCollideBoxTenths = 5; // 0.2..1.5
     public static boolean snapTapEnabled = false;
 
     // === Вода и лава ===
@@ -157,7 +149,6 @@ public final class ModConfig {
     public static boolean noSlowEnabled = false;
     public static int noSlowMode = 1; // 0=Обычный, 1=Grim 2.3.71, 2=DutyCycle
     public static boolean noSlipEnabled = false;
-    public static boolean antiAfkEnabled = false;
     public static boolean autoTotemEnabled = false;
     public static int autoTotemHealth = 12;
     public static boolean autoTotemStrict = true;
@@ -368,7 +359,6 @@ public final class ModConfig {
     public static void enforceAntiMovedWrongly() {
         lavaSpoofEnabled = false;
         surfaceTakeoffEnabled = false;
-        groundTakeoffEnabled = false;
         airBrakeEnabled = false;
         elytraControlEnabled = false;
 
@@ -408,14 +398,11 @@ public final class ModConfig {
     public static void disableAll() {
         lavaSpoofEnabled = false;
         surfaceTakeoffEnabled = false;
-        groundTakeoffEnabled = false;
         autoDeployEnabled = false;
         airBrakeEnabled = false;
         elytraControlEnabled = false;
         elytraBounceEnabled = false;
-        elytraRecastEnabled = false;
         autoBoostEnabled = false;
-        pitchLockEnabled = false;
         elytraPitchEnabled = false;
         noKineticDamageEnabled = false;
         autoElytraSwapEnabled = false;
@@ -431,12 +418,10 @@ public final class ModConfig {
         spiderEnabled = false;
         reverseStepEnabled = false;
         highJumpEnabled = false;
-        parkourEnabled = false;
         guiMoveEnabled = false;
         airFreezeEnabled = false;
         grimScaffoldEnabled = false;
         grimAirPlaceEnabled = false;
-        grimCollideSpeedEnabled = false;
         snapTapEnabled = false;
 
         autoFastSwimEnabled = false;
@@ -452,7 +437,6 @@ public final class ModConfig {
         antiVelocityEnabled = false;
         noSlowEnabled = false;
         noSlipEnabled = false;
-        antiAfkEnabled = false;
         autoTotemEnabled = false;
         autoLogEnabled = false;
         noRotateEnabled = false;
@@ -516,14 +500,11 @@ public final class ModConfig {
         int c = 0;
         if (lavaSpoofEnabled) c++;
         if (surfaceTakeoffEnabled) c++;
-        if (groundTakeoffEnabled) c++;
         if (autoDeployEnabled) c++;
         if (airBrakeEnabled) c++;
         if (elytraControlEnabled) c++;
         if (elytraBounceEnabled) c++;
-        if (elytraRecastEnabled) c++;
         if (autoBoostEnabled) c++;
-        if (pitchLockEnabled) c++;
         if (elytraPitchEnabled) c++;
         if (noKineticDamageEnabled) c++;
         if (autoElytraSwapEnabled) c++;
@@ -538,12 +519,10 @@ public final class ModConfig {
         if (spiderEnabled) c++;
         if (reverseStepEnabled) c++;
         if (highJumpEnabled) c++;
-        if (parkourEnabled) c++;
         if (guiMoveEnabled) c++;
         if (airFreezeEnabled) c++;
         if (grimScaffoldEnabled) c++;
         if (grimAirPlaceEnabled) c++;
-        if (grimCollideSpeedEnabled) c++;
         if (snapTapEnabled) c++;
         if (autoFastSwimEnabled) c++;
         if (fastSinkEnabled) c++;
@@ -557,7 +536,6 @@ public final class ModConfig {
         if (antiVelocityEnabled) c++;
         if (noSlowEnabled) c++;
         if (noSlipEnabled) c++;
-        if (antiAfkEnabled) c++;
         if (autoTotemEnabled) c++;
         if (autoLogEnabled) c++;
         if (noRotateEnabled) c++;
@@ -608,16 +586,12 @@ public final class ModConfig {
         lavaSpoofEnabled = getBool(p, "lavaSpoofEnabled", false);
         surfaceTakeoffEnabled = getBool(p, "surfaceTakeoffEnabled", false);
         holdTicks = clamp(getInt(p, "holdTicks", 3), 2, 5);
-        groundTakeoffEnabled = getBool(p, "groundTakeoffEnabled", false);
         autoDeployEnabled = getBool(p, "autoDeployEnabled", false);
         airBrakeEnabled = getBool(p, "airBrakeEnabled", false);
         elytraControlEnabled = getBool(p, "elytraControlEnabled", false);
         elytraControlSpeedBps = clamp(getInt(p, "elytraControlSpeedBps", 25), 10, 60);
         elytraBounceEnabled = getBool(p, "elytraBounceEnabled", false);
-        elytraRecastEnabled = getBool(p, "elytraRecastEnabled", false);
         autoBoostEnabled = getBool(p, "autoBoostEnabled", false);
-        pitchLockEnabled = getBool(p, "pitchLockEnabled", false);
-        pitchLockAngle = clamp(getInt(p, "pitchLockAngle", 0), -45, 45);
         elytraPitchEnabled = getBool(p, "elytraPitchEnabled", false);
         noKineticDamageEnabled = getBool(p, "noKineticDamageEnabled", false);
         autoElytraSwapEnabled = getBool(p, "autoElytraSwapEnabled", false);
@@ -638,14 +612,10 @@ public final class ModConfig {
         reverseStepEnabled = getBool(p, "reverseStepEnabled", false);
         highJumpEnabled = getBool(p, "highJumpEnabled", false);
         highJumpPercent = clamp(getInt(p, "highJumpPercent", 140), 100, 250);
-        parkourEnabled = getBool(p, "parkourEnabled", false);
         guiMoveEnabled = getBool(p, "guiMoveEnabled", false);
         airFreezeEnabled = false;
         grimScaffoldEnabled = getBool(p, "grimScaffoldEnabled", false);
         grimAirPlaceEnabled = getBool(p, "grimAirPlaceEnabled", false);
-        grimCollideSpeedEnabled = getBool(p, "grimCollideSpeedEnabled", false);
-        grimCollideBoostHundredths = clamp(getInt(p, "grimCollideBoostHundredths", 8), 1, 8);
-        grimCollideBoxTenths = clamp(getInt(p, "grimCollideBoxTenths", 5), 2, 15);
         snapTapEnabled = getBool(p, "snapTapEnabled", false);
 
         autoFastSwimEnabled = getBool(p, "autoFastSwimEnabled", false);
@@ -666,7 +636,6 @@ public final class ModConfig {
         noSlowEnabled = getBool(p, "noSlowEnabled", false);
         noSlowMode = clamp(getInt(p, "noSlowMode", 1), 0, 2);
         noSlipEnabled = getBool(p, "noSlipEnabled", false);
-        antiAfkEnabled = getBool(p, "antiAfkEnabled", false);
         autoTotemEnabled = getBool(p, "autoTotemEnabled", false);
         autoTotemHealth = clamp(getInt(p, "autoTotemHealth", 12), 4, 20);
         autoTotemStrict = getBool(p, "autoTotemStrict", true);
@@ -785,16 +754,12 @@ public final class ModConfig {
         setBool(p, "lavaSpoofEnabled", lavaSpoofEnabled);
         setBool(p, "surfaceTakeoffEnabled", surfaceTakeoffEnabled);
         setInt(p, "holdTicks", holdTicks);
-        setBool(p, "groundTakeoffEnabled", groundTakeoffEnabled);
         setBool(p, "autoDeployEnabled", autoDeployEnabled);
         setBool(p, "airBrakeEnabled", airBrakeEnabled);
         setBool(p, "elytraControlEnabled", elytraControlEnabled);
         setInt(p, "elytraControlSpeedBps", elytraControlSpeedBps);
         setBool(p, "elytraBounceEnabled", elytraBounceEnabled);
-        setBool(p, "elytraRecastEnabled", elytraRecastEnabled);
         setBool(p, "autoBoostEnabled", autoBoostEnabled);
-        setBool(p, "pitchLockEnabled", pitchLockEnabled);
-        setInt(p, "pitchLockAngle", pitchLockAngle);
         setBool(p, "elytraPitchEnabled", elytraPitchEnabled);
         setBool(p, "noKineticDamageEnabled", noKineticDamageEnabled);
         setBool(p, "autoElytraSwapEnabled", autoElytraSwapEnabled);
@@ -814,13 +779,9 @@ public final class ModConfig {
         setBool(p, "reverseStepEnabled", reverseStepEnabled);
         setBool(p, "highJumpEnabled", highJumpEnabled);
         setInt(p, "highJumpPercent", highJumpPercent);
-        setBool(p, "parkourEnabled", parkourEnabled);
         setBool(p, "guiMoveEnabled", guiMoveEnabled);
         setBool(p, "grimScaffoldEnabled", grimScaffoldEnabled);
         setBool(p, "grimAirPlaceEnabled", grimAirPlaceEnabled);
-        setBool(p, "grimCollideSpeedEnabled", grimCollideSpeedEnabled);
-        setInt(p, "grimCollideBoostHundredths", grimCollideBoostHundredths);
-        setInt(p, "grimCollideBoxTenths", grimCollideBoxTenths);
         setBool(p, "snapTapEnabled", snapTapEnabled);
 
         setBool(p, "autoFastSwimEnabled", autoFastSwimEnabled);
@@ -841,7 +802,6 @@ public final class ModConfig {
         setBool(p, "noSlowEnabled", noSlowEnabled);
         setInt(p, "noSlowMode", noSlowMode);
         setBool(p, "noSlipEnabled", noSlipEnabled);
-        setBool(p, "antiAfkEnabled", antiAfkEnabled);
         setBool(p, "autoTotemEnabled", autoTotemEnabled);
         setInt(p, "autoTotemHealth", autoTotemHealth);
         setBool(p, "autoTotemStrict", autoTotemStrict);
@@ -1012,7 +972,7 @@ public final class ModConfig {
         try {
             Files.createDirectories(CONFIG_PATH.getParent());
             try (OutputStream out = Files.newOutputStream(CONFIG_PATH)) {
-                p.store(out, "VVVariousTweaks 4.2.1 Config");
+                p.store(out, "VVVariousTweaks 4.2.2 Config");
             }
         } catch (IOException ignored) {
         }

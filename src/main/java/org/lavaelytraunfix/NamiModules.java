@@ -9,13 +9,10 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.phys.AABB;
-import net.minecraft.world.phys.Vec3;
 import org.lavaelytraunfix.core.SlotManager;
 import org.lavaelytraunfix.core.SprintController;
 
 public final class NamiModules {
-    private static final double DESYNC_OFFSET = 0.200009968835369999878673424677777777777761;
     private static int autoTotemCooldown = 0;
 
     private NamiModules() {}
@@ -124,21 +121,4 @@ public final class NamiModules {
         }
     }
 
-    public static boolean performHitboxDesync(LocalPlayer player) {
-        if (player == null || !player.isAlive() || player.isPassenger()) {
-            return false;
-        }
-        Direction dir = player.getDirection();
-        AABB aabb = player.getBoundingBox();
-        Vec3 center = aabb.getCenter();
-        double baseX = Math.floor(center.x) + 0.5 + dir.getStepX() * DESYNC_OFFSET;
-        double baseZ = Math.floor(center.z) + 0.5 + dir.getStepZ() * DESYNC_OFFSET;
-
-        double targetX = dir.getStepX() != 0 ? baseX : player.getX();
-        double targetZ = dir.getStepZ() != 0 ? baseZ : player.getZ();
-
-        player.setPos(targetX, player.getY(), targetZ);
-        ChatCommands.sendChat("§b[VVVariousTweaks] §aHitboxDesync выполнен.");
-        return true;
-    }
 }

@@ -57,7 +57,6 @@ public final class MovementFeatures {
     private static boolean grimSafeWalkSneaking = false;
 
     private static int groundedTicks = 0;
-    private static int groundJumpWindowTicks = 0;
     private static boolean wasOnGroundLastTick = false;
     private static double smoothStepTargetY = Double.NaN;
     private static int lastArmorSlot = -1;
@@ -68,10 +67,6 @@ public final class MovementFeatures {
     private static boolean pitch40Climbing = false;
     private static double pitch40PeakY = Double.NaN;
 
-    private static int afkIdleTicks = 0;
-    private static float lastAfkYaw = Float.NaN;
-    private static float lastAfkPitch = Float.NaN;
-    private static int afkSign = 1;
 
     private static boolean clickLookupDone = false;
     private static Method cachedClickMethod = null;
@@ -88,7 +83,6 @@ public final class MovementFeatures {
         guiMoveHoldingKeys = false;
         grimSafeWalkSneaking = false;
         groundedTicks = 0;
-        groundJumpWindowTicks = 0;
         wasOnGroundLastTick = false;
         smoothStepTargetY = Double.NaN;
         pitch40Climbing = false;
@@ -96,9 +90,6 @@ public final class MovementFeatures {
         hoverAntiKickTicks = 0;
         boatAntiKickTicks = 0;
         hudTicks = 0;
-        afkIdleTicks = 0;
-        lastAfkYaw = Float.NaN;
-        lastAfkPitch = Float.NaN;
         FreeCameraState.reset();
         GrimModules.reset();
         NamiModules.reset();
@@ -516,66 +507,6 @@ public final class MovementFeatures {
             }
         }
 
-        if (MovementVClient.BLINK_KEY != null) {
-            while (MovementVClient.BLINK_KEY.consumeClick()) {
-                if (currentScreen == null && player.isAlive()) {
-                    BlinkState.toggle(player);
-                }
-            }
-        }
-
-        if (MovementVClient.PEARL_PHASE_KEY != null) {
-            while (MovementVClient.PEARL_PHASE_KEY.consumeClick()) {
-                if (currentScreen == null && player.isAlive() && ModConfig.pearlPhaseEnabled) {
-                    if (!performPearlPhase(player)) {
-                        ChatCommands.sendChat("§b[VVVariousTweaks] §cНет эндер-жемчуга в инвентаре.");
-                    }
-                }
-            }
-        }
-
-        if (MovementVClient.AIR_FREEZE_KEY != null) {
-            while (MovementVClient.AIR_FREEZE_KEY.consumeClick()) {
-                if (currentScreen == null && player.isAlive()) {
-                    AirFreezeState.toggle(player);
-                }
-            }
-        }
-
-        if (MovementVClient.BEDROCK_BREAKER_KEY != null) {
-            while (MovementVClient.BEDROCK_BREAKER_KEY.consumeClick()) {
-                if (currentScreen == null && player.isAlive()) {
-                    if (ModConfig.bedrockBreakerEnabled) {
-                        BedrockBreaker.tryStart(player);
-                    } else {
-                        ChatCommands.sendChat("§b[VVVariousTweaks] §eВключите «Ломатель бедрока» во вкладке Прочее.");
-                    }
-                }
-            }
-        }
-
-        if (MovementVClient.KILLAURA_KEY != null) {
-            while (MovementVClient.KILLAURA_KEY.consumeClick()) {
-                if (currentScreen == null && player.isAlive()) {
-                    KillAura.toggle();
-                }
-            }
-        }
-        if (MovementVClient.CRYSTALAURA_KEY != null) {
-            while (MovementVClient.CRYSTALAURA_KEY.consumeClick()) {
-                if (currentScreen == null && player.isAlive()) {
-                    CrystalAura.toggle();
-                }
-            }
-        }
-        if (MovementVClient.SURROUND_KEY != null) {
-            while (MovementVClient.SURROUND_KEY.consumeClick()) {
-                if (currentScreen == null && player.isAlive()) {
-                    Surround.toggle();
-                }
-            }
-        }
-
         BindManager.tick(player, currentScreen != null);
 
         // Порядок синергии за тик:
@@ -603,29 +534,20 @@ public final class MovementFeatures {
         if (swapCooldown > 0) swapCooldown--;
         if (mceCooldown > 0) mceCooldown--;
         if (tpHitCooldown > 0) tpHitCooldown--;
-        if (groundJumpWindowTicks > 0) groundJumpWindowTicks--;
 
         if (!player.isAlive()) {
             BlinkState.abort();
             AirFreezeState.disable();
             BedrockBreaker.reset();
             groundedTicks = 0;
-            groundJumpWindowTicks = 0;
-            wasOnGroundLastTick = false;
+                wasOnGroundLastTick = false;
             smoothStepTargetY = Double.NaN;
             pitch40Climbing = false;
             pitch40PeakY = Double.NaN;
             return;
         }
 
-        boolean firstJumpFromGround = jumpPressed && wasOnGroundLastTick;
         boolean midAirJumpPressed = jumpPressed && !wasOnGroundLastTick && !player.onGround();
-
-        if (firstJumpFromGround) {
-            groundJumpWindowTicks = 12;
-        } else if (player.onGround() && !jumpDown) {
-            groundJumpWindowTicks = 0;
-        }
 
         if (player.onGround() && !player.isFallFlying() && !jumpDown) {
             groundedTicks = Math.min(groundedTicks + 1, 20);
@@ -643,7 +565,6 @@ public final class MovementFeatures {
             handleMovementHelpers(player, jumpDown, screenOpen);
             handleElytraFeatures(player, jumpDown, midAirJumpPressed, screenOpen);
             handleVehicleFeatures(player, jumpDown);
-            handleAntiAfk(player, screenOpen);
         } else {
             smoothStepTargetY = Double.NaN;
         }
@@ -932,13 +853,6 @@ public final class MovementFeatures {
             }
         }
 
-        if (ModConfig.parkourEnabled && !screenOpen && player.onGround() && !jumpDown
-                && !shiftDown && !inFluid && moveDir != null && Double.isNaN(smoothStepTargetY)) {
-            AABB footCheck = player.getBoundingBox().move(0.0, -0.5, 0.0).inflate(-0.02, 0.0, -0.02);
-            if (player.level().noCollision(player, footCheck)) {
-                triggerJump(player, true);
-            }
-        }
     }
 
     private static void handleSmoothStep(
@@ -1041,17 +955,6 @@ public final class MovementFeatures {
             hasElytra = LavaSpoofState.hasUsableElytra(player);
         }
 
-        if (ModConfig.groundTakeoffEnabled && !ModConfig.antiMovedWronglyEnabled
-                && !screenOpen && hasElytra && midAirJumpPressed
-                && groundJumpWindowTicks > 0
-                && !player.isFallFlying() && !inFluid
-                && !ModConfig.elytraBounceEnabled) {
-            groundJumpWindowTicks = 0;
-            InteractionHand fwHand = LavaSpoofState.findFireworkHand(player);
-            LavaSpoofState.startGroundTakeoff(player.level(), fwHand);
-            return;
-        }
-
         if (ModConfig.elytraBounceEnabled && !screenOpen && jumpDown && !inFluid) {
             if (!hasElytra && ModConfig.autoElytraSwapEnabled) {
                 equipElytraNow(player);
@@ -1084,9 +987,6 @@ public final class MovementFeatures {
         } else {
             pitch40Climbing = false;
             pitch40PeakY = Double.NaN;
-            if (ModConfig.pitchLockEnabled && !isElytraBouncing(player)) {
-                player.setXRot(ModConfig.pitchLockAngle);
-            }
         }
 
         if (ModConfig.elytraControlEnabled) {
@@ -1236,9 +1136,7 @@ public final class MovementFeatures {
         if (!wearingElytra && !inFluid && !player.isFallFlying() && midAirJumpPressed) {
             if (equipElytraNow(player)) {
                 swapCooldown = 4;
-                if (!ModConfig.groundTakeoffEnabled) {
-                    sendStartGlide(player);
-                }
+                sendStartGlide(player);
             }
             return;
         }
@@ -1448,38 +1346,6 @@ public final class MovementFeatures {
             vehicle.setDeltaMovement(vx, vy, vz);
             vehicle.resetFallDistance();
         }
-    }
-
-    private static void handleAntiAfk(LocalPlayer player, boolean screenOpen) {
-        if (!ModConfig.antiAfkEnabled || screenOpen) {
-            afkIdleTicks = 0;
-            return;
-        }
-
-        float curYaw = FreeCameraState.active ? FreeCameraState.camYaw : player.getYRot();
-        float curPitch = FreeCameraState.active ? FreeCameraState.camPitch : player.getXRot();
-
-        boolean moved = getHorizontalMoveDir(player) != null
-                || (player.input != null && (player.input.keyPresses.jump() || player.input.keyPresses.shift()));
-        boolean rotated = !Float.isNaN(lastAfkYaw)
-                && (Math.abs(curYaw - lastAfkYaw) > 0.2F || Math.abs(curPitch - lastAfkPitch) > 0.2F);
-
-        if (moved || rotated) {
-            afkIdleTicks = 0;
-        } else {
-            afkIdleTicks++;
-            if (afkIdleTicks >= 1200) {
-                afkIdleTicks = 0;
-                player.setYRot(player.getYRot() + 0.8F * afkSign);
-                afkSign = -afkSign;
-                if (player.onGround() && !player.isShiftKeyDown()) {
-                    triggerJump(player, false);
-                }
-            }
-        }
-
-        lastAfkYaw = curYaw;
-        lastAfkPitch = curPitch;
     }
 
     private static void handleMiniHud(LocalPlayer player) {

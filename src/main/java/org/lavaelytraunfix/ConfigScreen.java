@@ -1028,15 +1028,11 @@ public class ConfigScreen extends Screen {
                 () -> ModConfig.autoLootingEnabled, () -> ModConfig.autoLootingEnabled = !ModConfig.autoLootingEnabled);
         c.add("blink", "Блинк (Blink)", "Замораживает пакеты движения до выключения (.blink).", ConfigScreen::isRiskyBlocked,
                 () -> BlinkState.active, () -> BlinkState.toggle(Minecraft.getInstance().player));
-        c.add("hitboxdesync", "HitboxDesync", "Одноразовое смещение хитбокса на угол блока (.desync).", () -> false,
-                () -> false, () -> NamiModules.performHitboxDesync(Minecraft.getInstance().player));
         return c;
     }
 
     private CategoryCol buildElytraCategory() {
         CategoryCol c = new CategoryCol("Элитры");
-        c.add("elytrarecast", "ElytraRecast", "Grim-совместимое авто-перераскрытие элитр при удержании пробела (с паузой после setback).",
-                () -> false, () -> ModConfig.elytraRecastEnabled, () -> ModConfig.elytraRecastEnabled = !ModConfig.elytraRecastEnabled);
         c.add("autodeploy", "Автораскрытие", "Раскрывает элитры в последний момент перед землёй.", () -> false,
                 () -> ModConfig.autoDeployEnabled, () -> ModConfig.autoDeployEnabled = !ModConfig.autoDeployEnabled);
         c.add("autoelytraswap", "Авто-броня", "Надевает элитры в прыжке и возвращает нагрудник при приземлении.", () -> false,
@@ -1045,11 +1041,6 @@ public class ConfigScreen extends Screen {
                 () -> ModConfig.autoBoostEnabled, () -> ModConfig.autoBoostEnabled = !ModConfig.autoBoostEnabled);
         c.add("pitch40", "Pitch40", "Бесконечный полёт без ракет (+38° / -42°). Зажмите Shift для снижения.", () -> false,
                 () -> ModConfig.elytraPitchEnabled, () -> ModConfig.elytraPitchEnabled = !ModConfig.elytraPitchEnabled);
-
-        ModuleEntry plock = c.add("pitchlock", "Фикс угла", "Фиксирует вертикальный угол камеры в полёте.", () -> false,
-                () -> ModConfig.pitchLockEnabled, () -> ModConfig.pitchLockEnabled = !ModConfig.pitchLockEnabled);
-        plock.slider("Угол", -45, 45, () -> ModConfig.pitchLockAngle, v -> ModConfig.pitchLockAngle = v,
-                v -> "Угол: " + v + "°", "Фиксированный угол наклона камеры.");
 
         ModuleEntry fw = c.add("fireworkspeed", "Ракеты", "Своя скорость фейерверков (5–100 бл/с или без лимита).", () -> false,
                 () -> ModConfig.uncapFireworkSpeed, () -> ModConfig.uncapFireworkSpeed = !ModConfig.uncapFireworkSpeed);
@@ -1071,8 +1062,6 @@ public class ConfigScreen extends Screen {
 
         c.add("surfacetakeoff", "С воды/лавы", "Взлёт с поверхности воды/лавы по ПКМ фейерверком.", ConfigScreen::isRiskyBlocked,
                 () -> ModConfig.surfaceTakeoffEnabled, () -> ModConfig.surfaceTakeoffEnabled = !ModConfig.surfaceTakeoffEnabled);
-        c.add("groundtakeoff", "С земли (2xПрыж)", "Взлёт с места по двойному пробелу.", ConfigScreen::isRiskyBlocked,
-                () -> ModConfig.groundTakeoffEnabled, () -> ModConfig.groundTakeoffEnabled = !ModConfig.groundTakeoffEnabled);
         c.add("airbrake", "Тормоз (Shift)", "Плавное зависание в воздухе при зажатии Shift.", ConfigScreen::isRiskyBlocked,
                 () -> ModConfig.airBrakeEnabled, () -> ModConfig.airBrakeEnabled = !ModConfig.airBrakeEnabled);
 
@@ -1098,20 +1087,11 @@ public class ConfigScreen extends Screen {
         c.add("grimairplace", "GrimAirPlace", "Установка блоков в воздухе по ПКМ на серверах GrimAC.", () -> false,
                 () -> ModConfig.grimAirPlaceEnabled, () -> ModConfig.grimAirPlaceEnabled = !ModConfig.grimAirPlaceEnabled);
 
-        ModuleEntry gc = c.add("grimcollide", "GrimCollide", "Grim-2.3.73 Speed (LiquidBounce): ускорение при сближении с хитбоксами игроков и мобов.", () -> false,
-                () -> ModConfig.grimCollideSpeedEnabled, () -> ModConfig.grimCollideSpeedEnabled = !ModConfig.grimCollideSpeedEnabled);
-        gc.slider("Ускорение", 1, 8, () -> ModConfig.grimCollideBoostHundredths, v -> ModConfig.grimCollideBoostHundredths = v,
-                v -> String.format("Буст: 0.0%d", v), "Сила толчка за каждую сущность (до 0.08 бл/тик).");
-        gc.slider("Радиус бокса", 2, 15, () -> ModConfig.grimCollideBoxTenths, v -> ModConfig.grimCollideBoxTenths = v,
-                v -> String.format("Бокс: %.1f бл.", v / 10.0), "Расширение проверки коллизии (0.5 для Grim 2.3.73).");
-
         c.add("snaptap", "SnapTap (SOCD)", "При одновременном нажатии A+D или W+S приоритет у последней клавиши (мгновенный стрейф, 100% легит).", () -> false,
                 () -> ModConfig.snapTapEnabled, () -> {
                     ModConfig.snapTapEnabled = !ModConfig.snapTapEnabled;
                     if (!ModConfig.snapTapEnabled) SnapTap.reset();
                 });
-        c.add("parkour", "Паркур", "Автопрыжок на самом краю блока.", () -> false,
-                () -> ModConfig.parkourEnabled, () -> ModConfig.parkourEnabled = !ModConfig.parkourEnabled);
         c.add("guimove", "Gui Move", "Ходьба и прыжки в открытом инвентаре (автопауза при вводе текста и перетаскивании в GrimAC).", () -> false,
                 () -> ModConfig.guiMoveEnabled, () -> ModConfig.guiMoveEnabled = !ModConfig.guiMoveEnabled);
 
@@ -1204,8 +1184,6 @@ public class ConfigScreen extends Screen {
                 () -> ModConfig.visualRangeNotifierEnabled, () -> ModConfig.visualRangeNotifierEnabled = !ModConfig.visualRangeNotifierEnabled);
         c.add("friendprotect", "Защита друзей", "Запрещает бить друзей (" + ModConfig.getFriends().size() + " в списке .friend).", () -> false,
                 () -> ModConfig.friendProtectEnabled, () -> ModConfig.friendProtectEnabled = !ModConfig.friendProtectEnabled);
-        c.add("antiafk", "Анти-АФК", "Лёгкий поворот и прыжок раз в минуту против кика за АФК.", () -> false,
-                () -> ModConfig.antiAfkEnabled, () -> ModConfig.antiAfkEnabled = !ModConfig.antiAfkEnabled);
         c.add("nohunger", "Нет голода", "Снижает трату сытости на бегу.", () -> false,
                 () -> ModConfig.noHungerEnabled, () -> ModConfig.noHungerEnabled = !ModConfig.noHungerEnabled);
         c.add("nocollision", "Нет коллизии", "Отключает выталкивание игроками и мобами.", () -> false,

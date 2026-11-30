@@ -84,11 +84,6 @@ public final class ChatCommands {
                 return true;
             }
 
-            case ".desync", ".hitboxdesync" -> {
-                NamiModules.performHitboxDesync(player);
-                return true;
-            }
-
             case ".aura", ".ka", ".killaura" -> {
                 KillAura.toggle();
                 return true;
@@ -166,7 +161,6 @@ public final class ChatCommands {
                 feedback("§e.blink §7— вкл/выкл Блинк (заморозка пакетов)");
                 feedback("§e.freeze §7— зависание в воздухе (Air Freeze)");
                 feedback("§e.bb §7— сломать блок бедрока под прицелом (поршень+рычаг+кирка)");
-                feedback("§e.desync §7— HitboxDesync (микро-смещение на угол блока)");
                 feedback("§e.aura §7— вкл/выкл KillAura");
                 feedback("§e.ca §7— вкл/выкл CrystalAura");
                 feedback("§e.surround §7— вкл/выкл Surround (обстройка ног)");
@@ -178,7 +172,6 @@ public final class ChatCommands {
                 feedback("§e.vclip <число | up | down> §7— телепорт по вертикали сквозь блоки");
                 feedback("§e.hclip <число> §7— рывок вперёд по взгляду (до 18 бл.)");
                 feedback("§e.speed <5-100 | max> §7— скорость фейерверков");
-                feedback("§e.pitch <-45..45> §7— включить фиксацию угла полёта");
                 feedback("§e.off §7— выключить все функции");
                 return true;
             }
@@ -214,25 +207,6 @@ public final class ChatCommands {
                     feedback("Скорость ракет: " + ModConfig.maxFireworkSpeedBps + " бл/с (ВКЛ).");
                 } catch (NumberFormatException e) {
                     feedback("Укажите число от 5 до 100 или max.");
-                }
-                return true;
-            }
-
-            case ".pitch" -> {
-                if (parts.length < 2) {
-                    ModConfig.pitchLockEnabled = !ModConfig.pitchLockEnabled;
-                    ModConfig.save();
-                    feedback("Фиксация угла: " + (ModConfig.pitchLockEnabled ? "ВКЛ (" + ModConfig.pitchLockAngle + "°)" : "ВЫКЛ"));
-                    return true;
-                }
-                try {
-                    int angle = Integer.parseInt(parts[1]);
-                    ModConfig.pitchLockAngle = ModConfig.clamp(angle, -45, 45);
-                    ModConfig.pitchLockEnabled = true;
-                    ModConfig.save();
-                    feedback("Угол полёта зафиксирован на " + ModConfig.pitchLockAngle + "°.");
-                } catch (NumberFormatException e) {
-                    feedback("Укажите угол от -45 до 45.");
                 }
                 return true;
             }

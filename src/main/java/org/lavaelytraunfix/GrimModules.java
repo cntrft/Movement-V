@@ -19,16 +19,12 @@ import net.minecraft.network.protocol.game.ServerboundAttackPacket;
 import net.minecraft.network.protocol.game.ServerboundInteractPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
-import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
 import net.minecraft.network.protocol.game.ServerboundSpectatorActionPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
@@ -82,7 +78,6 @@ public final class GrimModules {
 
     private static int airPlaceCooldown = 0;
     private static int scaffoldCooldown = 0;
-    private static int recastCooldown = 0;
 
     private static boolean seqLookupDone = false;
     private static Method getPredictionMethod = null;
@@ -102,7 +97,6 @@ public final class GrimModules {
         grimNoFallNeedJump = false;
         airPlaceCooldown = 0;
         scaffoldCooldown = 0;
-        recastCooldown = 0;
         RotationManager.clearOwner(SCAFFOLD_OWNER);
     }
 
@@ -122,7 +116,6 @@ public final class GrimModules {
     public static void tick(LocalPlayer player) {
         if (airPlaceCooldown > 0) airPlaceCooldown--;
         if (scaffoldCooldown > 0) scaffoldCooldown--;
-        if (recastCooldown > 0) recastCooldown--;
 
         if (player == null || !player.isAlive()) {
             reset();
@@ -132,9 +125,7 @@ public final class GrimModules {
         tickGrimNoSlow(player);
         tickGrimVelocity(player);
         tickGrimNoFall(player);
-        tickGrimCollideSpeed(player);
         tickGrimScaffold(player);
-        tickElytraRecast(player);
         tickVisualRange(player);
     }
 
@@ -460,47 +451,6 @@ public final class GrimModules {
         return true;
     }
 
-    // === 4. GrimCollide Speed (LiquidBounce SpeedGrim2373) ===
-
-    private static void tickGrimCollideSpeed(LocalPlayer player) {
-        if (!ModConfig.grimCollideSpeedEnabled
-                || player.input == null
-                || player.isFallFlying()
-                || player.isPassenger()
-                || player.isInWater()
-                || player.isInLava()
-                || player.getAbilities().flying) {
-            return;
-        }
-        if (!SetbackTracker.hasPassed(250L)) {
-            return;
-        }
-        boolean moving = player.input.keyPresses.forward()
-                || player.input.keyPresses.backward()
-                || player.input.keyPresses.left()
-                || player.input.keyPresses.right();
-        if (!moving) {
-            return;
-        }
-
-        double boxExpand = ModConfig.clamp(ModConfig.grimCollideBoxTenths, 2, 15) / 10.0;
-        AABB box = player.getBoundingBox().inflate(boxExpand);
-        int collisions = 0;
-        for (Entity e : player.level().getEntities(player, box, ent -> ent instanceof LivingEntity && !(ent instanceof ArmorStand) && ent.isAlive())) {
-            if (box.intersects(e.getBoundingBox())) {
-                collisions++;
-            }
-        }
-        if (collisions <= 0) {
-            return;
-        }
-
-        double speedPerEntity = ModConfig.clamp(ModConfig.grimCollideBoostHundredths, 1, 8) / 100.0;
-        double boost = speedPerEntity * Math.min(collisions, 4);
-        double yawRad = Math.toRadians(player.getYRot());
-        player.push(-Math.sin(yawRad) * boost, 0.0, Math.cos(yawRad) * boost);
-    }
-
     // === 5. GrimAirPlace ===
 
     public static boolean tryGrimAirPlace(Minecraft mc) {
@@ -684,51 +634,6 @@ public final class GrimModules {
             }
         }
         return -1;
-    }
-
-    // === 7. ElytraRecast ===
-
-    private static void tickElytraRecast(LocalPlayer player) {
-        if (!ModConfig.elytraRecastEnabled || recastCooldown > 0) {
-            return;
-        }
-        if (!SetbackTracker.hasPassed(350L)) {
-            return;
-        }
-
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.gui.screen() != null
-                || player.isPassenger()
-                || player.getAbilities().flying
-                || player.isInWater()
-                || player.isInLava()
-                || player.onClimbable()) {
-            return;
-        }
-
-        if (!LavaSpoofState.hasUsableElytra(player)) {
-            return;
-        }
-
-        boolean jumpDown = player.input != null && player.input.keyPresses.jump();
-        if (!jumpDown) {
-            return;
-        }
-
-        if (player.onGround()) {
-            if (player.input.keyPresses.forward()) {
-                player.setSprinting(true);
-            }
-            MovementFeatures.triggerJump(player, false);
-            recastCooldown = 1;
-        } else if (!player.isFallFlying()) {
-            player.connection.send(new ServerboundPlayerCommandPacket(
-                    player,
-                    ServerboundPlayerCommandPacket.Action.START_FALL_FLYING
-            ));
-            player.startFallFlying();
-            recastCooldown = 2;
-        }
     }
 
     // === 8. VisualRangeNotifier ===

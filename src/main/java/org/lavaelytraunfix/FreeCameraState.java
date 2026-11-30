@@ -66,7 +66,7 @@ public final class FreeCameraState {
         if (shouldSyncPlayerToCamera(player)) {
             player.setYRot(camYaw);
             boolean autoPitchActive = player.isFallFlying()
-                    && (ModConfig.elytraPitchEnabled || ModConfig.pitchLockEnabled)
+                    && ModConfig.elytraPitchEnabled
                     && !ModConfig.elytraControlEnabled
                     && (player.input == null || !player.input.keyPresses.shift());
             if (autoPitchActive) {
