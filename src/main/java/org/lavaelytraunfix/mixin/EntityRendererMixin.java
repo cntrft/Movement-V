@@ -19,6 +19,7 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.lavaelytraunfix.ModConfig;
 import org.lavaelytraunfix.NameTagState;
+import org.lavaelytraunfix.core.TotemPopManager;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -72,7 +73,8 @@ public abstract class EntityRendererMixin<T extends Entity, S extends EntityRend
                 player.getHealth(),
                 player.getMaxHealth(),
                 player.getAbsorptionAmount(),
-                ModConfig.isFriend(player.getScoreboardName())
+                ModConfig.isFriend(player.getScoreboardName()),
+                TotemPopManager.getPops(player.getUUID())
         ));
 
         state.isDiscrete = false;

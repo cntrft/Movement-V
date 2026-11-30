@@ -30,6 +30,7 @@ import org.lavaelytraunfix.Backtrack;
 import org.lavaelytraunfix.GhostBlockFixer;
 import org.lavaelytraunfix.GrimModules;
 import org.lavaelytraunfix.MovementFeatures;
+import org.lavaelytraunfix.ToolHelper;
 import org.lavaelytraunfix.core.SlotManager;
 import org.lavaelytraunfix.core.SprintController;
 import org.spongepowered.asm.mixin.Mixin;
@@ -88,6 +89,22 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
         }
     }
 
+    @Inject(method = "startDestroyBlock", at = @At("HEAD"), cancellable = true, require = 0)
+    private void onStartDestroyBlockHead(BlockPos pos, Direction direction, CallbackInfoReturnable<Boolean> cir) {
+        LocalPlayer lp = net.minecraft.client.Minecraft.getInstance().player;
+        if (ToolHelper.handleBlockBreak(lp, pos)) {
+            cir.setReturnValue(false);
+        }
+    }
+
+    @Inject(method = "continueDestroyBlock", at = @At("HEAD"), cancellable = true, require = 0)
+    private void onContinueDestroyBlockHead(BlockPos pos, Direction direction, CallbackInfoReturnable<Boolean> cir) {
+        LocalPlayer lp = net.minecraft.client.Minecraft.getInstance().player;
+        if (ToolHelper.handleBlockBreak(lp, pos)) {
+            cir.setReturnValue(false);
+        }
+    }
+
     @Inject(method = "startDestroyBlock", at = @At("TAIL"), require = 0)
     private void onStartDestroyBlockTail(BlockPos pos, Direction direction, CallbackInfoReturnable<Boolean> cir) {
         if (ModConfig.noBreakDelayEnabled) {
@@ -136,6 +153,11 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
                 || !(target instanceof LivingEntity livingTarget)
                 || target == localPlayer
                 || !localPlayer.isAlive()) {
+            return;
+        }
+
+        if (ToolHelper.handleBeforeAttack(localPlayer)) {
+            ci.cancel();
             return;
         }
 

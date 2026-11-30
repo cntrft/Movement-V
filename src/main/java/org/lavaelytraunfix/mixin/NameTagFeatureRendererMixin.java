@@ -80,6 +80,10 @@ public abstract class NameTagFeatureRendererMixin {
             display.append(Component.literal(" §7[§f" + Math.round(info.distance) + "м§7]"));
         }
 
+        if (ModConfig.totemPopTrackerEnabled && ModConfig.playerNamesPopsEnabled && info.totemPops > 0) {
+            display.append(Component.literal(" §6[-" + info.totemPops + "]"));
+        }
+
         double distScale = info.distance > 8.0 ? Math.min(12.0, info.distance / 8.0) : 1.0;
         double userMult = ModConfig.playerNameScalePercent / 100.0;
         double combined = Math.max(0.5, Math.min(18.0, distScale * userMult));

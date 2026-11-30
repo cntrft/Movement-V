@@ -4,11 +4,15 @@ import net.minecraft.network.Connection;
 import net.minecraft.network.PacketListener;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundBundlePacket;
+import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
+import net.minecraft.network.protocol.game.ClientboundSetTimePacket;
 import net.minecraft.server.RunningOnDifferentThreadException;
 import org.lavaelytraunfix.Backtrack;
 import org.lavaelytraunfix.GrimModules;
 import org.lavaelytraunfix.ModConfig;
 import org.lavaelytraunfix.core.IncomingPacketQueue;
+import org.lavaelytraunfix.core.TickManager;
+import org.lavaelytraunfix.core.TotemPopManager;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -28,9 +32,25 @@ public abstract class ConnectionMixin {
             return;
         }
 
+        // Трекеры TPS и TotemPop (не блокируют и не распаковывают пакеты зря)
+        if (packet instanceof ClientboundSetTimePacket timePkt) {
+            TickManager.onTimePacket(timePkt);
+        } else if (packet instanceof ClientboundEntityEventPacket evtPkt) {
+            TotemPopManager.onEntityEventPacket(evtPkt);
+        }
+
         if (!GrimModules.isVelocity2371Active()
                 && !ModConfig.backtrackEnabled
                 && IncomingPacketQueue.isEmpty()) {
+            if (packet instanceof ClientboundBundlePacket bundle) {
+                for (Packet<?> sub : bundle.subPackets()) {
+                    if (sub instanceof ClientboundSetTimePacket timePkt) {
+                        TickManager.onTimePacket(timePkt);
+                    } else if (sub instanceof ClientboundEntityEventPacket evtPkt) {
+                        TotemPopManager.onEntityEventPacket(evtPkt);
+                    }
+                }
+            }
             return;
         }
 
