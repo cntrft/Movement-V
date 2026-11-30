@@ -1,10 +1,3 @@
 {
-  "key.movementv.open_menu": "Открыть ClickGUI VVVariousTweaks",
-  "key.movementv.blink": "VVVariousTweaks: Блинк (вкл/выкл)",
-  "key.movementv.pearl_phase": "VVVariousTweaks: Авто-фаза жемчугом",
-  "key.movementv.air_freeze": "VVVariousTweaks: Зависание в воздухе",
-  "key.movementv.bedrock_breaker": "VVVariousTweaks: Сломать бедрок",
-  "key.movementv.killaura": "VVVariousTweaks: KillAura (вкл/выкл)",
-  "key.movementv.crystalaura": "VVVariousTweaks: CrystalAura (вкл/выкл)",
-  "key.movementv.surround": "VVVariousTweaks: Surround (вкл/выкл)"
+  "key.movementv.open_menu": "Открыть ClickGUI VVVariousTweaks"
 }
