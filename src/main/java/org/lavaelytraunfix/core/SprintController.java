@@ -128,7 +128,7 @@ public final class SprintController {
             return false;
         }
         wTapStoppedThisTick = true;
-        if (grimSafePause || ModConfig.grimAcModeEnabled) {
+        if (grimSafePause) {
             player.setSprinting(false);
             pauseSprint(2);
             return true;
@@ -145,7 +145,7 @@ public final class SprintController {
     }
 
     public static void restoreSprintAfterAttack(LocalPlayer player, boolean wasStopped) {
-        if (!wasStopped || player == null || ModConfig.grimAcModeEnabled || ModConfig.noHungerEnabled) {
+        if (!wasStopped || player == null || ModConfig.noHungerEnabled) {
             return;
         }
         if (player.isSprinting() && !isSprintPaused()) {

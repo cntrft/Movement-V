@@ -257,7 +257,7 @@ public final class BindManager {
     }
 
     private static boolean isRiskyBlocked() {
-        return ModConfig.antiMovedWronglyEnabled || ModConfig.grimAcModeEnabled;
+        return ModConfig.antiMovedWronglyEnabled;
     }
 
     public static void ensureRegistry() {
@@ -272,7 +272,7 @@ public final class BindManager {
             ModConfig.backtrackEnabled = !ModConfig.backtrackEnabled;
             if (!ModConfig.backtrackEnabled) Backtrack.reset(true);
         }, false, false);
-        reg("criticals", "Пакет-криты", () -> ModConfig.grimAcModeEnabled, () -> ModConfig.packetCriticalsEnabled,
+        reg("criticals", "Пакет-криты", () -> false, () -> ModConfig.packetCriticalsEnabled,
                 () -> ModConfig.packetCriticalsEnabled = !ModConfig.packetCriticalsEnabled, false, false);
         reg("superkb", "Супер-откид", () -> false, () -> ModConfig.superKnockbackEnabled,
                 () -> ModConfig.superKnockbackEnabled = !ModConfig.superKnockbackEnabled, false, false);
@@ -306,11 +306,11 @@ public final class BindManager {
                 () -> ModConfig.elytraPitchEnabled = !ModConfig.elytraPitchEnabled, false, false);
         reg("pitchlock", "Фикс угла", () -> false, () -> ModConfig.pitchLockEnabled,
                 () -> ModConfig.pitchLockEnabled = !ModConfig.pitchLockEnabled, false, false);
-        reg("fireworkspeed", "Ракеты", () -> ModConfig.grimAcModeEnabled, () -> ModConfig.uncapFireworkSpeed,
+        reg("fireworkspeed", "Ракеты", () -> false, () -> ModConfig.uncapFireworkSpeed,
                 () -> ModConfig.uncapFireworkSpeed = !ModConfig.uncapFireworkSpeed, false, false);
-        reg("nokinetic", "Анти-удар стен", () -> ModConfig.grimAcModeEnabled, () -> ModConfig.noKineticDamageEnabled,
+        reg("nokinetic", "Анти-удар стен", () -> false, () -> ModConfig.noKineticDamageEnabled,
                 () -> ModConfig.noKineticDamageEnabled = !ModConfig.noKineticDamageEnabled, false, false);
-        reg("elytrabounce", "Элитры-прыжки", () -> ModConfig.grimAcModeEnabled, () -> ModConfig.elytraBounceEnabled,
+        reg("elytrabounce", "Элитры-прыжки", () -> false, () -> ModConfig.elytraBounceEnabled,
                 () -> ModConfig.elytraBounceEnabled = !ModConfig.elytraBounceEnabled, false, false);
         reg("lavaspoof", "Взлёт в лаве", BindManager::isRiskyBlocked, () -> ModConfig.lavaSpoofEnabled,
                 () -> ModConfig.lavaSpoofEnabled = !ModConfig.lavaSpoofEnabled, false, false);
@@ -396,13 +396,13 @@ public final class BindManager {
                 () -> ModConfig.friendProtectEnabled = !ModConfig.friendProtectEnabled, false, false);
         reg("antiafk", "Анти-АФК", () -> false, () -> ModConfig.antiAfkEnabled,
                 () -> ModConfig.antiAfkEnabled = !ModConfig.antiAfkEnabled, false, false);
-        reg("nohunger", "Нет голода", () -> ModConfig.grimAcModeEnabled, () -> ModConfig.noHungerEnabled,
+        reg("nohunger", "Нет голода", () -> false, () -> ModConfig.noHungerEnabled,
                 () -> ModConfig.noHungerEnabled = !ModConfig.noHungerEnabled, false, false);
-        reg("nocollision", "Нет коллизии", () -> ModConfig.grimAcModeEnabled, () -> ModConfig.noCollisionEnabled,
+        reg("nocollision", "Нет коллизии", () -> false, () -> ModConfig.noCollisionEnabled,
                 () -> ModConfig.noCollisionEnabled = !ModConfig.noCollisionEnabled, false, false);
         reg("nofall", "Без ур. падения", () -> false, () -> ModConfig.noFallEnabled,
                 () -> ModConfig.noFallEnabled = !ModConfig.noFallEnabled, false, false);
-        reg("noslip", "Нет скольжения", () -> ModConfig.grimAcModeEnabled, () -> ModConfig.noSlipEnabled,
+        reg("noslip", "Нет скольжения", () -> false, () -> ModConfig.noSlipEnabled,
                 () -> ModConfig.noSlipEnabled = !ModConfig.noSlipEnabled, false, false);
 
         // Визуал

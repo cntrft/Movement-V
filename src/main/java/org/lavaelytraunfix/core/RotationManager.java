@@ -72,7 +72,7 @@ public final class RotationManager {
         targetYaw = yaw;
         targetPitch = Mth.clamp(pitch, -90.0F, 90.0F);
         holdTicksLeft = Math.max(1, holdTicks);
-        requestInstant = instant && !ModConfig.grimAcModeEnabled;
+        requestInstant = instant && !ModConfig.moveFixEnabled;
         return true;
     }
 
@@ -94,7 +94,7 @@ public final class RotationManager {
             if (rotating) {
                 float yawDiff = Mth.wrapDegrees(player.getYRot() - currentYaw);
                 float pitchDiff = player.getXRot() - currentPitch;
-                float returnStep = ModConfig.grimAcModeEnabled ? 55.0F : 180.0F;
+                float returnStep = ModConfig.moveFixEnabled ? 55.0F : 180.0F;
                 if (Math.abs(yawDiff) <= returnStep && Math.abs(pitchDiff) <= returnStep) {
                     rotating = false;
                     currentYaw = player.getYRot();
@@ -119,7 +119,7 @@ public final class RotationManager {
             currentPitch = lastSentPitch;
         }
 
-        float maxStep = requestInstant ? 180.0F : (ModConfig.grimAcModeEnabled ? 48.0F : 120.0F);
+        float maxStep = requestInstant ? 180.0F : (ModConfig.moveFixEnabled ? 48.0F : 120.0F);
         float yawDiff = Mth.wrapDegrees(targetYaw - currentYaw);
         float pitchDiff = targetPitch - currentPitch;
 
@@ -189,7 +189,7 @@ public final class RotationManager {
                 && player != null
                 && !player.isPassenger()
                 && !player.isFallFlying()
-                && (ModConfig.grimAcModeEnabled || ModConfig.moveFixEnabled);
+                && ModConfig.moveFixEnabled;
     }
 
     public static int[] computeAdjustedWasd(LocalPlayer player) {
@@ -280,8 +280,8 @@ public final class RotationManager {
         if (box.contains(eye)) {
             return true;
         }
-        float useYaw = ModConfig.grimAcModeEnabled ? lastSentYaw : currentYaw;
-        float usePitch = ModConfig.grimAcModeEnabled ? lastSentPitch : currentPitch;
+        float useYaw = ModConfig.moveFixEnabled ? lastSentYaw : currentYaw;
+        float usePitch = ModConfig.moveFixEnabled ? lastSentPitch : currentPitch;
         Vec3 look = viewVector(useYaw, usePitch);
         Vec3 end = eye.add(look.scale(range + 0.15));
         Optional<Vec3> hit = box.inflate(0.05).clip(eye, end);
