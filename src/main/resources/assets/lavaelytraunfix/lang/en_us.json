@@ -1,8 +1,10 @@
 {
-  "key.movementv.open_menu": "Open VVVariousTweaks Menu",
+  "key.movementv.open_menu": "Open VVVariousTweaks ClickGUI",
   "key.movementv.blink": "VVVariousTweaks: Toggle Blink",
   "key.movementv.pearl_phase": "VVVariousTweaks: Auto Pearl Phase",
   "key.movementv.air_freeze": "VVVariousTweaks: Toggle Air Freeze",
   "key.movementv.bedrock_breaker": "VVVariousTweaks: Break Bedrock",
-  "key.movementv.killaura": "VVVariousTweaks: Toggle KillAura"
+  "key.movementv.killaura": "VVVariousTweaks: Toggle KillAura",
+  "key.movementv.crystalaura": "VVVariousTweaks: Toggle CrystalAura",
+  "key.movementv.surround": "VVVariousTweaks: Toggle Surround"
 }
