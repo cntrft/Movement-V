@@ -1,16 +1,19 @@
 package org.lavaelytraunfix.core;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.player.Input;
 import org.lavaelytraunfix.LavaSpoofState;
 import org.lavaelytraunfix.ModConfig;
 
 /**
- * Централизованный контроллер спринта:
- * - Дружит AlwaysSprint с KillAura, CrystalAura, SuperKnockback и AutoTotem.
- * - При активном MoveFix отключает спринт, если вектор движения не направлен вперёд от серверного yaw.
- * - Исключает дублирование STOP_SPRINTING / START_SPRINTING пакетов за 1 тик.
+ * Ванильный контроллер спринта и авто-плавания (Minecraft 26.3):
+ * - Работает через KeyboardInput (как реальное удержание Ctrl в ванили), ДО расчёта физики и отправки пакетов.
+ * - Исключает рассинхрон ServerboundPlayerInputPacket и START_SPRINTING (никаких откатов при старте бега на GrimAC).
+ * - Авто-плавание (autoFastSwimEnabled) также работает через ванильный sprint-ввод в воде без принудительного setSwimming().
+ * - Поддерживает паузу спринта от KillAura / SuperKnockback / AutoTotem и блокировку спринта при MoveFix не вперёд.
  */
 public final class SprintController {
     private static int pauseSprintTicks = 0;
@@ -33,7 +36,10 @@ public final class SprintController {
         return pauseSprintTicks > 0;
     }
 
-    public static void tick(LocalPlayer player) {
+    /**
+     * Вызывается в LocalPlayer.aiStep() HEAD (ДО KeyboardInput.tick() и физики travel()).
+     */
+    public static void onAiStepHead(LocalPlayer player) {
         wTapStoppedThisTick = false;
         if (player == null || !player.isAlive()) {
             reset();
@@ -52,26 +58,69 @@ public final class SprintController {
             if (player.isSprinting()) {
                 player.setSprinting(false);
             }
-            return;
+        }
+    }
+
+    /**
+     * Вызывается из KeyboardInputMixin.tick() — меняет флаг sprint() в Input до обработки LocalPlayer.aiStep().
+     */
+    public static Input modifyInput(Input input) {
+        if (input == null) {
+            return null;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc != null ? mc.player : null;
+        if (player == null || !player.isAlive() || LavaSpoofState.isActive()) {
+            return input;
         }
 
-        if (!ModConfig.alwaysSprintEnabled
-                || player.isSprinting()
-                || player.input == null
-                || !player.input.keyPresses.forward()
-                || player.input.keyPresses.backward()
-                || player.isShiftKeyDown()
-                || (player.isUsingItem() && !ModConfig.noSlowEnabled)
-                || player.horizontalCollision
-                || player.isFallFlying()
-                || player.isPassenger()
-                || player.hasEffect(MobEffects.BLINDNESS)) {
-            return;
+        // Если спринт на паузе (W-tap / AutoTotem) или MoveFix направлен не вперёд — снимаем sprint из ввода
+        if (pauseSprintTicks > 0
+                || (RotationManager.isMoveFixActive(player) && !RotationManager.isAdjustedForwardSprintSafe(player))) {
+            if (!input.sprint()) {
+                return input;
+            }
+            return new Input(
+                    input.forward(), input.backward(), input.left(), input.right(),
+                    input.jump(), input.shift(), false
+            );
         }
 
-        if (player.getFoodData().getFoodLevel() > 6 || player.getAbilities().mayfly) {
-            player.setSprinting(true);
+        if (input.sprint()) {
+            return input;
         }
+
+        boolean movingForward = input.forward() && !input.backward() && !input.shift();
+        if (!movingForward || player.isPassenger() || player.isFallFlying() || player.hasEffect(MobEffects.BLINDNESS)) {
+            return input;
+        }
+
+        boolean hasFood = player.getFoodData().getFoodLevel() > 6 || player.getAbilities().mayfly;
+        if (!hasFood) {
+            return input;
+        }
+
+        boolean wantSprint = false;
+        if (ModConfig.alwaysSprintEnabled) {
+            boolean itemAllows = !player.isUsingItem() || ModConfig.noSlowEnabled;
+            if (itemAllows && !player.horizontalCollision) {
+                wantSprint = true;
+            }
+        }
+        if (!wantSprint && ModConfig.autoFastSwimEnabled && player.isInWater()) {
+            // Ванильный способ входа в позу быстрого плавания: просто держим sprint при движении вперёд в воде
+            if (!player.isUsingItem()) {
+                wantSprint = true;
+            }
+        }
+
+        if (!wantSprint) {
+            return input;
+        }
+        return new Input(
+                input.forward(), input.backward(), input.left(), input.right(),
+                input.jump(), input.shift(), true
+        );
     }
 
     public static boolean requestAttackSprintStop(LocalPlayer player, boolean grimSafePause) {
