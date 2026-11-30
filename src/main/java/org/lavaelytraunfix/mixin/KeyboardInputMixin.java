@@ -5,6 +5,7 @@ import net.minecraft.client.player.KeyboardInput;
 import net.minecraft.world.entity.player.Input;
 import org.lavaelytraunfix.GrimModules;
 import org.lavaelytraunfix.SnapTap;
+import org.lavaelytraunfix.core.SprintController;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
@@ -18,6 +19,7 @@ public abstract class KeyboardInputMixin {
     )
     private Input modifyKeyboardInput(Input original) {
         Input res = SnapTap.apply(original);
+        res = SprintController.modifyInput(res);
         if (res != null && GrimModules.consumeGrimNoFallJump()) {
             res = new Input(
                     res.forward(), res.backward(), res.left(), res.right(),
