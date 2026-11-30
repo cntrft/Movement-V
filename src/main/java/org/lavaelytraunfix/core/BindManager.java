@@ -4,7 +4,12 @@ import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import org.lavaelytraunfix.AirFreezeState;
+import org.lavaelytraunfix.AutoArmor;
 import org.lavaelytraunfix.AutoEat;
+import org.lavaelytraunfix.AutoXP;
+import org.lavaelytraunfix.ElytraReplace;
+import org.lavaelytraunfix.Replenish;
+import org.lavaelytraunfix.ToolHelper;
 import org.lavaelytraunfix.Backtrack;
 import org.lavaelytraunfix.BedrockBreaker;
 import org.lavaelytraunfix.BlinkState;
@@ -295,6 +300,10 @@ public final class BindManager {
                 () -> ModConfig.autoDeployEnabled = !ModConfig.autoDeployEnabled, false, false);
         reg("autoelytraswap", "Авто-броня", () -> false, () -> ModConfig.autoElytraSwapEnabled,
                 () -> ModConfig.autoElytraSwapEnabled = !ModConfig.autoElytraSwapEnabled, false, false);
+        reg("elytrareplace", "Замена элитр", () -> false, () -> ModConfig.elytraReplaceEnabled, () -> {
+            ModConfig.elytraReplaceEnabled = !ModConfig.elytraReplaceEnabled;
+            if (!ModConfig.elytraReplaceEnabled) ElytraReplace.reset();
+        }, false, false);
         reg("autoboost", "Авто-ракета", () -> false, () -> ModConfig.autoBoostEnabled,
                 () -> ModConfig.autoBoostEnabled = !ModConfig.autoBoostEnabled, false, false);
         reg("pitch40", "Pitch40", () -> false, () -> ModConfig.elytraPitchEnabled,
@@ -365,6 +374,12 @@ public final class BindManager {
         // Защита
         reg("autototem", "AutoTotem", () -> false, () -> ModConfig.autoTotemEnabled,
                 () -> ModConfig.autoTotemEnabled = !ModConfig.autoTotemEnabled, false, false);
+        reg("autoarmor", "AutoArmor", () -> false, () -> ModConfig.autoArmorEnabled, () -> {
+            ModConfig.autoArmorEnabled = !ModConfig.autoArmorEnabled;
+            if (!ModConfig.autoArmorEnabled) AutoArmor.reset();
+        }, false, false);
+        reg("totempop", "Учёт тотемов", () -> false, () -> ModConfig.totemPopTrackerEnabled,
+                () -> ModConfig.totemPopTrackerEnabled = !ModConfig.totemPopTrackerEnabled, false, false);
         reg("autoeat", "AutoEat", () -> false, () -> ModConfig.autoEatEnabled, () -> {
             ModConfig.autoEatEnabled = !ModConfig.autoEatEnabled;
             if (!ModConfig.autoEatEnabled) AutoEat.reset();
@@ -413,6 +428,19 @@ public final class BindManager {
             ModConfig.ghostBlockFixerEnabled = !ModConfig.ghostBlockFixerEnabled;
             if (!ModConfig.ghostBlockFixerEnabled) GhostBlockFixer.reset();
         }, false, false);
+        reg("autoxp", "AutoXP", () -> false, () -> ModConfig.autoXpEnabled, AutoXP::toggle, true, false);
+        reg("replenish", "Replenish", () -> false, () -> ModConfig.replenishEnabled, () -> {
+            ModConfig.replenishEnabled = !ModConfig.replenishEnabled;
+            if (!ModConfig.replenishEnabled) Replenish.reset();
+        }, false, false);
+        reg("autotool", "AutoTool", () -> false, () -> ModConfig.autoToolEnabled, () -> {
+            ModConfig.autoToolEnabled = !ModConfig.autoToolEnabled;
+            if (!ModConfig.autoToolEnabled) ToolHelper.reset();
+        }, false, false);
+        reg("toolsaver", "ToolSaver", () -> false, () -> ModConfig.toolSaverEnabled,
+                () -> ModConfig.toolSaverEnabled = !ModConfig.toolSaverEnabled, false, false);
+        reg("invresync", "InvResync", () -> false, () -> ModConfig.invResyncEnabled,
+                () -> ModConfig.invResyncEnabled = !ModConfig.invResyncEnabled, false, false);
         reg("fastplace", "FastPlace", () -> false, () -> ModConfig.fastPlaceEnabled,
                 () -> ModConfig.fastPlaceEnabled = !ModConfig.fastPlaceEnabled, false, false);
         reg("nobreakdelay", "NoBreakDelay", () -> false, () -> ModConfig.noBreakDelayEnabled,
