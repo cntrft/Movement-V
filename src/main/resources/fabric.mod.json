@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "lavaelytraunfix",
-  "version": "4.3.0",
+  "version": "4.3.1",
   "name": "VVVariousTweaks",
   "description": "VVVariousTweaks 4.3: InventoryActionManager, InventoryResync, AutoTotem v2 (Lethal/MaceDive/Offhand), AutoArmor (SaveArmor), Replenish, AutoXP, AutoTool, ToolSaver, ElytraReplace, AutoLog v2, TickManager (TPS), TotemPop Tracker + GrimAC 2.3.71-73 & Pastel Pink ClickGUI for 26.3.",
   "environment": "client",
