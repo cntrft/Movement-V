@@ -1,16 +1,17 @@
 package org.lavaelytraunfix.gui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.network.chat.Component;
-import org.lwjgl.glfw.GLFW;
 
 import java.lang.reflect.Method;
+import java.util.Arrays;
 import java.util.Locale;
 
 /**
- * Безопасный рендерер для ClickGUI под Minecraft 26.3 (GuiGraphicsExtractor).
- * Разрешает методы fill/text через кэшированную рефлексию и читает состояние мыши через GLFW.
+ * Безопасный рендерер для ClickGUI под Minecraft 26.3 (GuiGraphicsExtractor + InputConstants/SDL3).
+ * Не использует org.lwjgl.glfw, удалённый в 26.3.
  */
 public final class GuiDraw {
     private static boolean gfxInit = false;
@@ -18,10 +19,19 @@ public final class GuiDraw {
     private static Method textMethod = null;
     private static int textMode = 0;
 
-    private static boolean winInit = false;
-    private static Method windowHandleMethod = null;
+    private static final boolean[] MOUSE_DOWN = new boolean[16];
 
     private GuiDraw() {}
+
+    public static void onMouseButton(int button, boolean pressed) {
+        if (button >= 0 && button < MOUSE_DOWN.length) {
+            MOUSE_DOWN[button] = pressed;
+        }
+    }
+
+    public static void resetMouseState() {
+        Arrays.fill(MOUSE_DOWN, false);
+    }
 
     public static void ensureGraphics(Object graphics) {
         if (gfxInit || graphics == null) return;
@@ -122,55 +132,25 @@ public final class GuiDraw {
         return sb + dots;
     }
 
-    public static long getWindowHandle() {
+    public static boolean isMouseDown(int button) {
+        if (button >= 0 && button < MOUSE_DOWN.length && MOUSE_DOWN[button]) {
+            return true;
+        }
         Minecraft mc = Minecraft.getInstance();
-        if (mc == null) return 0L;
-        Object win = mc.getWindow();
-        if (win == null) return 0L;
-        if (!winInit) {
-            winInit = true;
-            for (String name : new String[]{"handle", "getWindow"}) {
-                try {
-                    Method m = win.getClass().getMethod(name);
-                    if (m.getReturnType() == long.class) {
-                        windowHandleMethod = m;
-                        break;
-                    }
-                } catch (Throwable ignored) {
-                }
-            }
-            if (windowHandleMethod == null) {
-                for (Method m : win.getClass().getMethods()) {
-                    if (m.getParameterCount() == 0 && m.getReturnType() == long.class) {
-                        windowHandleMethod = m;
-                        break;
-                    }
-                }
-            }
+        if (mc != null && mc.mouseHandler != null) {
+            if (button == InputConstants.MOUSE_BUTTON_LEFT) return mc.mouseHandler.isLeftPressed();
+            if (button == InputConstants.MOUSE_BUTTON_RIGHT) return mc.mouseHandler.isRightPressed();
+            if (button == InputConstants.MOUSE_BUTTON_MIDDLE) return mc.mouseHandler.isMiddlePressed();
         }
-        if (windowHandleMethod == null) return 0L;
-        try {
-            return (Long) windowHandleMethod.invoke(win);
-        } catch (Throwable ignored) {
-            return 0L;
-        }
+        return false;
     }
 
-    public static boolean isMouseDown(int button) {
-        long h = getWindowHandle();
-        if (h == 0L) return false;
-        try {
-            return GLFW.glfwGetMouseButton(h, button) == GLFW.GLFW_PRESS;
-        } catch (Throwable ignored) {
+    public static boolean isKeyDown(int keyCode) {
+        if (keyCode <= 0 || keyCode == InputConstants.UNKNOWN.getValue()) {
             return false;
         }
-    }
-
-    public static boolean isKeyDown(int glfwKey) {
-        long h = getWindowHandle();
-        if (h == 0L || glfwKey <= 0) return false;
         try {
-            return GLFW.glfwGetKey(h, glfwKey) == GLFW.GLFW_PRESS;
+            return InputConstants.isKeyDown(keyCode);
         } catch (Throwable ignored) {
             return false;
         }
