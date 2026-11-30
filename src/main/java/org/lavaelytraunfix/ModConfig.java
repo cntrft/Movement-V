@@ -84,6 +84,7 @@ public final class ModConfig {
     public static final int[] guiColY = new int[GUI_COL_COUNT];
     public static final boolean[] guiColCollapsed = new boolean[GUI_COL_COUNT];
     public static boolean guiLayoutSaved = false;
+    public static String activeProfileName = "";
 
     public static boolean antiMovedWronglyEnabled = false;
     public static boolean grimAcModeEnabled = false;
@@ -521,63 +522,6 @@ public final class ModConfig {
         SetbackTracker.reset();
     }
 
-    public static void applyBuildPreset() {
-        disableAll();
-        safeWalkEnabled = true;
-        fastSneakEnabled = true;
-        airBrakeEnabled = true;
-        noFallEnabled = true;
-        noCollisionEnabled = true;
-        noJumpDelayEnabled = true;
-        fastClimbEnabled = true;
-        guiMoveEnabled = true;
-        fastPlaceEnabled = true;
-        noBreakDelayEnabled = true;
-        ghostBlockFixerEnabled = true;
-        uncapFireworkSpeed = true;
-        maxFireworkSpeedBps = 15;
-        if (antiMovedWronglyEnabled) enforceAntiMovedWrongly();
-        if (grimAcModeEnabled) enforceGrimAc();
-    }
-
-    public static void applyNetherPreset() {
-        disableAll();
-        lavaSpoofEnabled = true;
-        surfaceTakeoffEnabled = true;
-        noFluidPushEnabled = true;
-        noCollisionEnabled = true;
-        antiVelocityEnabled = true;
-        velocityPercent = 0;
-        noKineticDamageEnabled = true;
-        alwaysSprintEnabled = true;
-        noJumpDelayEnabled = true;
-        portalGuiEnabled = true;
-        autoTotemEnabled = true;
-        visualRangeNotifierEnabled = true;
-        uncapFireworkSpeed = true;
-        maxFireworkSpeedBps = 50;
-        if (antiMovedWronglyEnabled) enforceAntiMovedWrongly();
-        if (grimAcModeEnabled) enforceGrimAc();
-    }
-
-    public static void applyTravelPreset() {
-        disableAll();
-        surfaceTakeoffEnabled = true;
-        groundTakeoffEnabled = true;
-        autoDeployEnabled = true;
-        elytraRecastEnabled = true;
-        noKineticDamageEnabled = true;
-        noHungerEnabled = true;
-        alwaysSprintEnabled = true;
-        autoFastSwimEnabled = true;
-        autoEatEnabled = true;
-        uncapFireworkSpeed = true;
-        maxFireworkSpeedBps = 50;
-        hudEnabled = true;
-        if (antiMovedWronglyEnabled) enforceAntiMovedWrongly();
-        if (grimAcModeEnabled) enforceGrimAc();
-    }
-
     public static int countActiveFeatures() {
         int c = 0;
         if (lavaSpoofEnabled) c++;
@@ -666,230 +610,186 @@ public final class ModConfig {
         return c;
     }
 
-    public static void load() {
-        if (!Files.exists(CONFIG_PATH)) {
-            return;
-        }
-        Properties p = new Properties();
-        try (InputStream in = Files.newInputStream(CONFIG_PATH)) {
-            p.load(in);
-            guiAccentIndex = clamp(getInt(p, "guiAccentIndex", 0), 0, GUI_ACCENT_COLORS.length - 1);
-            guiLayoutSaved = getBool(p, "guiLayoutSaved", false);
-            for (int i = 0; i < GUI_COL_COUNT; i++) {
-                guiColX[i] = getInt(p, "guiColX_" + i, 0);
-                guiColY[i] = getInt(p, "guiColY_" + i, 34);
-                guiColCollapsed[i] = getBool(p, "guiColCol_" + i, false);
-            }
+    public static void readFeatureSettings(Properties p) {
+        antiMovedWronglyEnabled = getBool(p, "antiMovedWronglyEnabled", false);
+        grimAcModeEnabled = getBool(p, "grimAcModeEnabled", false);
+        moveFixEnabled = getBool(p, "moveFixEnabled", true);
+        friendProtectEnabled = getBool(p, "friendProtectEnabled", false);
 
-            antiMovedWronglyEnabled = getBool(p, "antiMovedWronglyEnabled", false);
-            grimAcModeEnabled = getBool(p, "grimAcModeEnabled", false);
-            moveFixEnabled = getBool(p, "moveFixEnabled", true);
-            friendProtectEnabled = getBool(p, "friendProtectEnabled", false);
+        lavaSpoofEnabled = getBool(p, "lavaSpoofEnabled", false);
+        surfaceTakeoffEnabled = getBool(p, "surfaceTakeoffEnabled", false);
+        holdTicks = clamp(getInt(p, "holdTicks", 3), 2, 5);
+        groundTakeoffEnabled = getBool(p, "groundTakeoffEnabled", false);
+        autoDeployEnabled = getBool(p, "autoDeployEnabled", false);
+        airBrakeEnabled = getBool(p, "airBrakeEnabled", false);
+        elytraControlEnabled = getBool(p, "elytraControlEnabled", false);
+        elytraControlSpeedBps = clamp(getInt(p, "elytraControlSpeedBps", 25), 10, 60);
+        elytraBounceEnabled = getBool(p, "elytraBounceEnabled", false);
+        elytraRecastEnabled = getBool(p, "elytraRecastEnabled", false);
+        autoBoostEnabled = getBool(p, "autoBoostEnabled", false);
+        pitchLockEnabled = getBool(p, "pitchLockEnabled", false);
+        pitchLockAngle = clamp(getInt(p, "pitchLockAngle", 0), -45, 45);
+        elytraPitchEnabled = getBool(p, "elytraPitchEnabled", false);
+        noKineticDamageEnabled = getBool(p, "noKineticDamageEnabled", false);
+        autoElytraSwapEnabled = getBool(p, "autoElytraSwapEnabled", false);
+        uncapFireworkSpeed = getBool(p, "uncapFireworkSpeed", false);
+        int fw = getInt(p, "maxFireworkSpeedBps", 50);
+        maxFireworkSpeedBps = fw <= 0 ? 0 : clamp(fw, MIN_FIREWORK_BPS, MAX_FIREWORK_BPS);
 
-            FRIENDS.clear();
-            String friendsRaw = p.getProperty("friends", "");
-            if (!friendsRaw.isBlank()) {
-                for (String entry : friendsRaw.split(",")) {
-                    addFriend(entry);
-                }
-            }
+        alwaysSprintEnabled = getBool(p, "alwaysSprintEnabled", false);
+        noJumpDelayEnabled = getBool(p, "noJumpDelayEnabled", false);
+        safeWalkEnabled = getBool(p, "safeWalkEnabled", false);
+        stepEnabled = getBool(p, "stepEnabled", false);
+        stepHeightTenths = clamp(getInt(p, "stepHeightTenths", 10), 10, 20);
+        fastClimbEnabled = getBool(p, "fastClimbEnabled", false);
+        airStrafeEnabled = getBool(p, "airStrafeEnabled", false);
+        fastSneakEnabled = getBool(p, "fastSneakEnabled", false);
+        spiderEnabled = getBool(p, "spiderEnabled", false);
+        reverseStepEnabled = getBool(p, "reverseStepEnabled", false);
+        highJumpEnabled = getBool(p, "highJumpEnabled", false);
+        highJumpPercent = clamp(getInt(p, "highJumpPercent", 140), 100, 250);
+        parkourEnabled = getBool(p, "parkourEnabled", false);
+        guiMoveEnabled = getBool(p, "guiMoveEnabled", false);
+        airFreezeEnabled = false;
+        grimScaffoldEnabled = getBool(p, "grimScaffoldEnabled", false);
+        grimAirPlaceEnabled = getBool(p, "grimAirPlaceEnabled", false);
+        grimCollideSpeedEnabled = getBool(p, "grimCollideSpeedEnabled", false);
+        grimCollideBoostHundredths = clamp(getInt(p, "grimCollideBoostHundredths", 8), 1, 8);
+        grimCollideBoxTenths = clamp(getInt(p, "grimCollideBoxTenths", 5), 2, 15);
+        snapTapEnabled = getBool(p, "snapTapEnabled", false);
 
-            lavaSpoofEnabled = getBool(p, "lavaSpoofEnabled", false);
-            surfaceTakeoffEnabled = getBool(p, "surfaceTakeoffEnabled", false);
-            holdTicks = clamp(getInt(p, "holdTicks", 3), 2, 5);
-            groundTakeoffEnabled = getBool(p, "groundTakeoffEnabled", false);
-            autoDeployEnabled = getBool(p, "autoDeployEnabled", false);
-            airBrakeEnabled = getBool(p, "airBrakeEnabled", false);
-            elytraControlEnabled = getBool(p, "elytraControlEnabled", false);
-            elytraControlSpeedBps = clamp(getInt(p, "elytraControlSpeedBps", 25), 10, 60);
-            elytraBounceEnabled = getBool(p, "elytraBounceEnabled", false);
-            elytraRecastEnabled = getBool(p, "elytraRecastEnabled", false);
-            autoBoostEnabled = getBool(p, "autoBoostEnabled", false);
-            pitchLockEnabled = getBool(p, "pitchLockEnabled", false);
-            pitchLockAngle = clamp(getInt(p, "pitchLockAngle", 0), -45, 45);
-            elytraPitchEnabled = getBool(p, "elytraPitchEnabled", false);
-            noKineticDamageEnabled = getBool(p, "noKineticDamageEnabled", false);
-            autoElytraSwapEnabled = getBool(p, "autoElytraSwapEnabled", false);
-            uncapFireworkSpeed = getBool(p, "uncapFireworkSpeed", false);
-            int fw = getInt(p, "maxFireworkSpeedBps", 50);
-            maxFireworkSpeedBps = fw <= 0 ? 0 : clamp(fw, MIN_FIREWORK_BPS, MAX_FIREWORK_BPS);
+        autoFastSwimEnabled = getBool(p, "autoFastSwimEnabled", false);
+        fastSinkEnabled = getBool(p, "fastSinkEnabled", false);
+        fluidSpeedEnabled = getBool(p, "fluidSpeedEnabled", false);
+        fluidSpeedPercent = clamp(getInt(p, "fluidSpeedPercent", 180), 100, 300);
+        jesusEnabled = getBool(p, "jesusEnabled", false);
+        noFluidPushEnabled = getBool(p, "noFluidPushEnabled", false);
+        waterDipRiptideEnabled = getBool(p, "waterDipRiptideEnabled", false);
 
-            alwaysSprintEnabled = getBool(p, "alwaysSprintEnabled", false);
-            noJumpDelayEnabled = getBool(p, "noJumpDelayEnabled", false);
-            safeWalkEnabled = getBool(p, "safeWalkEnabled", false);
-            stepEnabled = getBool(p, "stepEnabled", false);
-            stepHeightTenths = clamp(getInt(p, "stepHeightTenths", 10), 10, 20);
-            fastClimbEnabled = getBool(p, "fastClimbEnabled", false);
-            airStrafeEnabled = getBool(p, "airStrafeEnabled", false);
-            fastSneakEnabled = getBool(p, "fastSneakEnabled", false);
-            spiderEnabled = getBool(p, "spiderEnabled", false);
-            reverseStepEnabled = getBool(p, "reverseStepEnabled", false);
-            highJumpEnabled = getBool(p, "highJumpEnabled", false);
-            highJumpPercent = clamp(getInt(p, "highJumpPercent", 140), 100, 250);
-            parkourEnabled = getBool(p, "parkourEnabled", false);
-            guiMoveEnabled = getBool(p, "guiMoveEnabled", false);
-            airFreezeEnabled = false;
-            grimScaffoldEnabled = getBool(p, "grimScaffoldEnabled", false);
-            grimAirPlaceEnabled = getBool(p, "grimAirPlaceEnabled", false);
-            grimCollideSpeedEnabled = getBool(p, "grimCollideSpeedEnabled", false);
-            grimCollideBoostHundredths = clamp(getInt(p, "grimCollideBoostHundredths", 8), 1, 8);
-            grimCollideBoxTenths = clamp(getInt(p, "grimCollideBoxTenths", 5), 2, 15);
-            snapTapEnabled = getBool(p, "snapTapEnabled", false);
+        noHungerEnabled = getBool(p, "noHungerEnabled", false);
+        noCollisionEnabled = getBool(p, "noCollisionEnabled", false);
+        noFallEnabled = getBool(p, "noFallEnabled", false);
+        antiVelocityEnabled = getBool(p, "antiVelocityEnabled", false);
+        velocityPercent = clamp(getInt(p, "velocityPercent", 0), 0, 100);
+        grimVelocityMode = clamp(getInt(p, "grimVelocityMode", 0), 0, 1);
+        noSlowEnabled = getBool(p, "noSlowEnabled", false);
+        grimNoSlowMode = clamp(getInt(p, "grimNoSlowMode", 0), 0, 1);
+        noSlipEnabled = getBool(p, "noSlipEnabled", false);
+        antiAfkEnabled = getBool(p, "antiAfkEnabled", false);
+        autoTotemEnabled = getBool(p, "autoTotemEnabled", false);
+        autoTotemHealth = clamp(getInt(p, "autoTotemHealth", 12), 4, 20);
+        autoLogEnabled = getBool(p, "autoLogEnabled", false);
+        autoLogHealth = clamp(getInt(p, "autoLogHealth", 8), 2, 18);
+        noRotateEnabled = getBool(p, "noRotateEnabled", false);
+        autoEatEnabled = getBool(p, "autoEatEnabled", false);
+        autoEatHunger = clamp(getInt(p, "autoEatHunger", 14), 2, 19);
+        autoEatHealth = clamp(getInt(p, "autoEatHealth", 12), 2, 19);
 
-            autoFastSwimEnabled = getBool(p, "autoFastSwimEnabled", false);
-            fastSinkEnabled = getBool(p, "fastSinkEnabled", false);
-            fluidSpeedEnabled = getBool(p, "fluidSpeedEnabled", false);
-            fluidSpeedPercent = clamp(getInt(p, "fluidSpeedPercent", 180), 100, 300);
-            jesusEnabled = getBool(p, "jesusEnabled", false);
-            noFluidPushEnabled = getBool(p, "noFluidPushEnabled", false);
-            waterDipRiptideEnabled = getBool(p, "waterDipRiptideEnabled", false);
+        packetCriticalsEnabled = getBool(p, "packetCriticalsEnabled", false);
+        superKnockbackEnabled = getBool(p, "superKnockbackEnabled", false);
+        maceSmashEnabled = getBool(p, "maceSmashEnabled", false);
+        maceSmashHeight = clamp(getInt(p, "maceSmashHeight", 16), 5, 19);
+        tpHitEnabled = getBool(p, "tpHitEnabled", false);
+        tpHitRange = clamp(getInt(p, "tpHitRange", 12), 5, 16);
+        bowPearlBombEnabled = getBool(p, "bowPearlBombEnabled", false);
+        bowPearlBombPower = clamp(getInt(p, "bowPearlBombPower", 5), 1, 10);
+        shieldBreakerEnabled = getBool(p, "shieldBreakerEnabled", false);
+        breachSwapEnabled = getBool(p, "breachSwapEnabled", false);
+        autoLootingEnabled = getBool(p, "autoLootingEnabled", false);
+        blinkEnabled = false;
 
-            noHungerEnabled = getBool(p, "noHungerEnabled", false);
-            noCollisionEnabled = getBool(p, "noCollisionEnabled", false);
-            noFallEnabled = getBool(p, "noFallEnabled", false);
-            antiVelocityEnabled = getBool(p, "antiVelocityEnabled", false);
-            velocityPercent = clamp(getInt(p, "velocityPercent", 0), 0, 100);
-            grimVelocityMode = clamp(getInt(p, "grimVelocityMode", 0), 0, 1);
-            noSlowEnabled = getBool(p, "noSlowEnabled", false);
-            grimNoSlowMode = clamp(getInt(p, "grimNoSlowMode", 0), 0, 1);
-            noSlipEnabled = getBool(p, "noSlipEnabled", false);
-            antiAfkEnabled = getBool(p, "antiAfkEnabled", false);
-            autoTotemEnabled = getBool(p, "autoTotemEnabled", false);
-            autoTotemHealth = clamp(getInt(p, "autoTotemHealth", 12), 4, 20);
-            autoLogEnabled = getBool(p, "autoLogEnabled", false);
-            autoLogHealth = clamp(getInt(p, "autoLogHealth", 8), 2, 18);
-            noRotateEnabled = getBool(p, "noRotateEnabled", false);
-            autoEatEnabled = getBool(p, "autoEatEnabled", false);
-            autoEatHunger = clamp(getInt(p, "autoEatHunger", 14), 2, 19);
-            autoEatHealth = clamp(getInt(p, "autoEatHealth", 12), 2, 19);
+        auraEnabled = getBool(p, "auraEnabled", false);
+        auraRangeTenths = clamp(getInt(p, "auraRangeTenths", 30), 10, 60);
+        auraDelayPercent = clamp(getInt(p, "auraDelayPercent", 92), 0, 100);
+        auraTargetMode = clamp(getInt(p, "auraTargetMode", 0), 0, 3);
+        auraSortMode = clamp(getInt(p, "auraSortMode", 0), 0, 2);
+        auraRotateMode = clamp(getInt(p, "auraRotateMode", 0), 0, 2);
+        auraSwapMode = clamp(getInt(p, "auraSwapMode", 1), 0, 3);
+        auraSprintMode = clamp(getInt(p, "auraSprintMode", 0), 0, 1);
+        auraStanceAbuse = getBool(p, "auraStanceAbuse", false);
+        auraMultitask = getBool(p, "auraMultitask", true);
+        auraSwing = getBool(p, "auraSwing", true);
+        auraThroughWalls = getBool(p, "auraThroughWalls", false);
 
-            packetCriticalsEnabled = getBool(p, "packetCriticalsEnabled", false);
-            superKnockbackEnabled = getBool(p, "superKnockbackEnabled", false);
-            maceSmashEnabled = getBool(p, "maceSmashEnabled", false);
-            maceSmashHeight = clamp(getInt(p, "maceSmashHeight", 16), 5, 19);
-            tpHitEnabled = getBool(p, "tpHitEnabled", false);
-            tpHitRange = clamp(getInt(p, "tpHitRange", 12), 5, 16);
-            bowPearlBombEnabled = getBool(p, "bowPearlBombEnabled", false);
-            bowPearlBombPower = clamp(getInt(p, "bowPearlBombPower", 5), 1, 10);
-            shieldBreakerEnabled = getBool(p, "shieldBreakerEnabled", false);
-            breachSwapEnabled = getBool(p, "breachSwapEnabled", false);
-            autoLootingEnabled = getBool(p, "autoLootingEnabled", false);
-            blinkEnabled = false;
+        crystalAuraEnabled = getBool(p, "crystalAuraEnabled", false);
+        crystalDoPlace = getBool(p, "crystalDoPlace", true);
+        crystalDoBreak = getBool(p, "crystalDoBreak", true);
+        crystalPlaceRangeTenths = clamp(getInt(p, "crystalPlaceRangeTenths", 44), 20, 60);
+        crystalBreakRangeTenths = clamp(getInt(p, "crystalBreakRangeTenths", 30), 20, 60);
+        crystalMinDmg = clamp(getInt(p, "crystalMinDmg", 5), 1, 36);
+        crystalMaxSelfDmg = clamp(getInt(p, "crystalMaxSelfDmg", 10), 1, 36);
+        crystalNoSelfPop = getBool(p, "crystalNoSelfPop", true);
+        crystalFacePlace = getBool(p, "crystalFacePlace", true);
+        crystalFacePlaceHp = clamp(getInt(p, "crystalFacePlaceHp", 8), 2, 20);
+        crystalPlaceDelay = clamp(getInt(p, "crystalPlaceDelay", 0), 0, 10);
+        crystalBreakDelay = clamp(getInt(p, "crystalBreakDelay", 0), 0, 10);
+        crystalInhibitTicks = clamp(getInt(p, "crystalInhibitTicks", 4), 1, 15);
+        crystalRotate = getBool(p, "crystalRotate", true);
+        crystalStrictDirection = getBool(p, "crystalStrictDirection", true);
+        crystalAutoSwap = getBool(p, "crystalAutoSwap", true);
+        crystalAntiWeak = getBool(p, "crystalAntiWeak", true);
+        crystalMultitask = getBool(p, "crystalMultitask", false);
+        crystalSwing = getBool(p, "crystalSwing", true);
 
-            auraEnabled = getBool(p, "auraEnabled", false);
-            auraRangeTenths = clamp(getInt(p, "auraRangeTenths", 30), 10, 60);
-            auraDelayPercent = clamp(getInt(p, "auraDelayPercent", 92), 0, 100);
-            auraTargetMode = clamp(getInt(p, "auraTargetMode", 0), 0, 3);
-            auraSortMode = clamp(getInt(p, "auraSortMode", 0), 0, 2);
-            auraRotateMode = clamp(getInt(p, "auraRotateMode", 0), 0, 2);
-            auraSwapMode = clamp(getInt(p, "auraSwapMode", 1), 0, 3);
-            auraSprintMode = clamp(getInt(p, "auraSprintMode", 0), 0, 1);
-            auraStanceAbuse = getBool(p, "auraStanceAbuse", false);
-            auraMultitask = getBool(p, "auraMultitask", true);
-            auraSwing = getBool(p, "auraSwing", true);
-            auraThroughWalls = getBool(p, "auraThroughWalls", false);
+        surroundEnabled = getBool(p, "surroundEnabled", false);
+        surroundAutoCenter = getBool(p, "surroundAutoCenter", true);
+        surroundAutoDisableJump = getBool(p, "surroundAutoDisableJump", true);
+        surroundRotate = getBool(p, "surroundRotate", true);
+        backtrackEnabled = getBool(p, "backtrackEnabled", false);
+        backtrackDelayMs = clamp(getInt(p, "backtrackDelayMs", 120), 20, 350);
+        backtrackRangeTenths = clamp(getInt(p, "backtrackRangeTenths", 35), 20, 60);
+        backtrackAttackOnly = getBool(p, "backtrackAttackOnly", true);
 
-            crystalAuraEnabled = getBool(p, "crystalAuraEnabled", false);
-            crystalDoPlace = getBool(p, "crystalDoPlace", true);
-            crystalDoBreak = getBool(p, "crystalDoBreak", true);
-            crystalPlaceRangeTenths = clamp(getInt(p, "crystalPlaceRangeTenths", 44), 20, 60);
-            crystalBreakRangeTenths = clamp(getInt(p, "crystalBreakRangeTenths", 30), 20, 60);
-            crystalMinDmg = clamp(getInt(p, "crystalMinDmg", 5), 1, 36);
-            crystalMaxSelfDmg = clamp(getInt(p, "crystalMaxSelfDmg", 10), 1, 36);
-            crystalNoSelfPop = getBool(p, "crystalNoSelfPop", true);
-            crystalFacePlace = getBool(p, "crystalFacePlace", true);
-            crystalFacePlaceHp = clamp(getInt(p, "crystalFacePlaceHp", 8), 2, 20);
-            crystalPlaceDelay = clamp(getInt(p, "crystalPlaceDelay", 0), 0, 10);
-            crystalBreakDelay = clamp(getInt(p, "crystalBreakDelay", 0), 0, 10);
-            crystalInhibitTicks = clamp(getInt(p, "crystalInhibitTicks", 4), 1, 15);
-            crystalRotate = getBool(p, "crystalRotate", true);
-            crystalStrictDirection = getBool(p, "crystalStrictDirection", true);
-            crystalAutoSwap = getBool(p, "crystalAutoSwap", true);
-            crystalAntiWeak = getBool(p, "crystalAntiWeak", true);
-            crystalMultitask = getBool(p, "crystalMultitask", false);
-            crystalSwing = getBool(p, "crystalSwing", true);
+        freeThirdPersonEnabled = getBool(p, "freeThirdPersonEnabled", false);
+        freeCamFollowAngle = clamp(getInt(p, "freeCamFollowAngle", 75), 15, 180);
+        skipFrontThirdPersonEnabled = getBool(p, "skipFrontThirdPersonEnabled", false);
 
-            surroundEnabled = getBool(p, "surroundEnabled", false);
-            surroundAutoCenter = getBool(p, "surroundAutoCenter", true);
-            surroundAutoDisableJump = getBool(p, "surroundAutoDisableJump", true);
-            surroundRotate = getBool(p, "surroundRotate", true);
-            backtrackEnabled = getBool(p, "backtrackEnabled", false);
-            backtrackDelayMs = clamp(getInt(p, "backtrackDelayMs", 120), 20, 350);
-            backtrackRangeTenths = clamp(getInt(p, "backtrackRangeTenths", 35), 20, 60);
-            backtrackAttackOnly = getBool(p, "backtrackAttackOnly", true);
+        playerNamesEnabled = getBool(p, "playerNamesEnabled", false);
+        playerNameScalePercent = clamp(getInt(p, "playerNameScalePercent", 100), 50, 200);
+        playerNamesHealthEnabled = getBool(p, "playerNamesHealthEnabled", true);
+        playerNamesDistEnabled = getBool(p, "playerNamesDistEnabled", true);
 
-            freeThirdPersonEnabled = getBool(p, "freeThirdPersonEnabled", false);
-            freeCamFollowAngle = clamp(getInt(p, "freeCamFollowAngle", 75), 15, 180);
-            skipFrontThirdPersonEnabled = getBool(p, "skipFrontThirdPersonEnabled", false);
+        playerGlowEnabled = getBool(p, "playerGlowEnabled", false);
+        playerGlowColorIndex = clamp(getInt(p, "playerGlowColorIndex", 0), 0, GLOW_COLOR_VALUES.length - 1);
+        playerTracersEnabled = getBool(p, "playerTracersEnabled", false);
+        playerTracerColorIndex = clamp(getInt(p, "playerTracerColorIndex", 0), 0, TRACER_COLOR_VALUES.length - 1);
 
-            playerNamesEnabled = getBool(p, "playerNamesEnabled", false);
-            playerNameScalePercent = clamp(getInt(p, "playerNameScalePercent", 100), 50, 200);
-            playerNamesHealthEnabled = getBool(p, "playerNamesHealthEnabled", true);
-            playerNamesDistEnabled = getBool(p, "playerNamesDistEnabled", true);
+        hudEnabled = getBool(p, "hudEnabled", false);
+        hudSpeedEnabled = getBool(p, "hudSpeedEnabled", true);
+        hudCoordsEnabled = getBool(p, "hudCoordsEnabled", true);
+        hudArmorEnabled = getBool(p, "hudArmorEnabled", true);
+        hudFpsPingEnabled = getBool(p, "hudFpsPingEnabled", true);
+        hudPotionsEnabled = getBool(p, "hudPotionsEnabled", true);
 
-            playerGlowEnabled = getBool(p, "playerGlowEnabled", false);
-            playerGlowColorIndex = clamp(getInt(p, "playerGlowColorIndex", 0), 0, GLOW_COLOR_VALUES.length - 1);
-            playerTracersEnabled = getBool(p, "playerTracersEnabled", false);
-            playerTracerColorIndex = clamp(getInt(p, "playerTracerColorIndex", 0), 0, TRACER_COLOR_VALUES.length - 1);
+        entitySpeedEnabled = getBool(p, "entitySpeedEnabled", false);
+        entitySpeedPercent = clamp(getInt(p, "entitySpeedPercent", 200), 100, 400);
+        entityStepEnabled = getBool(p, "entityStepEnabled", false);
+        maxHorseJumpEnabled = getBool(p, "maxHorseJumpEnabled", false);
+        boatFlyEnabled = getBool(p, "boatFlyEnabled", false);
+        middleClickExtraEnabled = getBool(p, "middleClickExtraEnabled", false);
+        middleClickMode = clamp(getInt(p, "middleClickMode", 0), 0, MCE_MODE_NAMES.length - 1);
+        portalGuiEnabled = getBool(p, "portalGuiEnabled", false);
+        pearlPhaseEnabled = getBool(p, "pearlPhaseEnabled", false);
+        globalEventsEnabled = getBool(p, "globalEventsEnabled", false);
+        visualRangeNotifierEnabled = getBool(p, "visualRangeNotifierEnabled", false);
+        xCarryEnabled = getBool(p, "xCarryEnabled", false);
+        bedrockBreakerEnabled = getBool(p, "bedrockBreakerEnabled", false);
+        speedMineEnabled = getBool(p, "speedMineEnabled", false);
+        speedMinePercent = clamp(getInt(p, "speedMinePercent", 85), 70, 100);
+        fastPlaceEnabled = getBool(p, "fastPlaceEnabled", false);
+        noBreakDelayEnabled = getBool(p, "noBreakDelayEnabled", false);
+        ghostBlockFixerEnabled = getBool(p, "ghostBlockFixerEnabled", false);
+        ghostFixDelayMs = clamp(getInt(p, "ghostFixDelayMs", 50), 20, 250);
 
-            hudEnabled = getBool(p, "hudEnabled", false);
-            hudSpeedEnabled = getBool(p, "hudSpeedEnabled", true);
-            hudCoordsEnabled = getBool(p, "hudCoordsEnabled", true);
-            hudArmorEnabled = getBool(p, "hudArmorEnabled", true);
-            hudFpsPingEnabled = getBool(p, "hudFpsPingEnabled", true);
-            hudPotionsEnabled = getBool(p, "hudPotionsEnabled", true);
-
-            entitySpeedEnabled = getBool(p, "entitySpeedEnabled", false);
-            entitySpeedPercent = clamp(getInt(p, "entitySpeedPercent", 200), 100, 400);
-            entityStepEnabled = getBool(p, "entityStepEnabled", false);
-            maxHorseJumpEnabled = getBool(p, "maxHorseJumpEnabled", false);
-            boatFlyEnabled = getBool(p, "boatFlyEnabled", false);
-            middleClickExtraEnabled = getBool(p, "middleClickExtraEnabled", false);
-            middleClickMode = clamp(getInt(p, "middleClickMode", 0), 0, MCE_MODE_NAMES.length - 1);
-            portalGuiEnabled = getBool(p, "portalGuiEnabled", false);
-            pearlPhaseEnabled = getBool(p, "pearlPhaseEnabled", false);
-            globalEventsEnabled = getBool(p, "globalEventsEnabled", false);
-            visualRangeNotifierEnabled = getBool(p, "visualRangeNotifierEnabled", false);
-            xCarryEnabled = getBool(p, "xCarryEnabled", false);
-            bedrockBreakerEnabled = getBool(p, "bedrockBreakerEnabled", false);
-            speedMineEnabled = getBool(p, "speedMineEnabled", false);
-            speedMinePercent = clamp(getInt(p, "speedMinePercent", 85), 70, 100);
-            fastPlaceEnabled = getBool(p, "fastPlaceEnabled", false);
-            noBreakDelayEnabled = getBool(p, "noBreakDelayEnabled", false);
-            ghostBlockFixerEnabled = getBool(p, "ghostBlockFixerEnabled", false);
-            ghostFixDelayMs = clamp(getInt(p, "ghostFixDelayMs", 50), 20, 250);
-
-            for (String propName : p.stringPropertyNames()) {
-                if (propName.startsWith("bind.")) {
-                    String modId = propName.substring(5);
-                    int code = getInt(p, propName, BindManager.UNBOUND);
-                    if (code != BindManager.UNBOUND) {
-                        BindManager.setBindRaw(modId, code);
-                    }
-                }
-            }
-
-            if (antiMovedWronglyEnabled) enforceAntiMovedWrongly();
-            if (grimAcModeEnabled) enforceGrimAc();
-        } catch (IOException ignored) {
-        }
+        if (antiMovedWronglyEnabled) enforceAntiMovedWrongly();
+        if (grimAcModeEnabled) enforceGrimAc();
     }
 
-    public static void save() {
-        Properties p = new Properties();
-        setInt(p, "guiAccentIndex", guiAccentIndex);
-        setBool(p, "guiLayoutSaved", guiLayoutSaved);
-        for (int i = 0; i < GUI_COL_COUNT; i++) {
-            setInt(p, "guiColX_" + i, guiColX[i]);
-            setInt(p, "guiColY_" + i, guiColY[i]);
-            setBool(p, "guiColCol_" + i, guiColCollapsed[i]);
-        }
-
+    public static void writeFeatureSettings(Properties p) {
         setBool(p, "antiMovedWronglyEnabled", antiMovedWronglyEnabled);
         setBool(p, "grimAcModeEnabled", grimAcModeEnabled);
         setBool(p, "moveFixEnabled", moveFixEnabled);
         setBool(p, "friendProtectEnabled", friendProtectEnabled);
-        p.setProperty("friends", String.join(",", FRIENDS));
 
         setBool(p, "lavaSpoofEnabled", lavaSpoofEnabled);
         setBool(p, "surfaceTakeoffEnabled", surfaceTakeoffEnabled);
@@ -1053,6 +953,61 @@ public final class ModConfig {
         setBool(p, "ghostBlockFixerEnabled", ghostBlockFixerEnabled);
         setInt(p, "ghostFixDelayMs", ghostFixDelayMs);
 
+    }
+
+    public static void load() {
+        if (!Files.exists(CONFIG_PATH)) {
+            return;
+        }
+        Properties p = new Properties();
+        try (InputStream in = Files.newInputStream(CONFIG_PATH)) {
+            p.load(in);
+            guiAccentIndex = clamp(getInt(p, "guiAccentIndex", 0), 0, GUI_ACCENT_COLORS.length - 1);
+            guiLayoutSaved = getBool(p, "guiLayoutSaved", false);
+            activeProfileName = p.getProperty("activeProfileName", "").trim();
+            for (int i = 0; i < GUI_COL_COUNT; i++) {
+                guiColX[i] = getInt(p, "guiColX_" + i, 0);
+                guiColY[i] = getInt(p, "guiColY_" + i, 34);
+                guiColCollapsed[i] = getBool(p, "guiColCol_" + i, false);
+            }
+
+            FRIENDS.clear();
+            String friendsRaw = p.getProperty("friends", "");
+            if (!friendsRaw.isBlank()) {
+                for (String entry : friendsRaw.split(",")) {
+                    addFriend(entry);
+                }
+            }
+
+            readFeatureSettings(p);
+
+            for (String propName : p.stringPropertyNames()) {
+                if (propName.startsWith("bind.")) {
+                    String modId = propName.substring(5);
+                    int code = getInt(p, propName, BindManager.UNBOUND);
+                    if (code != BindManager.UNBOUND) {
+                        BindManager.setBindRaw(modId, code);
+                    }
+                }
+            }
+        } catch (IOException ignored) {
+        }
+    }
+
+    public static void save() {
+        Properties p = new Properties();
+        setInt(p, "guiAccentIndex", guiAccentIndex);
+        setBool(p, "guiLayoutSaved", guiLayoutSaved);
+        p.setProperty("activeProfileName", activeProfileName == null ? "" : activeProfileName);
+        for (int i = 0; i < GUI_COL_COUNT; i++) {
+            setInt(p, "guiColX_" + i, guiColX[i]);
+            setInt(p, "guiColY_" + i, guiColY[i]);
+            setBool(p, "guiColCol_" + i, guiColCollapsed[i]);
+        }
+
+        p.setProperty("friends", String.join(",", FRIENDS));
+        writeFeatureSettings(p);
+
         for (var bindEntry : BindManager.getAllBinds().entrySet()) {
             if (bindEntry.getValue() != null && bindEntry.getValue() != BindManager.UNBOUND) {
                 setInt(p, "bind." + bindEntry.getKey(), bindEntry.getValue());
@@ -1062,7 +1017,7 @@ public final class ModConfig {
         try {
             Files.createDirectories(CONFIG_PATH.getParent());
             try (OutputStream out = Files.newOutputStream(CONFIG_PATH)) {
-                p.store(out, "VVVariousTweaks 4.1.0 Config");
+                p.store(out, "VVVariousTweaks 4.2.0 Config");
             }
         } catch (IOException ignored) {
         }

@@ -5,6 +5,7 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import org.lavaelytraunfix.core.BindManager;
+import org.lavaelytraunfix.core.ProfileManager;
 import org.lavaelytraunfix.gui.GuiDraw;
 import com.mojang.blaze3d.platform.InputConstants;
 
@@ -46,9 +47,12 @@ public class ConfigScreen extends Screen {
     private final List<CategoryCol> columns = new ArrayList<>();
 
     private EditBox searchBox;
+    private EditBox profileNameBox;
     private String searchQuery = "";
 
     private ModuleEntry openedModule = null;
+    private boolean profilesModalOpen = false;
+    private int profilesScroll = 0;
     private boolean listeningForBind = false;
     private SettingEntry draggingSlider = null;
     private int draggingColIdx = -1;
@@ -75,12 +79,45 @@ public class ConfigScreen extends Screen {
         this.searchBox.setValue(this.searchQuery);
         this.searchBox.setHint(Component.literal("Поиск модуля..."));
         this.searchBox.setResponder(s -> this.searchQuery = s == null ? "" : s.trim().toLowerCase(Locale.ROOT));
-        this.searchBox.visible = (this.openedModule == null);
+        this.searchBox.visible = (this.openedModule == null && !this.profilesModalOpen);
+        this.searchBox.active = this.searchBox.visible;
         this.addRenderableWidget(this.searchBox);
+
+        int[] pBounds = computeProfileBoxBounds();
+        this.profileNameBox = new EditBox(this.font, pBounds[0], pBounds[1], pBounds[2], 16, Component.literal("Имя профиля"));
+        this.profileNameBox.setMaxLength(24);
+        this.profileNameBox.setHint(Component.literal("Имя профиля..."));
+        this.profileNameBox.visible = this.profilesModalOpen;
+        this.profileNameBox.active = this.profilesModalOpen;
+        this.addRenderableWidget(this.profileNameBox);
 
         computeColumnWidth();
         if (!ModConfig.guiLayoutSaved || !isLayoutOnScreen()) {
             resetDefaultLayout();
+        }
+    }
+
+    private int[] computeProfileBoxBounds() {
+        int modalW = Math.min(310, this.width - 24);
+        int modalH = Math.min(230, this.height - TOP_BAR_H - BOTTOM_BAR_H - 16);
+        int mx0 = (this.width - modalW) / 2;
+        int my0 = (this.height - BOTTOM_BAR_H - modalH) / 2;
+        return new int[]{mx0 + 8, my0 + 28, modalW - 92};
+    }
+
+    private void syncEditBoxVisibility() {
+        boolean showSearch = (this.openedModule == null && !this.profilesModalOpen);
+        if (this.searchBox != null) {
+            this.searchBox.visible = showSearch;
+            this.searchBox.active = showSearch;
+        }
+        if (this.profileNameBox != null) {
+            int[] b = computeProfileBoxBounds();
+            this.profileNameBox.setX(b[0]);
+            this.profileNameBox.setY(b[1]);
+            this.profileNameBox.setWidth(b[2]);
+            this.profileNameBox.visible = this.profilesModalOpen;
+            this.profileNameBox.active = this.profilesModalOpen;
         }
     }
 
@@ -91,12 +128,16 @@ public class ConfigScreen extends Screen {
             BindManager.stopListening();
             return;
         }
+        if (this.profilesModalOpen) {
+            this.profilesModalOpen = false;
+            syncEditBoxVisibility();
+            ModConfig.save();
+            return;
+        }
         if (this.openedModule != null) {
             this.openedModule = null;
             this.draggingSlider = null;
-            if (this.searchBox != null) {
-                this.searchBox.visible = true;
-            }
+            syncEditBoxVisibility();
             ModConfig.save();
             return;
         }
@@ -144,9 +185,7 @@ public class ConfigScreen extends Screen {
 
     public void renderClickGuiBase(Object g, int mx, int my) {
         GuiDraw.ensureGraphics(g);
-        if (this.searchBox != null) {
-            this.searchBox.visible = (this.openedModule == null);
-        }
+        syncEditBoxVisibility();
 
         boolean lmb = GuiDraw.isMouseDown(InputConstants.MOUSE_BUTTON_LEFT);
         boolean rmb = GuiDraw.isMouseDown(InputConstants.MOUSE_BUTTON_RIGHT);
@@ -172,12 +211,13 @@ public class ConfigScreen extends Screen {
         // Тёмный полупрозрачный фон
         GuiDraw.fill(g, 0, 0, this.width, this.height, BG_DIM);
 
+        boolean noModal = (this.openedModule == null && !this.profilesModalOpen);
+
         // Верхняя панель
-        drawTopBar(g, mx, my, lmbClick && openedModule == null, accent);
+        drawTopBar(g, mx, my, lmbClick && noModal, accent);
 
         // Колонки категорий
-        boolean interactCols = (openedModule == null);
-        if (draggingColIdx != -1 && lmb && interactCols) {
+        if (draggingColIdx != -1 && lmb && noModal) {
             int nx = Math.max(2, Math.min(this.width - colW - 2, mx - dragOffX));
             int ny = Math.max(TOP_BAR_H + 2, Math.min(this.height - BOTTOM_BAR_H - COL_HEADER_H - 2, my - dragOffY));
             ModConfig.guiColX[draggingColIdx] = nx;
@@ -186,11 +226,15 @@ public class ConfigScreen extends Screen {
 
         for (int i = 0; i < columns.size(); i++) {
             drawCategoryColumn(g, i, columns.get(i), mx, my,
-                    interactCols && lmbClick, interactCols && rmbClick,
+                    noModal && lmbClick, noModal && rmbClick,
                     accent, accentTint, accentHover);
         }
 
-        // Если открыто окно настроек (Вариант 2) — обрабатываем клики в overlay, но сохраним lmb/rmb до TAIL
+        // Окно пользовательских профилей рисуем ДО ванильных виджетов, чтобы EditBox имени профиля был поверх него
+        if (this.profilesModalOpen) {
+            drawProfilesModal(g, mx, my, lmbClick, accent);
+        }
+
         this.frameLmb = lmb;
         this.frameLmbClick = lmbClick;
         this.frameRmbClick = rmbClick;
@@ -223,6 +267,9 @@ public class ConfigScreen extends Screen {
             } else {
                 footerText = this.hoveredDesc;
             }
+        } else if (this.profilesModalOpen) {
+            footerText = "Пользовательские профили  |  Введите имя и нажмите «Сохранить», чтобы запомнить текущие модули и настройки";
+            footerColor = TEXT_MUTED;
         } else if (this.openedModule != null) {
             footerText = "Настройки: " + this.openedModule.name + "  |  Esc или «Назад» — вернуться к колонкам";
             footerColor = TEXT_MUTED;
@@ -283,26 +330,22 @@ public class ConfigScreen extends Screen {
                     ModConfig.save();
                 });
 
-        // Профили
-        x = drawChip(g, x, y, h, "Стройка", false, accent, mx, my, click,
-                "Профиль Стройка: SafeWalk, FastPlace, NoBreakDelay, GhostBlockFixer, GuiMove, ракеты 15 бл/с.",
+        // Пользовательские профили
+        String profLabel = (ModConfig.activeProfileName != null && !ModConfig.activeProfileName.isEmpty())
+                ? ("Профили: " + ModConfig.activeProfileName)
+                : "Профили";
+        x = drawChip(g, x, y, h, GuiDraw.trimToWidth(this.font, profLabel, 110),
+                this.profilesModalOpen || (ModConfig.activeProfileName != null && !ModConfig.activeProfileName.isEmpty()),
+                accent, mx, my, click,
+                "Пользовательские профили: сохраняйте свои наборы функций и переключайтесь между ними (или .profile).",
                 () -> {
-                    ModConfig.applyBuildPreset();
-                    ModConfig.save();
-                });
-
-        x = drawChip(g, x, y, h, "Незер", false, accent, mx, my, click,
-                "Профиль Незер: AutoTotem, VisualRange, AntiVelocity, AlwaysSprint, PortalGUI, ракеты 50 бл/с.",
-                () -> {
-                    ModConfig.applyNetherPreset();
-                    ModConfig.save();
-                });
-
-        x = drawChip(g, x, y, h, "Полёт", false, accent, mx, my, click,
-                "Профиль Полёт: ElytraRecast, AutoDeploy, AutoEat, AlwaysSprint, HUD.",
-                () -> {
-                    ModConfig.applyTravelPreset();
-                    ModConfig.save();
+                    this.profilesModalOpen = true;
+                    this.openedModule = null;
+                    this.profilesScroll = 0;
+                    syncEditBoxVisibility();
+                    if (this.profileNameBox != null) {
+                        this.setFocused(this.profileNameBox);
+                    }
                 });
 
         // Правая часть: Цвет акцента, Сброс окон, Выкл всё
@@ -387,15 +430,16 @@ public class ConfigScreen extends Screen {
             }
         }
 
-        // Заголовок колонки (Пастельный розовый #F4A6C1)
+        // Заголовок колонки: тёмная основа + пастельно-розовая верхняя полоса + чёткий белый заголовок без грязи
         boolean headerHov = mx >= x && mx < x + colW && my >= y && my < y + COL_HEADER_H;
-        int headerBg = headerHov ? accent : GuiDraw.darken(accent, 0.92F);
+        int headerBg = headerHov ? 0xFF302438 : 0xFF231C2B;
         GuiDraw.fill(g, x, y, x + colW, y + COL_HEADER_H, headerBg);
-        GuiDraw.border(g, x, y, x + colW, y + COL_HEADER_H, accent);
+        GuiDraw.fill(g, x, y, x + colW, y + 2, accent);
+        GuiDraw.border(g, x, y, x + colW, y + COL_HEADER_H, GuiDraw.withAlpha(accent, headerHov ? 0xFF : 0xB8));
 
         String title = GuiDraw.trimToWidth(this.font, col.title, colW - 18);
-        GuiDraw.text(g, this.font, title, x + 5, y + 4, 0xFF17131D);
-        GuiDraw.text(g, this.font, collapsed ? "▸" : "▾", x + colW - 10, y + 4, 0xFF17131D);
+        GuiDraw.text(g, this.font, title, x + 5, y + 5, 0xFFFFF7FB, false);
+        GuiDraw.text(g, this.font, collapsed ? "▸" : "▾", x + colW - 10, y + 5, accent, false);
 
         if (headerHov) {
             this.hoveredDesc = "Категория «" + col.title + "» (" + visible.size() + ") — тяните ЛКМ или ПКМ для сворачивания";
@@ -530,8 +574,10 @@ public class ConfigScreen extends Screen {
         GuiDraw.fill(g, mx0, my0, mx0 + modalW, my0 + modalH, 0xF5171622);
         GuiDraw.border(g, mx0, my0, mx0 + modalW, my0 + modalH, accent);
 
-        GuiDraw.fill(g, mx0 + 1, my0 + 1, mx0 + modalW - 1, my0 + 21, accent);
-        GuiDraw.text(g, this.font, mod.name, mx0 + 8, my0 + 7, 0xFF17131D);
+        GuiDraw.fill(g, mx0 + 1, my0 + 1, mx0 + modalW - 1, my0 + 22, 0xFF231C2B);
+        GuiDraw.fill(g, mx0 + 1, my0 + 1, mx0 + modalW - 1, my0 + 3, accent);
+        GuiDraw.fill(g, mx0 + 1, my0 + 21, mx0 + modalW - 1, my0 + 22, GuiDraw.withAlpha(accent, 0x70));
+        GuiDraw.text(g, this.font, mod.name, mx0 + 8, my0 + 8, 0xFFFFF7FB, false);
 
         String backTxt = "← Назад";
         int bw = this.font.width(backTxt) + 10;
@@ -679,6 +725,184 @@ public class ConfigScreen extends Screen {
                 String txt = GuiDraw.trimToWidth(this.font, s.formatter.apply(cur), cellW - 10);
                 GuiDraw.text(g, this.font, txt, sx + 6, sy + 6, s.isBlocked() ? TEXT_BLOCKED : TEXT_MAIN);
             }
+        }
+    }
+
+    // =========================================================================
+    // Окно пользовательских профилей (создать / загрузить / перезаписать / удалить)
+    // =========================================================================
+
+    private void drawProfilesModal(Object g, int mx, int my, boolean lmbClick, int accent) {
+        GuiDraw.fill(g, 0, 0, this.width, this.height - BOTTOM_BAR_H, 0xA80A0910);
+
+        int modalW = Math.min(310, this.width - 24);
+        int modalH = Math.min(230, this.height - TOP_BAR_H - BOTTOM_BAR_H - 16);
+        int mx0 = (this.width - modalW) / 2;
+        int my0 = (this.height - BOTTOM_BAR_H - modalH) / 2;
+
+        GuiDraw.fill(g, mx0, my0, mx0 + modalW, my0 + modalH, 0xF5171622);
+        GuiDraw.border(g, mx0, my0, mx0 + modalW, my0 + modalH, accent);
+
+        // Заголовок окна (тёмная основа + пастельно-розовая верхняя полоса + чёткий белый текст)
+        GuiDraw.fill(g, mx0 + 1, my0 + 1, mx0 + modalW - 1, my0 + 22, 0xFF231C2B);
+        GuiDraw.fill(g, mx0 + 1, my0 + 1, mx0 + modalW - 1, my0 + 3, accent);
+        GuiDraw.fill(g, mx0 + 1, my0 + 21, mx0 + modalW - 1, my0 + 22, GuiDraw.withAlpha(accent, 0x70));
+        GuiDraw.text(g, this.font, "Пользовательские профили", mx0 + 8, my0 + 8, 0xFFFFF7FB, false);
+
+        // Кнопка «← Назад»
+        String backTxt = "← Назад";
+        int bw = this.font.width(backTxt) + 10;
+        int bx = mx0 + modalW - bw - 4;
+        int by = my0 + 4;
+        boolean backHov = mx >= bx && mx < bx + bw && my >= by && my < by + 15;
+        GuiDraw.fill(g, bx, by, bx + bw, by + 15, backHov ? 0xFF33263D : 0xFF1B1724);
+        GuiDraw.border(g, bx, by, bx + bw, by + 15, backHov ? accent : BORDER_DARK);
+        GuiDraw.text(g, this.font, backTxt, bx + 5, by + 3, TEXT_MAIN, false);
+        if (backHov && lmbClick) {
+            this.profilesModalOpen = false;
+            syncEditBoxVisibility();
+            return;
+        }
+
+        // Клик вне окна закрывает его
+        if (lmbClick && (mx < mx0 || mx > mx0 + modalW || my < my0 || my > my0 + modalH)) {
+            this.profilesModalOpen = false;
+            syncEditBoxVisibility();
+            return;
+        }
+
+        // Кнопка «Сохранить» справа от поля ввода имени профиля (сам EditBox рисуется ванилью поверх)
+        int saveX = mx0 + modalW - 80;
+        int saveY = my0 + 28;
+        int saveW = 72;
+        int saveH = 16;
+        boolean saveHov = mx >= saveX && mx < saveX + saveW && my >= saveY && my < saveY + saveH;
+        GuiDraw.fill(g, saveX, saveY, saveX + saveW, saveY + saveH,
+                saveHov ? GuiDraw.withAlpha(accent, 0x62) : GuiDraw.withAlpha(accent, 0x3D));
+        GuiDraw.border(g, saveX, saveY, saveX + saveW, saveY + saveH, accent);
+        GuiDraw.textCentered(g, this.font, "Сохранить", saveX + saveW / 2, saveY + 4, TEXT_MAIN, false);
+        if (saveHov) {
+            this.hoveredDesc = "Сохранить текущие включённые функции и настройки в профиль с указанным именем.";
+            if (lmbClick && this.profileNameBox != null) {
+                String raw = this.profileNameBox.getValue();
+                if ((raw == null || raw.isBlank()) && ModConfig.activeProfileName != null && !ModConfig.activeProfileName.isEmpty()) {
+                    raw = ModConfig.activeProfileName;
+                }
+                String saved = ProfileManager.saveProfile(raw);
+                if (saved != null) {
+                    this.profileNameBox.setValue("");
+                    ChatCommands.sendChat("§b[VVVariousTweaks] §fПрофиль §d" + saved + " §fсохранён.");
+                } else {
+                    ChatCommands.sendChat("§b[VVVariousTweaks] §cВведите имя профиля (буквы/цифры).");
+                }
+            }
+        }
+
+        // Список сохранённых профилей
+        List<String> profiles = ProfileManager.listProfiles();
+        int listY = my0 + 52;
+        int listBottom = my0 + modalH - 8;
+        int listH = Math.max(20, listBottom - listY);
+        int rowStep = 21;
+
+        GuiDraw.fill(g, mx0 + 8, listY, mx0 + modalW - 8, listBottom, 0xFF13121C);
+        GuiDraw.border(g, mx0 + 8, listY, mx0 + modalW - 8, listBottom, BORDER_DARK);
+
+        if (profiles.isEmpty()) {
+            GuiDraw.textCentered(g, this.font, "Нет сохранённых профилей", mx0 + modalW / 2, listY + listH / 2 - 9, TEXT_MUTED, false);
+            GuiDraw.textCentered(g, this.font, "Введите имя выше и нажмите «Сохранить»", mx0 + modalW / 2, listY + listH / 2 + 3, 0xFF7B7387, false);
+            return;
+        }
+
+        int maxRows = Math.max(1, (listH - 4) / rowStep);
+        boolean needScroll = profiles.size() > maxRows;
+        int shown = needScroll ? Math.max(1, maxRows - 1) : profiles.size();
+        if (this.profilesScroll > Math.max(0, profiles.size() - shown)) {
+            this.profilesScroll = Math.max(0, profiles.size() - shown);
+        }
+
+        int rowX = mx0 + 11;
+        int rowW = modalW - 22;
+        for (int i = 0; i < shown; i++) {
+            int idx = this.profilesScroll + i;
+            if (idx >= profiles.size()) break;
+            String pname = profiles.get(idx);
+            int ry = listY + 3 + i * rowStep;
+            boolean isActive = pname.equalsIgnoreCase(ModConfig.activeProfileName);
+
+            int delW = 18;
+            int ovrW = 46;
+            int loadW = 42;
+            int delX = rowX + rowW - delW;
+            int ovrX = delX - ovrW - 3;
+            int loadX = ovrX - loadW - 3;
+
+            boolean rowHov = mx >= rowX && mx < loadX - 2 && my >= ry && my < ry + 18;
+            boolean loadHov = mx >= loadX && mx < loadX + loadW && my >= ry && my < ry + 18;
+            boolean ovrHov = mx >= ovrX && mx < ovrX + ovrW && my >= ry && my < ry + 18;
+            boolean delHov = mx >= delX && mx < delX + delW && my >= ry && my < ry + 18;
+
+            GuiDraw.fill(g, rowX, ry, rowX + rowW, ry + 18,
+                    isActive ? GuiDraw.withAlpha(accent, 0x30) : (rowHov ? ROW_HOVER : ROW_BG));
+            if (isActive) {
+                GuiDraw.fill(g, rowX, ry, rowX + 3, ry + 18, accent);
+            }
+            GuiDraw.border(g, rowX, ry, rowX + rowW, ry + 18, isActive ? accent : BORDER_DARK);
+
+            String disp = GuiDraw.trimToWidth(this.font, pname, Math.max(20, loadX - rowX - 10));
+            GuiDraw.text(g, this.font, disp, rowX + 7, ry + 5, isActive ? TEXT_MAIN : TEXT_MUTED, false);
+
+            // Кнопка «Загр.»
+            GuiDraw.fill(g, loadX, ry + 1, loadX + loadW, ry + 17,
+                    loadHov ? GuiDraw.withAlpha(accent, 0x55) : 0xFF242131);
+            GuiDraw.textCentered(g, this.font, "Загр.", loadX + loadW / 2, ry + 5, TEXT_MAIN, false);
+
+            // Кнопка «Сохр.» (перезаписать текущими настройками)
+            GuiDraw.fill(g, ovrX, ry + 1, ovrX + ovrW, ry + 17,
+                    ovrHov ? 0xFF3A3248 : 0xFF242131);
+            GuiDraw.textCentered(g, this.font, "Сохр.", ovrX + ovrW / 2, ry + 5, TEXT_MUTED, false);
+
+            // Кнопка «✕» (удалить)
+            GuiDraw.fill(g, delX, ry + 1, delX + delW, ry + 17,
+                    delHov ? 0xFF6B2B3A : 0xFF291D26);
+            GuiDraw.textCentered(g, this.font, "✕", delX + delW / 2, ry + 5, delHov ? 0xFFFFFFFF : 0xFFFF8A9B, false);
+
+            if (rowHov || loadHov) {
+                this.hoveredDesc = "Загрузить профиль «" + pname + "» (переключает все функции и настройки).";
+                if (lmbClick) {
+                    String loaded = ProfileManager.loadProfile(pname);
+                    if (loaded != null) {
+                        ChatCommands.sendChat("§b[VVVariousTweaks] §fПрофиль §d" + loaded + " §fзагружен.");
+                    }
+                }
+            } else if (ovrHov) {
+                this.hoveredDesc = "Перезаписать профиль «" + pname + "» текущими включёнными модулями и настройками.";
+                if (lmbClick) {
+                    String saved = ProfileManager.saveProfile(pname);
+                    if (saved != null) {
+                        ChatCommands.sendChat("§b[VVVariousTweaks] §fПрофиль §d" + saved + " §fобновлён.");
+                    }
+                }
+            } else if (delHov) {
+                this.hoveredDesc = "Удалить профиль «" + pname + "».";
+                if (lmbClick) {
+                    if (ProfileManager.deleteProfile(pname)) {
+                        ChatCommands.sendChat("§b[VVVariousTweaks] §7Профиль " + pname + " удалён.");
+                    }
+                }
+            }
+        }
+
+        if (needScroll) {
+            int sy = listBottom - 13;
+            int half = (modalW - 18) / 2;
+            boolean upHov = mx >= mx0 + 9 && mx < mx0 + 9 + half && my >= sy && my < listBottom - 1;
+            boolean dnHov = mx >= mx0 + 9 + half && mx < mx0 + modalW - 9 && my >= sy && my < listBottom - 1;
+            GuiDraw.fill(g, mx0 + 9, sy, mx0 + modalW - 9, listBottom - 1, 0xFF1A1826);
+            GuiDraw.textCentered(g, this.font, "▲", mx0 + 9 + half / 2, sy + 2, upHov ? accent : TEXT_MUTED, false);
+            GuiDraw.textCentered(g, this.font, "▼", mx0 + 9 + half + half / 2, sy + 2, dnHov ? accent : TEXT_MUTED, false);
+            if (lmbClick && upHov && this.profilesScroll > 0) this.profilesScroll--;
+            if (lmbClick && dnHov && this.profilesScroll < profiles.size() - shown) this.profilesScroll++;
         }
     }
 
@@ -869,7 +1093,7 @@ public class ConfigScreen extends Screen {
 
     private CategoryCol buildMovementCategory() {
         CategoryCol c = new CategoryCol("Движ.");
-        c.add("alwayssprint", "Всегда спринт", "Умный автоспринт через SprintController (дружит с KillAura и GrimAC).", () -> false,
+        c.add("alwayssprint", "Всегда спринт", "Ванильный автоспринт через KeyboardInput (как реальный Ctrl — без откатов на GrimAC).", () -> false,
                 () -> ModConfig.alwaysSprintEnabled, () -> ModConfig.alwaysSprintEnabled = !ModConfig.alwaysSprintEnabled);
         c.add("nojumpdelay", "Прыжок без кд", "Убирает паузу между прыжками при удержании пробела.", () -> false,
                 () -> ModConfig.noJumpDelayEnabled, () -> ModConfig.noJumpDelayEnabled = !ModConfig.noJumpDelayEnabled);
@@ -924,7 +1148,7 @@ public class ConfigScreen extends Screen {
 
     private CategoryCol buildFluidCategory() {
         CategoryCol c = new CategoryCol("Вода");
-        c.add("fastswim", "Быстр. плавание", "Автоматически включает позу быстрого плавания в воде.", () -> false,
+        c.add("fastswim", "Быстр. плавание", "Ванильный вход в позу плавания в воде через sprint-ввод (без спуфа и триггеров GrimAC).", () -> false,
                 () -> ModConfig.autoFastSwimEnabled, () -> ModConfig.autoFastSwimEnabled = !ModConfig.autoFastSwimEnabled);
         c.add("fastsink", "Быстр. погруж.", "Быстрое погружение в воде и лаве на Shift.", ConfigScreen::isRiskyBlocked,
                 () -> ModConfig.fastSinkEnabled, () -> ModConfig.fastSinkEnabled = !ModConfig.fastSinkEnabled);

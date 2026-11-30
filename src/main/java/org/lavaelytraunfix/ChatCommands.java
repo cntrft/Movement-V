@@ -5,6 +5,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.Vec3;
 import org.lavaelytraunfix.core.BindManager;
+import org.lavaelytraunfix.core.ProfileManager;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -143,6 +144,11 @@ public final class ChatCommands {
                 return true;
             }
 
+            case ".profile", ".cfg", ".config" -> {
+                handleProfileCommand(parts);
+                return true;
+            }
+
             case ".bind" -> {
                 handleBindCommand(parts);
                 return true;
@@ -190,6 +196,7 @@ public final class ChatCommands {
                 feedback("§e.ca §7— вкл/выкл CrystalAura");
                 feedback("§e.surround §7— вкл/выкл Surround (обстройка ног)");
                 feedback("§e.bt §7— вкл/выкл Backtrack  |  §e.snaptap §7— вкл/выкл SnapTap");
+                feedback("§e.profile <save | load | del | list> [имя] §7— пользовательские профили");
                 feedback("§e.bind <модуль> <клавиша | none> §7— назначить/снять бинд (список: §e.binds§7)");
                 feedback("§e.phase §7— авто-фаза эндер-жемчугом сквозь стену");
                 feedback("§e.friend add/remove/list/clear <ник> §7— список друзей");
@@ -325,6 +332,60 @@ public final class ChatCommands {
             default -> {
                 return false;
             }
+        }
+    }
+
+    private static void handleProfileCommand(String[] parts) {
+        if (parts.length < 2) {
+            feedback("Использование: .profile <save | load | del | list> [имя]");
+            return;
+        }
+        String action = parts[1].toLowerCase(Locale.ROOT);
+        switch (action) {
+            case "save" -> {
+                if (parts.length < 3) {
+                    feedback("Укажите имя профиля: .profile save <имя>");
+                    return;
+                }
+                String saved = ProfileManager.saveProfile(parts[2]);
+                if (saved != null) {
+                    feedback("Профиль §d" + saved + " §fсохранён.");
+                } else {
+                    feedback("§cНекорректное имя профиля.");
+                }
+            }
+            case "load" -> {
+                if (parts.length < 3) {
+                    feedback("Укажите имя профиля: .profile load <имя>");
+                    return;
+                }
+                String loaded = ProfileManager.loadProfile(parts[2]);
+                if (loaded != null) {
+                    feedback("Профиль §d" + loaded + " §fзагружен (активно функций: " + ModConfig.countActiveFeatures() + ").");
+                } else {
+                    feedback("§cПрофиль «" + parts[2] + "» не найден.");
+                }
+            }
+            case "del", "delete", "remove" -> {
+                if (parts.length < 3) {
+                    feedback("Укажите имя профиля: .profile del <имя>");
+                    return;
+                }
+                if (ProfileManager.deleteProfile(parts[2])) {
+                    feedback("Профиль §7" + parts[2] + " §fудалён.");
+                } else {
+                    feedback("§cПрофиль «" + parts[2] + "» не найден.");
+                }
+            }
+            case "list" -> {
+                List<String> list = ProfileManager.listProfiles();
+                if (list.isEmpty()) {
+                    feedback("Сохранённых профилей нет. Создайте профиль в ClickGUI («Профили») или командой .profile save <имя>.");
+                } else {
+                    feedback("Профили (" + list.size() + "): §d" + String.join("§7, §d", list));
+                }
+            }
+            default -> feedback("Использование: .profile <save | load | del | list> [имя]");
         }
     }
 

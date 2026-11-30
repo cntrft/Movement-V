@@ -432,6 +432,7 @@ public final class MovementFeatures {
     }
 
     public static void onAiStepHead(LocalPlayer player) {
+        SprintController.onAiStepHead(player);
         Minecraft mc = Minecraft.getInstance();
         Screen screen = mc.gui != null ? mc.gui.screen() : null;
 
@@ -649,7 +650,6 @@ public final class MovementFeatures {
         FreeCameraState.tick(player);
 
         if (!LavaSpoofState.isActive()) {
-            SprintController.tick(player);
             handleFluidFeatures(player, jumpDown);
             handleMovementHelpers(player, jumpDown, screenOpen);
             handleElytraFeatures(player, jumpDown, midAirJumpPressed, screenOpen);
@@ -850,26 +850,6 @@ public final class MovementFeatures {
         return false;
     }
 
-    private static void handleAlwaysSprint(LocalPlayer player) {
-        if (!ModConfig.alwaysSprintEnabled
-                || player.isSprinting()
-                || player.input == null
-                || !player.input.keyPresses.forward()
-                || player.input.keyPresses.backward()
-                || player.isShiftKeyDown()
-                || (player.isUsingItem() && !ModConfig.noSlowEnabled)
-                || player.horizontalCollision
-                || player.isFallFlying()
-                || player.isPassenger()
-                || player.hasEffect(MobEffects.BLINDNESS)) {
-            return;
-        }
-
-        if (player.getFoodData().getFoodLevel() > 6 || player.getAbilities().mayfly) {
-            player.setSprinting(true);
-        }
-    }
-
     private static void handleFluidFeatures(LocalPlayer player, boolean jumpDown) {
         if (player.isFallFlying() || player.isPassenger() || player.getAbilities().flying) {
             return;
@@ -878,21 +858,11 @@ public final class MovementFeatures {
         boolean inWater = player.isInWater();
         boolean inLava = player.isInLava();
         boolean shiftDown = player.input != null && player.input.keyPresses.shift();
-        boolean forward = player.input != null && player.input.keyPresses.forward();
 
         if (ModConfig.jesusEnabled && !shiftDown && (inWater || inLava)) {
             Vec3 dm = player.getDeltaMovement();
             player.setDeltaMovement(dm.x, Math.max(dm.y, 0.16), dm.z);
             return;
-        }
-
-        if (ModConfig.autoFastSwimEnabled && inWater && forward && !shiftDown) {
-            if (!player.isSprinting()) {
-                player.setSprinting(true);
-            }
-            if (player.isUnderWater() && !player.isSwimming()) {
-                player.setSwimming(true);
-            }
         }
 
         if (ModConfig.fastSinkEnabled && (inWater || inLava) && shiftDown && !player.onGround()) {
