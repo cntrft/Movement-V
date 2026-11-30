@@ -10,6 +10,7 @@ import org.lavaelytraunfix.core.SlotManager;
 public final class AutoEat {
     private static boolean eating = false;
     private static int prevSlot = -1;
+    private static int eatingTicks = 0;
 
     private AutoEat() {}
 
@@ -26,6 +27,7 @@ public final class AutoEat {
         }
         eating = false;
         prevSlot = -1;
+        eatingTicks = 0;
     }
 
     public static void tick(LocalPlayer player) {
@@ -43,6 +45,7 @@ public final class AutoEat {
 
         int food = player.getFoodData().getFoodLevel();
         float hp = player.getHealth() + player.getAbsorptionAmount();
+        float maxHp = Math.max(20.0F, player.getMaxHealth());
         boolean lowHp = hp <= ModConfig.autoEatHealth;
         boolean lowFood = food <= ModConfig.autoEatHunger;
 
@@ -50,7 +53,7 @@ public final class AutoEat {
             if (!lowHp && !lowFood) {
                 return;
             }
-            int foodSlot = findBestFoodSlot(player, lowHp);
+            int foodSlot = findBestFoodSlot(player, lowHp, food);
             if (foodSlot == -1) {
                 return;
             }
@@ -62,12 +65,22 @@ public final class AutoEat {
                 SlotManager.selectNormal(player, "AutoEat", foodSlot);
             }
             eating = true;
+            eatingTicks = 0;
             mc.options.keyUse.setDown(true);
         } else {
-            boolean done = (food >= 20 || (!lowFood && food >= ModConfig.autoEatHunger + 2))
-                    && hp > ModConfig.autoEatHealth + 2;
+            eatingTicks++;
             ItemStack cur = player.getMainHandItem();
-            if (done || !isSafeFood(cur)) {
+            boolean edibleNow = canEatNow(cur, food);
+            boolean alwaysEdible = isAlwaysEdible(cur);
+
+            float hpTarget = Math.min(maxHp - 0.5F, ModConfig.autoEatHealth + 2.0F);
+            int foodTarget = Math.min(20, ModConfig.autoEatHunger + 2);
+
+            boolean foodSatisfied = food >= foodTarget || food >= 20;
+            boolean hpSatisfied = hp >= hpTarget || (!alwaysEdible && food >= 20);
+            boolean stuck = (eatingTicks > 12 && !player.isUsingItem()) || eatingTicks > 90;
+
+            if (!edibleNow || stuck || (foodSatisfied && hpSatisfied)) {
                 stopEating(player, mc);
             } else {
                 mc.options.keyUse.setDown(true);
@@ -78,6 +91,7 @@ public final class AutoEat {
     private static void stopEating(LocalPlayer player, Minecraft mc) {
         if (!eating) return;
         eating = false;
+        eatingTicks = 0;
         if (mc != null && mc.options != null) {
             mc.options.keyUse.setDown(false);
         }
@@ -88,11 +102,12 @@ public final class AutoEat {
         prevSlot = -1;
     }
 
-    private static int findBestFoodSlot(LocalPlayer player, boolean preferGapple) {
+    private static int findBestFoodSlot(LocalPlayer player, boolean preferGapple, int foodLevel) {
         int bestSlot = -1;
         int bestScore = 0;
         for (int i = 0; i < 9; i++) {
             ItemStack st = player.getInventory().getItem(i);
+            if (!canEatNow(st, foodLevel)) continue;
             int sc = foodScore(st, preferGapple);
             if (sc > bestScore) {
                 bestScore = sc;
@@ -100,6 +115,16 @@ public final class AutoEat {
             }
         }
         return bestSlot;
+    }
+
+    private static boolean isAlwaysEdible(ItemStack st) {
+        if (st == null || st.isEmpty()) return false;
+        return st.is(Items.GOLDEN_APPLE) || st.is(Items.ENCHANTED_GOLDEN_APPLE);
+    }
+
+    private static boolean canEatNow(ItemStack st, int foodLevel) {
+        if (!isSafeFood(st)) return false;
+        return foodLevel < 20 || isAlwaysEdible(st);
     }
 
     private static boolean isSafeFood(ItemStack st) {

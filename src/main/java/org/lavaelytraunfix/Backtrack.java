@@ -1,9 +1,9 @@
 package org.lavaelytraunfix;
 
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.common.ClientboundDisconnectPacket;
+import net.minecraft.network.protocol.common.ClientboundKeepAlivePacket;
 import net.minecraft.network.protocol.game.ClientboundLoginPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
@@ -155,8 +155,8 @@ public final class Backtrack {
             return false;
         }
 
-        // Чат и звуки своего урона пропускаем сразу
-        if (packet instanceof ClientboundSystemChatPacket) {
+        // KeepAlive, чат и звуки своего урона пропускаем сразу
+        if (packet instanceof ClientboundKeepAlivePacket || packet instanceof ClientboundSystemChatPacket) {
             return false;
         }
         if (packet instanceof ClientboundSoundPacket snd) {
@@ -172,8 +172,7 @@ public final class Backtrack {
             return false;
         }
 
-        IncomingPacketQueue.enqueue(packet);
-        return true;
+        return IncomingPacketQueue.enqueue(packet);
     }
 
     public static boolean isLagging() {

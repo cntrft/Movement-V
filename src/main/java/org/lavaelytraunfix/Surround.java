@@ -61,7 +61,7 @@ public final class Surround {
             return;
         }
 
-        if (!SetbackTracker.hasPassed(200L)) {
+        if (BedrockBreaker.isActive() || !SetbackTracker.hasPassed(200L)) {
             return;
         }
 

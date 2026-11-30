@@ -44,6 +44,7 @@ import org.lavaelytraunfix.core.RotationManager;
 import org.lavaelytraunfix.core.SetbackTracker;
 import org.lavaelytraunfix.core.SlotManager;
 import org.lavaelytraunfix.core.SprintController;
+import org.lavaelytraunfix.gui.GuiDraw;
 
 public final class MovementFeatures {
     public static final float BOUNCE_OPTIMAL_PITCH = 78.0F;
@@ -105,6 +106,7 @@ public final class MovementFeatures {
         SnapTap.reset();
         PostRotationExecutor.reset();
         SetbackTracker.reset();
+        GuiDraw.resetMouseState();
     }
 
     public static boolean isElytraBouncing(LocalPlayer player) {

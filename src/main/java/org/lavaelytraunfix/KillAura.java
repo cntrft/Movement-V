@@ -66,7 +66,7 @@ public final class KillAura {
             RotationManager.clearOwner(ROT_OWNER);
             return;
         }
-        if (CrystalAura.isActiveThisTick()) {
+        if (BedrockBreaker.isActive() || CrystalAura.isActiveThisTick()) {
             currentTarget = null;
             return;
         }
@@ -156,11 +156,7 @@ public final class KillAura {
     }
 
     private static void executeAttack(LocalPlayer player, MultiPlayerGameMode gm, Entity target) {
-        boolean stoppedSprint = false;
-        if (ModConfig.auraSprintMode == 1) {
-            stoppedSprint = SprintController.requestAttackSprintStop(player, true);
-        }
-
+        boolean wasSprinting = player.isSprinting();
         boolean acquiredSilent = false;
         try {
             if (ModConfig.auraSwapMode == 2 || ModConfig.auraSwapMode == 3) {
@@ -178,11 +174,14 @@ public final class KillAura {
             if (ModConfig.auraSwing) {
                 player.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, false);
             }
+            // Легитный W-tap ПОСЛЕ удара: текущий удар проходит со спринт-откидом, а спринт сбрасывается для следующего комбо-удара
+            if (ModConfig.auraSprintMode == 1 && wasSprinting) {
+                SprintController.requestAttackSprintStop(player, true);
+            }
         } finally {
             if (acquiredSilent) {
                 SlotManager.release(player);
             }
-            SprintController.restoreSprintAfterAttack(player, stoppedSprint);
         }
     }
 

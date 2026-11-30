@@ -51,6 +51,7 @@ public class ConfigScreen extends Screen {
     private String searchQuery = "";
 
     private ModuleEntry openedModule = null;
+    private int settingsScroll = 0;
     private boolean profilesModalOpen = false;
     private int profilesScroll = 0;
     private boolean listeningForBind = false;
@@ -74,7 +75,7 @@ public class ConfigScreen extends Screen {
     @Override
     protected void init() {
         this.clearWidgets();
-        int searchW = Math.min(130, Math.max(84, this.width / 5));
+        int searchW = Math.min(124, Math.max(66, this.width / 6));
         this.searchBox = new EditBox(this.font, 8, 5, searchW, 16, Component.literal("Поиск"));
         this.searchBox.setValue(this.searchQuery);
         this.searchBox.setHint(Component.literal("Поиск модуля..."));
@@ -99,9 +100,10 @@ public class ConfigScreen extends Screen {
 
     private int[] computeProfileBoxBounds() {
         int modalW = Math.min(310, this.width - 24);
-        int modalH = Math.min(230, this.height - TOP_BAR_H - BOTTOM_BAR_H - 16);
+        int availH = Math.max(80, this.height - TOP_BAR_H - BOTTOM_BAR_H - 12);
+        int modalH = Math.min(230, availH);
         int mx0 = (this.width - modalW) / 2;
-        int my0 = (this.height - BOTTOM_BAR_H - modalH) / 2;
+        int my0 = TOP_BAR_H + 6 + (availH - modalH) / 2;
         return new int[]{mx0 + 8, my0 + 28, modalW - 92};
     }
 
@@ -141,6 +143,8 @@ public class ConfigScreen extends Screen {
             ModConfig.save();
             return;
         }
+        BindManager.stopListening();
+        GuiDraw.resetMouseState();
         ModConfig.save();
         if (this.minecraft != null) {
             this.minecraft.gui.setScreen(this.parent);
@@ -229,9 +233,11 @@ public class ConfigScreen extends Screen {
             ModConfig.guiColY[draggingColIdx] = ny;
         }
 
+        int topHitColIdx = colsInteractive ? findTopHitColumn(mx, my) : -1;
         for (int i = 0; i < columns.size(); i++) {
+            boolean isTopCol = (i == topHitColIdx);
             drawCategoryColumn(g, i, columns.get(i), mx, my,
-                    colsInteractive && lmbClick, colsInteractive && rmbClick,
+                    isTopCol, isTopCol && lmbClick, isTopCol && rmbClick,
                     accent, accentTint, accentHover);
         }
 
@@ -289,56 +295,47 @@ public class ConfigScreen extends Screen {
         prevRmb = GuiDraw.isMouseDown(InputConstants.MOUSE_BUTTON_RIGHT);
     }
 
+    private List<ModuleEntry> getVisibleModules(CategoryCol col) {
+        List<ModuleEntry> visible = new ArrayList<>();
+        for (ModuleEntry m : col.modules) {
+            if (searchQuery.isEmpty()
+                    || m.name.toLowerCase(Locale.ROOT).contains(searchQuery)
+                    || m.desc.toLowerCase(Locale.ROOT).contains(searchQuery)) {
+                visible.add(m);
+            }
+        }
+        return visible;
+    }
+
+    private int findTopHitColumn(int mx, int my) {
+        for (int i = columns.size() - 1; i >= 0; i--) {
+            int x = ModConfig.guiColX[i];
+            int y = ModConfig.guiColY[i];
+            if (mx < x || mx >= x + colW || my < y) continue;
+            if (my < y + COL_HEADER_H) return i;
+            if (ModConfig.guiColCollapsed[i]) continue;
+            List<ModuleEntry> visible = getVisibleModules(columns.get(i));
+            if (visible.isEmpty()) continue;
+            int maxBodyH = Math.max(ROW_H * 3, this.height - BOTTOM_BAR_H - (y + COL_HEADER_H) - 16);
+            int maxRows = Math.max(1, maxBodyH / ROW_H);
+            boolean needsScroll = visible.size() > maxRows;
+            int shownRows = needsScroll ? Math.max(1, maxRows - 1) : visible.size();
+            int bodyH = shownRows * ROW_H + (needsScroll ? 13 : 0);
+            if (my < y + COL_HEADER_H + bodyH) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
     private void drawTopBar(Object g, int mx, int my, boolean click, int accent) {
         GuiDraw.fill(g, 0, 0, this.width, TOP_BAR_H, TOP_BAR_BG);
         GuiDraw.fill(g, 0, TOP_BAR_H - 1, this.width, TOP_BAR_H, GuiDraw.withAlpha(accent, 0xCC));
 
-        int x = (this.searchBox != null ? this.searchBox.getX() + this.searchBox.getWidth() + 8 : 130);
         int y = 5;
         int h = 16;
 
-        // Без MW
-        x = drawChip(g, x, y, h, "Без MW", ModConfig.antiMovedWronglyEnabled, accent, mx, my, click,
-                "Отключает функции с риском «moved wrongly» и ограничивает ракеты до 33 бл/с.",
-                () -> {
-                    ModConfig.antiMovedWronglyEnabled = !ModConfig.antiMovedWronglyEnabled;
-                    if (ModConfig.antiMovedWronglyEnabled) {
-                        if (BlinkState.active) BlinkState.flush(Minecraft.getInstance().player);
-                        AirFreezeState.disable();
-                        BedrockBreaker.reset();
-                        ModConfig.enforceAntiMovedWrongly();
-                        LavaSpoofState.reset();
-                    }
-                    ModConfig.save();
-                });
-
-        // MoveFix
-        x = drawChip(g, x, y, h, "MoveFix", ModConfig.moveFixEnabled, accent, mx, my, click,
-                "Коррекция движения и прыжка (StrafeFix + PlayerInput) при скрытых поворотах KillAura/CrystalAura.",
-                () -> {
-                    ModConfig.moveFixEnabled = !ModConfig.moveFixEnabled;
-                    ModConfig.save();
-                });
-
-        // Пользовательские профили
-        String profLabel = (ModConfig.activeProfileName != null && !ModConfig.activeProfileName.isEmpty())
-                ? ("Профили: " + ModConfig.activeProfileName)
-                : "Профили";
-        x = drawChip(g, x, y, h, GuiDraw.trimToWidth(this.font, profLabel, 110),
-                this.profilesModalOpen || (ModConfig.activeProfileName != null && !ModConfig.activeProfileName.isEmpty()),
-                accent, mx, my, click,
-                "Пользовательские профили: сохраняйте свои наборы функций и переключайтесь между ними (или .profile).",
-                () -> {
-                    this.profilesModalOpen = true;
-                    this.openedModule = null;
-                    this.profilesScroll = 0;
-                    syncEditBoxVisibility();
-                    if (this.profileNameBox != null) {
-                        this.setFocused(this.profileNameBox);
-                    }
-                });
-
-        // Правая часть: Цвет акцента, Сброс окон, Выкл всё
+        // Сначала рисуем правую часть, чтобы точно знать свободную ширину для левых чипов
         int rx = this.width - 6;
         rx = drawChipRight(g, rx, y, h, "Выкл (" + ModConfig.countActiveFeatures() + ")", false, 0xFFFF7A90, mx, my, click,
                 "Мгновенно отключает все функции и сбрасывает менеджеры.",
@@ -363,14 +360,67 @@ public class ConfigScreen extends Screen {
                     ModConfig.cycleGuiAccent();
                     ModConfig.save();
                 });
+
+        int rightLimit = rx - 2;
+        int x = (this.searchBox != null ? this.searchBox.getX() + this.searchBox.getWidth() + 6 : 110);
+
+        // Без MW
+        x = drawChip(g, x, y, h, "Без MW", ModConfig.antiMovedWronglyEnabled, accent, mx, my, click, rightLimit,
+                "Отключает функции с риском «moved wrongly» и ограничивает ракеты до 33 бл/с.",
+                () -> {
+                    ModConfig.antiMovedWronglyEnabled = !ModConfig.antiMovedWronglyEnabled;
+                    if (ModConfig.antiMovedWronglyEnabled) {
+                        if (BlinkState.active) BlinkState.flush(Minecraft.getInstance().player);
+                        AirFreezeState.disable();
+                        BedrockBreaker.reset();
+                        ModConfig.enforceAntiMovedWrongly();
+                        LavaSpoofState.reset();
+                    }
+                    ModConfig.save();
+                });
+
+        // MoveFix
+        x = drawChip(g, x, y, h, "MoveFix", ModConfig.moveFixEnabled, accent, mx, my, click, rightLimit,
+                "Коррекция движения и прыжка (StrafeFix + PlayerInput) при скрытых поворотах KillAura/CrystalAura.",
+                () -> {
+                    ModConfig.moveFixEnabled = !ModConfig.moveFixEnabled;
+                    ModConfig.save();
+                });
+
+        // Пользовательские профили (динамически подгоняем ширину, чтобы кнопка никогда не пропадала на узких экранах)
+        String profLabel = (ModConfig.activeProfileName != null && !ModConfig.activeProfileName.isEmpty())
+                ? ("Профили: " + ModConfig.activeProfileName)
+                : "Профили";
+        int maxProfTextW = Math.min(110, Math.max(36, rightLimit - x - 12));
+        x = drawChip(g, x, y, h, GuiDraw.trimToWidth(this.font, profLabel, maxProfTextW),
+                this.profilesModalOpen || (ModConfig.activeProfileName != null && !ModConfig.activeProfileName.isEmpty()),
+                accent, mx, my, click, rightLimit,
+                "Пользовательские профили: сохраняйте свои наборы функций и переключайтесь между ними (или .profile).",
+                () -> {
+                    this.profilesModalOpen = true;
+                    this.openedModule = null;
+                    this.listeningForBind = false;
+                    BindManager.stopListening();
+                    this.profilesScroll = 0;
+                    syncEditBoxVisibility();
+                    if (this.profileNameBox != null) {
+                        this.setFocused(this.profileNameBox);
+                    }
+                });
     }
 
     private int drawChip(
             Object g, int x, int y, int h, String label, boolean active, int accent,
-            int mx, int my, boolean click, String desc, Runnable action
+            int mx, int my, boolean click, int rightLimit, String desc, Runnable action
     ) {
+        if (label == null || label.isEmpty()) return x;
         int w = this.font.width(label) + 10;
-        if (x + w > this.width - 140) return x;
+        if (x + w > rightLimit) {
+            int availText = rightLimit - x - 10;
+            if (availText < 18) return x;
+            label = GuiDraw.trimToWidth(this.font, label, availText);
+            w = this.font.width(label) + 10;
+        }
         boolean hov = mx >= x && mx < x + w && my >= y && my < y + h;
         int bg = active ? GuiDraw.withAlpha(accent, 0x45) : (hov ? ROW_HOVER : ROW_BG);
         int brd = active ? accent : BORDER_DARK;
@@ -405,23 +455,16 @@ public class ConfigScreen extends Screen {
 
     private void drawCategoryColumn(
             Object g, int idx, CategoryCol col, int mx, int my,
-            boolean lmbClick, boolean rmbClick, int accent, int accentTint, int accentHover
+            boolean canHover, boolean lmbClick, boolean rmbClick, int accent, int accentTint, int accentHover
     ) {
         int x = ModConfig.guiColX[idx];
         int y = ModConfig.guiColY[idx];
         boolean collapsed = ModConfig.guiColCollapsed[idx];
 
-        List<ModuleEntry> visible = new ArrayList<>();
-        for (ModuleEntry m : col.modules) {
-            if (searchQuery.isEmpty()
-                    || m.name.toLowerCase(Locale.ROOT).contains(searchQuery)
-                    || m.desc.toLowerCase(Locale.ROOT).contains(searchQuery)) {
-                visible.add(m);
-            }
-        }
+        List<ModuleEntry> visible = getVisibleModules(col);
 
         // Заголовок колонки: тёмная основа + пастельно-розовая верхняя полоса + чёткий белый заголовок без грязи
-        boolean headerHov = mx >= x && mx < x + colW && my >= y && my < y + COL_HEADER_H;
+        boolean headerHov = canHover && mx >= x && mx < x + colW && my >= y && my < y + COL_HEADER_H;
         int headerBg = headerHov ? 0xFF302438 : 0xFF231C2B;
         GuiDraw.fill(g, x, y, x + colW, y + COL_HEADER_H, headerBg);
         GuiDraw.fill(g, x, y, x + colW, y + 2, accent);
@@ -474,7 +517,7 @@ public class ConfigScreen extends Screen {
             String bindBadge = bindCode != BindManager.UNBOUND ? ("[" + BindManager.formatKey(bindCode) + "]") : null;
             int badgeW = bindBadge != null ? (this.font.width(bindBadge) + 3) : 0;
 
-            boolean rowHov = mx >= x + 1 && mx < x + colW - 1 && my >= ry && my < ry + ROW_H;
+            boolean rowHov = canHover && mx >= x + 1 && mx < x + colW - 1 && my >= ry && my < ry + ROW_H;
             boolean gearHov = hasSettings && rowHov && mx >= x + colW - 15;
 
             int rowBg;
@@ -509,7 +552,9 @@ public class ConfigScreen extends Screen {
                 this.hoveredBlocked = blocked;
                 if (rmbClick || (lmbClick && gearHov)) {
                     this.openedModule = mod;
+                    this.settingsScroll = 0;
                     this.listeningForBind = false;
+                    BindManager.stopListening();
                     syncEditBoxVisibility();
                 } else if (lmbClick && !blocked) {
                     mod.toggle();
@@ -522,8 +567,8 @@ public class ConfigScreen extends Screen {
         if (needsScroll) {
             int sy = bodyY + shownRows * ROW_H;
             int half = colW / 2;
-            boolean upHov = mx >= x + 1 && mx < x + half && my >= sy && my < sy + 12;
-            boolean dnHov = mx >= x + half && mx < x + colW - 1 && my >= sy && my < sy + 12;
+            boolean upHov = canHover && mx >= x + 1 && mx < x + half && my >= sy && my < sy + 12;
+            boolean dnHov = canHover && mx >= x + half && mx < x + colW - 1 && my >= sy && my < sy + 12;
 
             GuiDraw.fill(g, x + 1, sy, x + colW - 1, sy + 12, 0xFF15141E);
             GuiDraw.textCentered(g, this.font, "▲", x + half / 2, sy + 2, upHov ? accent : TEXT_MUTED);
@@ -556,10 +601,13 @@ public class ConfigScreen extends Screen {
         }
 
         int modalW = Math.min(340, this.width - 24);
-        int rows = (mod.settings.size() + 1) / 2;
-        int modalH = Math.min(this.height - TOP_BAR_H - BOTTOM_BAR_H - 16, 62 + rows * 24 + (rows == 0 ? 12 : 16));
+        int totalRows = (mod.settings.size() + 1) / 2;
+        int availH = Math.max(96, this.height - TOP_BAR_H - BOTTOM_BAR_H - 12);
+        int idealH = 62 + totalRows * 24 + (totalRows == 0 ? 12 : 10);
+        boolean needSettingsScroll = idealH > availH && totalRows > 1;
+        int modalH = Math.min(availH, idealH);
         int mx0 = (this.width - modalW) / 2;
-        int my0 = (this.height - BOTTOM_BAR_H - modalH) / 2;
+        int my0 = TOP_BAR_H + 6 + (availH - modalH) / 2;
 
         GuiDraw.fill(g, mx0, my0, mx0 + modalW, my0 + modalH, 0xF5171622);
         GuiDraw.border(g, mx0, my0, mx0 + modalW, my0 + modalH, accent);
@@ -578,6 +626,7 @@ public class ConfigScreen extends Screen {
         GuiDraw.text(g, this.font, backTxt, bx + 5, by + 3, TEXT_MAIN);
         if (backHov && lmbClick) {
             this.listeningForBind = false;
+            BindManager.stopListening();
             this.openedModule = null;
             this.draggingSlider = null;
             syncEditBoxVisibility();
@@ -587,6 +636,7 @@ public class ConfigScreen extends Screen {
 
         if (lmbClick && (mx < mx0 || mx > mx0 + modalW || my < my0 || my > my0 + modalH)) {
             this.listeningForBind = false;
+            BindManager.stopListening();
             this.openedModule = null;
             this.draggingSlider = null;
             syncEditBoxVisibility();
@@ -613,6 +663,7 @@ public class ConfigScreen extends Screen {
             this.hoveredBlocked = blocked;
             if (lmbClick && !blocked) {
                 this.listeningForBind = false;
+                BindManager.stopListening();
                 mod.toggle();
                 ModConfig.save();
             }
@@ -644,22 +695,32 @@ public class ConfigScreen extends Screen {
                 }
             } else if (frameRmbClick) {
                 this.listeningForBind = false;
+                BindManager.stopListening();
                 BindManager.setBind(mod.id, BindManager.UNBOUND);
             }
         }
 
-        // Сетка настроек в 2 столбца
+        // Сетка настроек в 2 столбца (с прокруткой, если не влезают на маленький экран)
         int gridY = my0 + 52;
+        int scrollBarH = needSettingsScroll ? 14 : 0;
+        int gridAvailH = Math.max(24, (my0 + modalH - 6 - scrollBarH) - gridY);
+        int visibleRows = Math.max(1, gridAvailH / 24);
+        int maxScrollRows = Math.max(0, totalRows - visibleRows);
+        if (this.settingsScroll > maxScrollRows) this.settingsScroll = maxScrollRows;
+        if (this.settingsScroll < 0) this.settingsScroll = 0;
+
         int gap = 6;
         int cellW = (modalW - 16 - gap) / 2;
 
-        for (int i = 0; i < mod.settings.size(); i++) {
+        int startIdx = this.settingsScroll * 2;
+        int endIdx = Math.min(mod.settings.size(), (this.settingsScroll + visibleRows) * 2);
+        for (int i = startIdx; i < endIdx; i++) {
             SettingEntry s = mod.settings.get(i);
             int colIdx = i % 2;
-            int rowIdx = i / 2;
+            int rowIdx = (i / 2) - this.settingsScroll;
             int sx = mx0 + 8 + colIdx * (cellW + gap);
             int sy = gridY + rowIdx * 24;
-            if (sy + 20 > my0 + modalH - 6) break;
+            if (sy + 20 > my0 + modalH - 4 - scrollBarH) break;
 
             boolean hov = mx >= sx && mx < sx + cellW && my >= sy && my < sy + 20;
             if (hov) {
@@ -716,6 +777,22 @@ public class ConfigScreen extends Screen {
                 GuiDraw.text(g, this.font, txt, sx + 6, sy + 6, s.isBlocked() ? TEXT_BLOCKED : TEXT_MAIN);
             }
         }
+
+        if (needSettingsScroll) {
+            int sy = my0 + modalH - 16;
+            int half = (modalW - 16) / 2;
+            int lx = mx0 + 8;
+            boolean upHov = mx >= lx && mx < lx + half && my >= sy && my < sy + 12;
+            boolean dnHov = mx >= lx + half && mx < lx + half * 2 && my >= sy && my < sy + 12;
+            GuiDraw.fill(g, lx, sy, lx + half * 2, sy + 12, 0xFF1A1826);
+            GuiDraw.border(g, lx, sy, lx + half * 2, sy + 12, BORDER_DARK);
+            GuiDraw.textCentered(g, this.font, "▲", lx + half / 2, sy + 2,
+                    this.settingsScroll > 0 ? (upHov ? accent : TEXT_MAIN) : TEXT_BLOCKED, false);
+            GuiDraw.textCentered(g, this.font, "▼", lx + half + half / 2, sy + 2,
+                    this.settingsScroll < maxScrollRows ? (dnHov ? accent : TEXT_MAIN) : TEXT_BLOCKED, false);
+            if (lmbClick && upHov && this.settingsScroll > 0) this.settingsScroll--;
+            if (lmbClick && dnHov && this.settingsScroll < maxScrollRows) this.settingsScroll++;
+        }
     }
 
     // =========================================================================
@@ -726,9 +803,10 @@ public class ConfigScreen extends Screen {
         GuiDraw.fill(g, 0, 0, this.width, this.height - BOTTOM_BAR_H, 0xA80A0910);
 
         int modalW = Math.min(310, this.width - 24);
-        int modalH = Math.min(230, this.height - TOP_BAR_H - BOTTOM_BAR_H - 16);
+        int availH = Math.max(80, this.height - TOP_BAR_H - BOTTOM_BAR_H - 12);
+        int modalH = Math.min(230, availH);
         int mx0 = (this.width - modalW) / 2;
-        int my0 = (this.height - BOTTOM_BAR_H - modalH) / 2;
+        int my0 = TOP_BAR_H + 6 + (availH - modalH) / 2;
 
         GuiDraw.fill(g, mx0, my0, mx0 + modalW, my0 + modalH, 0xF5171622);
         GuiDraw.border(g, mx0, my0, mx0 + modalW, my0 + modalH, accent);
@@ -976,6 +1054,8 @@ public class ConfigScreen extends Screen {
         ca.toggle("StrictDir", () -> ModConfig.crystalStrictDirection, () -> ModConfig.crystalStrictDirection = !ModConfig.crystalStrictDirection, "Выбор видимой грани под GrimAC.");
         ca.toggle("AutoSwap", () -> ModConfig.crystalAutoSwap, () -> ModConfig.crystalAutoSwap = !ModConfig.crystalAutoSwap, "Скрытый свап на кристалл из хотбара.");
         ca.toggle("AntiWeak", () -> ModConfig.crystalAntiWeak, () -> ModConfig.crystalAntiWeak = !ModConfig.crystalAntiWeak, "Свап на оружие при эффекте Слабости.");
+        ca.toggle("Multitask", () -> ModConfig.crystalMultitask, () -> ModConfig.crystalMultitask = !ModConfig.crystalMultitask, "Разрешить ставить/взрывать кристаллы во время использования предмета.");
+        ca.toggle("Взмах", () -> ModConfig.crystalSwing, () -> ModConfig.crystalSwing = !ModConfig.crystalSwing, "Отправлять анимацию взмаха рукой.");
 
         ModuleEntry sur = c.add("surround", "Surround", "Обстройка ног обсидианом / энд-сундуками с автоцентром и поворотами (кл. / .surround).",
                 () -> false, () -> ModConfig.surroundEnabled, Surround::toggle);
@@ -1264,10 +1344,27 @@ public class ConfigScreen extends Screen {
 
         c.add("xcarry", "XCarry (4 слота)", "Сохраняет предметы в сетке крафта 2×2 после закрытия инвентаря.", () -> false,
                 () -> ModConfig.xCarryEnabled, () -> ModConfig.xCarryEnabled = !ModConfig.xCarryEnabled);
-        c.add("bedrockbreaker", "Ломатель бедрока", "Ломает бедрок под прицелом по кнопке или команде .bb.", () -> false,
-                () -> ModConfig.bedrockBreakerEnabled, () -> ModConfig.bedrockBreakerEnabled = !ModConfig.bedrockBreakerEnabled);
-        c.add("pearlphase", "Авто-фаза (кл.)", "Фаза сквозь стену эндер-жемчугом по кнопке или .phase.", () -> false,
-                () -> ModConfig.pearlPhaseEnabled, () -> ModConfig.pearlPhaseEnabled = !ModConfig.pearlPhaseEnabled);
+        c.add("bedrockbreaker", "Ломатель бедрока", "Запускает ломание бедрока под прицелом (или назначьте бинд ПКМ / команда .bb).", () -> false,
+                BedrockBreaker::isActive, () -> {
+                    var lp = Minecraft.getInstance().player;
+                    if (lp == null) return;
+                    if (BedrockBreaker.isActive()) {
+                        BedrockBreaker.reset();
+                        ChatCommands.sendChat("§b[VVVariousTweaks] §7Ломатель бедрока остановлен.");
+                    } else {
+                        if (this.minecraft != null) this.minecraft.gui.setScreen(null);
+                        BedrockBreaker.tryStart(lp);
+                    }
+                });
+        c.add("pearlphase", "Авто-фаза", "Мгновенная фаза сквозь стену эндер-жемчугом (удобно на бинд ПКМ или .phase).", () -> false,
+                () -> false, () -> {
+                    var lp = Minecraft.getInstance().player;
+                    if (lp == null) return;
+                    if (this.minecraft != null) this.minecraft.gui.setScreen(null);
+                    if (!MovementFeatures.performPearlPhase(lp)) {
+                        ChatCommands.sendChat("§b[VVVariousTweaks] §cНет эндер-жемчуга в инвентаре.");
+                    }
+                });
         c.add("globalevents", "Радар событий", "Координаты Визера, Дракона, портала в Энд и молний в чат.", () -> false,
                 () -> ModConfig.globalEventsEnabled, () -> ModConfig.globalEventsEnabled = !ModConfig.globalEventsEnabled);
         c.add("portalgui", "GUI в портале", "Открытие инвентаря и чата внутри портала Незера.", () -> false,

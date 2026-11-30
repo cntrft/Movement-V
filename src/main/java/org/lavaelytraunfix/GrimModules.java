@@ -27,6 +27,8 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.BucketItem;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.SwingAnimation;
 import net.minecraft.world.level.ClipContext;
@@ -70,7 +72,8 @@ public final class GrimModules {
     private static volatile boolean vel2371WaitForPing = false;
     private static volatile boolean vel2371ShouldSkip = false;
     private static int vel2371FreezeTicks = 0;
-    private static final int VEL2371_MAX_FREEZE = 15;
+    private static volatile BlockPos vel2371LastHitPos = null;
+    private static final int VEL2371_MAX_FREEZE = 6;
 
     // Grim NoFall 2.3.71 state (LiquidBounce NoFallGrim2371MC19)
     private static boolean grimNoFallArmed = false;
@@ -108,6 +111,7 @@ public final class GrimModules {
         vel2371WaitForPing = false;
         vel2371ShouldSkip = false;
         vel2371FreezeTicks = 0;
+        vel2371LastHitPos = null;
         if (flushIncoming) {
             IncomingPacketQueue.flushAllOnMainThread();
         }
@@ -236,7 +240,8 @@ public final class GrimModules {
         }
 
         if (packet instanceof ClientboundBlockUpdatePacket blk && vel2371WaitForUpdate) {
-            if (blk.getPos().equals(player.blockPosition())) {
+            BlockPos hitPos = vel2371LastHitPos;
+            if (blk.getPos().equals(player.blockPosition()) || (hitPos != null && blk.getPos().equals(hitPos))) {
                 vel2371WaitForPing = true;
                 vel2371NeedClick = false;
             }
@@ -244,8 +249,7 @@ public final class GrimModules {
         }
 
         if (vel2371Delay && !vel2371WaitForUpdate) {
-            IncomingPacketQueue.enqueue(packet);
-            return true;
+            return IncomingPacketQueue.enqueue(packet);
         }
 
         if (vel2371WaitForUpdate) {
@@ -334,13 +338,28 @@ public final class GrimModules {
         return false;
     }
 
+    private static boolean isSafeVelocityClickItem(ItemStack st) {
+        if (st == null || st.isEmpty()) return true;
+        if (st.getItem() instanceof BucketItem) return false;
+        return !st.is(Items.FLINT_AND_STEEL)
+                && !st.is(Items.FIRE_CHARGE)
+                && !st.is(Items.END_CRYSTAL)
+                && !st.is(Items.ENDER_PEARL)
+                && !st.is(Items.FIREWORK_ROCKET)
+                && !st.is(Items.WIND_CHARGE);
+    }
+
     private static void tickGrimVelocity(LocalPlayer player) {
         if (isVelocity2371Active()) {
             if (!SetbackTracker.hasPassed(250L)) {
                 resetVelocity2371(true);
                 return;
             }
-            if (vel2371NeedClick && !vel2371ShouldSkip && !player.isUsingItem()) {
+            if (vel2371NeedClick) {
+                if (vel2371ShouldSkip || player.isUsingItem() || !isSafeVelocityClickItem(player.getMainHandItem())) {
+                    resetVelocity2371(true);
+                    return;
+                }
                 Minecraft mc = Minecraft.getInstance();
                 MultiPlayerGameMode gm = mc.gameMode;
                 if (gm != null && mc.level != null && player.connection != null) {
@@ -352,6 +371,7 @@ public final class GrimModules {
                     if (hit.getType() == HitResult.Type.BLOCK
                             && hit.getBlockPos().relative(hit.getDirection()).equals(player.blockPosition())) {
                         vel2371Delay = false;
+                        vel2371LastHitPos = hit.getBlockPos();
                         IncomingPacketQueue.flushAllOnMainThread();
                         InteractionResult res = gm.useItemOn(player, InteractionHand.MAIN_HAND, hit);
                         if (res instanceof InteractionResult.Success) {
@@ -377,10 +397,17 @@ public final class GrimModules {
                     } else {
                         // Под ногами нет опоры (в воздухе) — мягко сбрасываем, чтобы не зависнуть
                         vel2371FreezeTicks++;
-                        if (vel2371FreezeTicks > 6) {
+                        if (vel2371FreezeTicks > 4) {
                             resetVelocity2371(true);
                         }
                     }
+                } else {
+                    resetVelocity2371(true);
+                }
+            } else if (vel2371Delay && !vel2371WaitForUpdate) {
+                vel2371FreezeTicks++;
+                if (vel2371FreezeTicks > 4) {
+                    resetVelocity2371(true);
                 }
             }
 
@@ -561,7 +588,7 @@ public final class GrimModules {
         Minecraft mc = Minecraft.getInstance();
         MultiPlayerGameMode gm = mc.gameMode;
         if (gm == null || mc.level == null || mc.gui.screen() != null
-                || player.isFallFlying() || player.isPassenger() || AutoEat.isEatingNow()) {
+                || player.isFallFlying() || player.isPassenger() || AutoEat.isEatingNow() || BedrockBreaker.isActive()) {
             return;
         }
 

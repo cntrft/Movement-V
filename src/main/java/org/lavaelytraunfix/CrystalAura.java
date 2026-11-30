@@ -96,7 +96,7 @@ public final class CrystalAura {
         if (!SetbackTracker.hasPassed(220L)) {
             return;
         }
-        if (AutoEat.isEatingNow() || (!ModConfig.crystalMultitask && player.isUsingItem())) {
+        if (BedrockBreaker.isActive() || AutoEat.isEatingNow() || (!ModConfig.crystalMultitask && player.isUsingItem())) {
             RotationManager.clearOwner(ROT_OWNER);
             return;
         }
@@ -112,7 +112,7 @@ public final class CrystalAura {
             didBreak = tryBreakBestCrystal(player, mc.gameMode, target);
         }
 
-        if (ModConfig.crystalDoPlace && placeDelayTicks <= 0 && (!didBreak || !ModConfig.moveFixEnabled)) {
+        if (ModConfig.crystalDoPlace && placeDelayTicks <= 0 && (!didBreak || (!ModConfig.moveFixEnabled && !ModConfig.crystalRotate))) {
             tryPlaceBestCrystal(player, mc.gameMode, target);
         }
     }

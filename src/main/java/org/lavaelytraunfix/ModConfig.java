@@ -252,11 +252,9 @@ public final class ModConfig {
     public static boolean middleClickExtraEnabled = false;
     public static int middleClickMode = 0;
     public static boolean portalGuiEnabled = false;
-    public static boolean pearlPhaseEnabled = false;
     public static boolean globalEventsEnabled = false;
     public static boolean visualRangeNotifierEnabled = false;
     public static boolean xCarryEnabled = false;
-    public static boolean bedrockBreakerEnabled = false;
     public static boolean speedMineEnabled = false;
     public static int speedMinePercent = 85;
     public static boolean fastPlaceEnabled = false;
@@ -470,11 +468,9 @@ public final class ModConfig {
         boatFlyEnabled = false;
         middleClickExtraEnabled = false;
         portalGuiEnabled = false;
-        pearlPhaseEnabled = false;
         globalEventsEnabled = false;
         visualRangeNotifierEnabled = false;
         xCarryEnabled = false;
-        bedrockBreakerEnabled = false;
         speedMineEnabled = false;
         fastPlaceEnabled = false;
         noBreakDelayEnabled = false;
@@ -566,11 +562,9 @@ public final class ModConfig {
         if (boatFlyEnabled) c++;
         if (middleClickExtraEnabled) c++;
         if (portalGuiEnabled) c++;
-        if (pearlPhaseEnabled) c++;
         if (globalEventsEnabled) c++;
         if (visualRangeNotifierEnabled) c++;
         if (xCarryEnabled) c++;
-        if (bedrockBreakerEnabled) c++;
         if (speedMineEnabled) c++;
         if (fastPlaceEnabled) c++;
         if (noBreakDelayEnabled) c++;
@@ -731,11 +725,9 @@ public final class ModConfig {
         middleClickExtraEnabled = getBool(p, "middleClickExtraEnabled", false);
         middleClickMode = clamp(getInt(p, "middleClickMode", 0), 0, MCE_MODE_NAMES.length - 1);
         portalGuiEnabled = getBool(p, "portalGuiEnabled", false);
-        pearlPhaseEnabled = getBool(p, "pearlPhaseEnabled", false);
         globalEventsEnabled = getBool(p, "globalEventsEnabled", false);
         visualRangeNotifierEnabled = getBool(p, "visualRangeNotifierEnabled", false);
         xCarryEnabled = getBool(p, "xCarryEnabled", false);
-        bedrockBreakerEnabled = getBool(p, "bedrockBreakerEnabled", false);
         speedMineEnabled = getBool(p, "speedMineEnabled", false);
         speedMinePercent = clamp(getInt(p, "speedMinePercent", 85), 70, 100);
         fastPlaceEnabled = getBool(p, "fastPlaceEnabled", false);
@@ -896,11 +888,9 @@ public final class ModConfig {
         setBool(p, "middleClickExtraEnabled", middleClickExtraEnabled);
         setInt(p, "middleClickMode", middleClickMode);
         setBool(p, "portalGuiEnabled", portalGuiEnabled);
-        setBool(p, "pearlPhaseEnabled", pearlPhaseEnabled);
         setBool(p, "globalEventsEnabled", globalEventsEnabled);
         setBool(p, "visualRangeNotifierEnabled", visualRangeNotifierEnabled);
         setBool(p, "xCarryEnabled", xCarryEnabled);
-        setBool(p, "bedrockBreakerEnabled", bedrockBreakerEnabled);
         setBool(p, "speedMineEnabled", speedMineEnabled);
         setInt(p, "speedMinePercent", speedMinePercent);
         setBool(p, "fastPlaceEnabled", fastPlaceEnabled);
@@ -972,7 +962,7 @@ public final class ModConfig {
         try {
             Files.createDirectories(CONFIG_PATH.getParent());
             try (OutputStream out = Files.newOutputStream(CONFIG_PATH)) {
-                p.store(out, "VVVariousTweaks 4.2.2 Config");
+                p.store(out, "VVVariousTweaks 4.2.3 Config");
             }
         } catch (IOException ignored) {
         }

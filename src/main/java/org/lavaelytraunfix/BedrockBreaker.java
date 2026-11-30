@@ -21,6 +21,8 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
+import org.lavaelytraunfix.core.RotationManager;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -35,6 +37,8 @@ public final class BedrockBreaker {
         MINING_PISTON,
         CLEANUP
     }
+
+    public static final String ROT_OWNER = "BedrockBreaker";
 
     private static Phase phase = Phase.IDLE;
     private static BlockPos targetPos;
@@ -71,6 +75,7 @@ public final class BedrockBreaker {
         waitTicks = 0;
         timeoutTicks = 0;
         mineTicks = 0;
+        RotationManager.clearOwner(ROT_OWNER);
     }
 
     public static boolean tryStart(LocalPlayer player) {
@@ -208,7 +213,8 @@ public final class BedrockBreaker {
                     phase = Phase.CLEANUP;
                 } else {
                     player.connection.send(new ServerboundPlayerActionPacket(
-                            ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK, pistonPos, Direction.UP
+                            ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK, pistonPos, Direction.UP,
+                            GrimModules.nextPredictionSequence(level)
                     ));
                     mineTicks = 1;
                     phase = Phase.MINING_PISTON;
@@ -224,7 +230,8 @@ public final class BedrockBreaker {
                     phase = Phase.CLEANUP;
                 } else if (mineTicks > 40) {
                     player.connection.send(new ServerboundPlayerActionPacket(
-                            ServerboundPlayerActionPacket.Action.ABORT_DESTROY_BLOCK, pistonPos, Direction.UP
+                            ServerboundPlayerActionPacket.Action.ABORT_DESTROY_BLOCK, pistonPos, Direction.UP,
+                            GrimModules.nextPredictionSequence(level)
                     ));
                     restoreSlot(player, gm);
                     reset();
@@ -240,7 +247,8 @@ public final class BedrockBreaker {
                 // Мгновенно ломаем рычаг, чтобы вернуть его обратно
                 if (level.getBlockState(powerPos).is(Blocks.LEVER)) {
                     player.connection.send(new ServerboundPlayerActionPacket(
-                            ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK, powerPos, Direction.UP
+                            ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK, powerPos, Direction.UP,
+                            GrimModules.nextPredictionSequence(level)
                     ));
                 }
                 restoreSlot(player, gm);
@@ -265,7 +273,7 @@ public final class BedrockBreaker {
         ServerboundPlayerActionPacket.Action breakAction = instantBreak
                 ? ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK
                 : ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK;
-        player.connection.send(new ServerboundPlayerActionPacket(breakAction, pistonPos, Direction.UP));
+        player.connection.send(new ServerboundPlayerActionPacket(breakAction, pistonPos, Direction.UP, GrimModules.nextPredictionSequence(player.level())));
 
         // 3. В этот же тик ставим новый поршень лицом прямо В бедрок (targetDir)
         placePistonWithFacing(player, gm, targetDir);
@@ -276,6 +284,7 @@ public final class BedrockBreaker {
         float prevPitch = player.getXRot();
         float[] rot = rotationForPistonFacing(facing, prevYaw);
 
+        RotationManager.request(ROT_OWNER, RotationManager.PRIO_BEDROCK, rot[0], rot[1], 2, true);
         selectSlot(player, gm, pistonSlot);
         player.setYRot(rot[0]);
         player.setXRot(rot[1]);
