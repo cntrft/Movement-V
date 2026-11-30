@@ -38,6 +38,12 @@ import java.lang.reflect.Method;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.function.Predicate;
+import org.lavaelytraunfix.core.BindManager;
+import org.lavaelytraunfix.core.PostRotationExecutor;
+import org.lavaelytraunfix.core.RotationManager;
+import org.lavaelytraunfix.core.SetbackTracker;
+import org.lavaelytraunfix.core.SlotManager;
+import org.lavaelytraunfix.core.SprintController;
 
 public final class MovementFeatures {
     public static final float BOUNCE_OPTIMAL_PITCH = 78.0F;
@@ -97,6 +103,17 @@ public final class MovementFeatures {
         GrimModules.reset();
         NamiModules.reset();
         KillAura.reset();
+        CrystalAura.reset();
+        Surround.reset();
+        AutoEat.reset();
+        GhostBlockFixer.reset();
+        RotationManager.reset();
+        SprintController.reset();
+        SlotManager.reset();
+        Backtrack.reset(false);
+        SnapTap.reset();
+        PostRotationExecutor.reset();
+        SetbackTracker.reset();
     }
 
     public static boolean isElytraBouncing(LocalPlayer player) {
@@ -547,8 +564,6 @@ public final class MovementFeatures {
             }
         }
 
-        BedrockBreaker.tick(player);
-        GrimModules.tick(player);
         if (MovementVClient.KILLAURA_KEY != null) {
             while (MovementVClient.KILLAURA_KEY.consumeClick()) {
                 if (currentScreen == null && player.isAlive()) {
@@ -556,8 +571,37 @@ public final class MovementFeatures {
                 }
             }
         }
+        if (MovementVClient.CRYSTALAURA_KEY != null) {
+            while (MovementVClient.CRYSTALAURA_KEY.consumeClick()) {
+                if (currentScreen == null && player.isAlive()) {
+                    CrystalAura.toggle();
+                }
+            }
+        }
+        if (MovementVClient.SURROUND_KEY != null) {
+            while (MovementVClient.SURROUND_KEY.consumeClick()) {
+                if (currentScreen == null && player.isAlive()) {
+                    Surround.toggle();
+                }
+            }
+        }
+
+        BindManager.tick(player, currentScreen != null);
+
+        // Порядок синергии за тик:
+        // 1. Выживание и защита: AutoLog, AutoTotem, AutoEat, GhostBlockFixer
         NamiModules.tick(player);
+        AutoEat.tick(player);
+        GhostBlockFixer.tick(player);
+        // 2. Строительство и бой: Bedrock, Surround, CrystalAura, KillAura, GrimModules
+        BedrockBreaker.tick(player);
+        Surround.tick(player);
+        CrystalAura.tick(player);
         KillAura.tick(player);
+        Backtrack.tick(player);
+        GrimModules.tick(player);
+        // 3. Финальный тик единого менеджера ротаций: приоритеты, GCD, плавный шаг
+        RotationManager.tick(player);
 
         boolean jumpDown = player.input != null && player.input.keyPresses.jump();
         boolean jumpPressed = jumpDown && !LavaSpoofState.wasJumping;
@@ -605,7 +649,7 @@ public final class MovementFeatures {
         FreeCameraState.tick(player);
 
         if (!LavaSpoofState.isActive()) {
-            handleAlwaysSprint(player);
+            SprintController.tick(player);
             handleFluidFeatures(player, jumpDown);
             handleMovementHelpers(player, jumpDown, screenOpen);
             handleElytraFeatures(player, jumpDown, midAirJumpPressed, screenOpen);

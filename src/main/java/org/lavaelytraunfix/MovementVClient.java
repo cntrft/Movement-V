@@ -12,6 +12,8 @@ public class MovementVClient implements ClientModInitializer {
     public static KeyMapping AIR_FREEZE_KEY;
     public static KeyMapping BEDROCK_BREAKER_KEY;
     public static KeyMapping KILLAURA_KEY;
+    public static KeyMapping CRYSTALAURA_KEY;
+    public static KeyMapping SURROUND_KEY;
 
     @Override
     public void onInitializeClient() {
@@ -47,6 +49,18 @@ public class MovementVClient implements ClientModInitializer {
         ));
         KILLAURA_KEY = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.movementv.killaura",
+                InputConstants.Type.KEYBOARD,
+                InputConstants.UNKNOWN.getValue(),
+                KeyMapping.Category.MOVEMENT
+        ));
+        CRYSTALAURA_KEY = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.movementv.crystalaura",
+                InputConstants.Type.KEYBOARD,
+                InputConstants.UNKNOWN.getValue(),
+                KeyMapping.Category.MOVEMENT
+        ));
+        SURROUND_KEY = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.movementv.surround",
                 InputConstants.Type.KEYBOARD,
                 InputConstants.UNKNOWN.getValue(),
                 KeyMapping.Category.MOVEMENT

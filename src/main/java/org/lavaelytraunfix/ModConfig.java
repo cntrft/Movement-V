@@ -1,6 +1,12 @@
 package org.lavaelytraunfix;
 
 import net.fabricmc.loader.api.FabricLoader;
+import org.lavaelytraunfix.core.BindManager;
+import org.lavaelytraunfix.core.PostRotationExecutor;
+import org.lavaelytraunfix.core.RotationManager;
+import org.lavaelytraunfix.core.SetbackTracker;
+import org.lavaelytraunfix.core.SlotManager;
+import org.lavaelytraunfix.core.SprintController;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -55,8 +61,33 @@ public final class ModConfig {
             "Фаза жемчугом"
     };
 
+    // === Цветовые акценты ClickGUI (по умолчанию: Пастельный розовый #F4A6C1) ===
+    public static final String[] GUI_ACCENT_NAMES = {
+            "Пастельный розовый",
+            "Лавандовый",
+            "Мятно-бирюзовый",
+            "Небесный голубой",
+            "Персиковый"
+    };
+
+    public static final int[] GUI_ACCENT_COLORS = {
+            0xFFF4A6C1, // Пастельный розовый
+            0xFFC4A7E7, // Лавандовый
+            0xFF94E2D5, // Мятно-бирюзовый
+            0xFF89B4FA, // Небесный голубой
+            0xFFFAB387  // Персиковый
+    };
+
+    public static int guiAccentIndex = 0;
+    public static final int GUI_COL_COUNT = 7;
+    public static final int[] guiColX = new int[GUI_COL_COUNT];
+    public static final int[] guiColY = new int[GUI_COL_COUNT];
+    public static final boolean[] guiColCollapsed = new boolean[GUI_COL_COUNT];
+    public static boolean guiLayoutSaved = false;
+
     public static boolean antiMovedWronglyEnabled = false;
     public static boolean grimAcModeEnabled = false;
+    public static boolean moveFixEnabled = true;
 
     // === Список друзей ===
     private static final Set<String> FRIENDS = new LinkedHashSet<>();
@@ -100,6 +131,10 @@ public final class ModConfig {
     public static boolean airFreezeEnabled = false;
     public static boolean grimScaffoldEnabled = false;
     public static boolean grimAirPlaceEnabled = false;
+    public static boolean grimCollideSpeedEnabled = false;
+    public static int grimCollideBoostHundredths = 8; // 0.01..0.08
+    public static int grimCollideBoxTenths = 5; // 0.2..1.5
+    public static boolean snapTapEnabled = false;
 
     // === Вода и лава ===
     public static boolean autoFastSwimEnabled = false;
@@ -110,13 +145,15 @@ public final class ModConfig {
     public static boolean noFluidPushEnabled = false;
     public static boolean waterDipRiptideEnabled = false;
 
-    // === Защита ===
+    // === Защита и Выживание ===
     public static boolean noHungerEnabled = false;
     public static boolean noCollisionEnabled = false;
     public static boolean noFallEnabled = false;
     public static boolean antiVelocityEnabled = false;
     public static int velocityPercent = 0;
+    public static int grimVelocityMode = 0; // 0=Grim 2.3.71, 1=GRIM_SKIP
     public static boolean noSlowEnabled = false;
+    public static int grimNoSlowMode = 0; // 0=Grim 2.3.71, 1=DutyCycle
     public static boolean noSlipEnabled = false;
     public static boolean antiAfkEnabled = false;
     public static boolean autoTotemEnabled = false;
@@ -124,33 +161,70 @@ public final class ModConfig {
     public static boolean autoLogEnabled = false;
     public static int autoLogHealth = 8;
     public static boolean noRotateEnabled = false;
+    public static boolean autoEatEnabled = false;
+    public static int autoEatHunger = 14;
+    public static int autoEatHealth = 12;
 
     // === Бой ===
     public static boolean packetCriticalsEnabled = false;
     public static boolean superKnockbackEnabled = false;
     public static boolean maceSmashEnabled = false;
-    public static int maceSmashHeight = 16; // 5..19 бл.
+    public static int maceSmashHeight = 16;
     public static boolean tpHitEnabled = false;
-    public static int tpHitRange = 12; // 5..16 бл.
+    public static int tpHitRange = 12;
     public static boolean bowPearlBombEnabled = false;
-    public static int bowPearlBombPower = 5; // 1..10
+    public static int bowPearlBombPower = 5;
     public static boolean shieldBreakerEnabled = false;
     public static boolean breachSwapEnabled = false;
     public static boolean autoLootingEnabled = false;
     public static boolean blinkEnabled = false;
 
-    // === KillAura (Nami) ===
+    // === KillAura (4.0 Synergy) ===
     public static boolean auraEnabled = false;
-    public static int auraRangeTenths = 30; // 1.0..6.0 бл.
-    public static int auraDelayPercent = 92; // 0..100%
-    public static int auraTargetMode = 0; // 0=Игроки+Мобы, 1=Игроки, 2=Мобы, 3=Все
-    public static int auraSortMode = 0;   // 0=Ближайший, 1=Мин.ХП, 2=Прицел
-    public static int auraRotateMode = 0; // 0=Silent, 1=Hold, 2=Выкл
-    public static int auraSwapMode = 1;   // 0=Выкл, 1=С оружием, 2=Обычный, 3=Silent
-    public static int auraSprintMode = 0; // 0=Выкл, 1=Пакетный
+    public static int auraRangeTenths = 30;
+    public static int auraDelayPercent = 92;
+    public static int auraTargetMode = 0;
+    public static int auraSortMode = 0;
+    public static int auraRotateMode = 0;
+    public static int auraSwapMode = 1;
+    public static int auraSprintMode = 0;
     public static boolean auraStanceAbuse = false;
     public static boolean auraMultitask = true;
     public static boolean auraSwing = true;
+    public static boolean auraThroughWalls = false;
+
+    // === CrystalAura (Hybrid Nami + Shoreline + BepHax) ===
+    public static boolean crystalAuraEnabled = false;
+    public static boolean crystalDoPlace = true;
+    public static boolean crystalDoBreak = true;
+    public static int crystalPlaceRangeTenths = 44;
+    public static int crystalBreakRangeTenths = 30;
+    public static int crystalMinDmg = 5;
+    public static int crystalMaxSelfDmg = 10;
+    public static boolean crystalNoSelfPop = true;
+    public static boolean crystalFacePlace = true;
+    public static int crystalFacePlaceHp = 8;
+    public static int crystalPlaceDelay = 0;
+    public static int crystalBreakDelay = 0;
+    public static int crystalInhibitTicks = 4;
+    public static boolean crystalRotate = true;
+    public static boolean crystalStrictDirection = true;
+    public static boolean crystalAutoSwap = true;
+    public static boolean crystalAntiWeak = true;
+    public static boolean crystalMultitask = false;
+    public static boolean crystalSwing = true;
+
+    // === Surround / FeetTrap ===
+    public static boolean surroundEnabled = false;
+    public static boolean surroundAutoCenter = true;
+    public static boolean surroundAutoDisableJump = true;
+    public static boolean surroundRotate = true;
+
+    // === Backtrack (LiquidBounce) ===
+    public static boolean backtrackEnabled = false;
+    public static int backtrackDelayMs = 120;
+    public static int backtrackRangeTenths = 35;
+    public static boolean backtrackAttackOnly = true;
 
     // === Визуал и HUD ===
     public static boolean freeThirdPersonEnabled = false;
@@ -192,6 +266,8 @@ public final class ModConfig {
     public static int speedMinePercent = 85;
     public static boolean fastPlaceEnabled = false;
     public static boolean noBreakDelayEnabled = false;
+    public static boolean ghostBlockFixerEnabled = false;
+    public static int ghostFixDelayMs = 50;
 
     static {
         load();
@@ -199,24 +275,30 @@ public final class ModConfig {
 
     private ModConfig() {}
 
+    public static int getGuiAccentArgb() {
+        return GUI_ACCENT_COLORS[clamp(guiAccentIndex, 0, GUI_ACCENT_COLORS.length - 1)];
+    }
+
+    public static String getGuiAccentName() {
+        return GUI_ACCENT_NAMES[clamp(guiAccentIndex, 0, GUI_ACCENT_NAMES.length - 1)];
+    }
+
+    public static void cycleGuiAccent() {
+        guiAccentIndex = (guiAccentIndex + 1) % GUI_ACCENT_COLORS.length;
+    }
+
     public static boolean isFriend(String name) {
-        if (name == null || name.isEmpty() || FRIENDS.isEmpty()) {
-            return false;
-        }
+        if (name == null || name.isEmpty() || FRIENDS.isEmpty()) return false;
         return FRIENDS.contains(name.toLowerCase(Locale.ROOT));
     }
 
     public static boolean addFriend(String name) {
-        if (name == null || name.isBlank()) {
-            return false;
-        }
+        if (name == null || name.isBlank()) return false;
         return FRIENDS.add(name.trim().toLowerCase(Locale.ROOT));
     }
 
     public static boolean removeFriend(String name) {
-        if (name == null || name.isBlank()) {
-            return false;
-        }
+        if (name == null || name.isBlank()) return false;
         return FRIENDS.remove(name.trim().toLowerCase(Locale.ROOT));
     }
 
@@ -254,7 +336,7 @@ public final class ModConfig {
     }
 
     public static String getTracerColorName() {
-        return TRACER_COLOR_NAMES[clamp(playerTracerColorIndex, 0, TRACER_COLOR_VALUES.length - 1)];
+        return TRACER_COLOR_NAMES[clamp(playerTracerColorIndex, 0, TRACER_COLOR_NAMES.length - 1)];
     }
 
     public static int resolveTracerColorRgb(double distance, int teamColor) {
@@ -294,8 +376,6 @@ public final class ModConfig {
         reverseStepEnabled = false;
         highJumpEnabled = false;
         airFreezeEnabled = false;
-        grimScaffoldEnabled = false;
-        grimAirPlaceEnabled = false;
 
         fastSinkEnabled = false;
         fluidSpeedEnabled = false;
@@ -311,7 +391,6 @@ public final class ModConfig {
         tpHitEnabled = false;
         bowPearlBombEnabled = false;
         blinkEnabled = false;
-        auraEnabled = false;
 
         entitySpeedEnabled = false;
         entityStepEnabled = false;
@@ -324,14 +403,13 @@ public final class ModConfig {
 
     public static void enforceGrimAc() {
         enforceAntiMovedWrongly();
+        // ElytraRecast, GrimScaffold, GrimAirPlace, Grim NoSlow, Grim Velocity, KillAura, CrystalAura, Surround ОСТАЮТСЯ РАЗРЕШЕНЫ!
         elytraBounceEnabled = false;
-        elytraRecastEnabled = false;
         noKineticDamageEnabled = false;
         uncapFireworkSpeed = false;
 
         noHungerEnabled = false;
         noCollisionEnabled = false;
-        noFallEnabled = false;
         noSlipEnabled = false;
         packetCriticalsEnabled = false;
     }
@@ -344,6 +422,7 @@ public final class ModConfig {
         airBrakeEnabled = false;
         elytraControlEnabled = false;
         elytraBounceEnabled = false;
+        elytraRecastEnabled = false;
         autoBoostEnabled = false;
         pitchLockEnabled = false;
         elytraPitchEnabled = false;
@@ -366,6 +445,8 @@ public final class ModConfig {
         airFreezeEnabled = false;
         grimScaffoldEnabled = false;
         grimAirPlaceEnabled = false;
+        grimCollideSpeedEnabled = false;
+        snapTapEnabled = false;
 
         autoFastSwimEnabled = false;
         fastSinkEnabled = false;
@@ -377,14 +458,14 @@ public final class ModConfig {
         noHungerEnabled = false;
         noCollisionEnabled = false;
         noFallEnabled = false;
-        if (!grimAcModeEnabled) {
-            noSlowEnabled = false;
-        }
+        antiVelocityEnabled = false;
+        noSlowEnabled = false;
         noSlipEnabled = false;
         antiAfkEnabled = false;
         autoTotemEnabled = false;
         autoLogEnabled = false;
         noRotateEnabled = false;
+        autoEatEnabled = false;
         friendProtectEnabled = false;
 
         packetCriticalsEnabled = false;
@@ -396,6 +477,10 @@ public final class ModConfig {
         breachSwapEnabled = false;
         autoLootingEnabled = false;
         blinkEnabled = false;
+        auraEnabled = false;
+        crystalAuraEnabled = false;
+        surroundEnabled = false;
+        backtrackEnabled = false;
 
         hudEnabled = false;
         freeThirdPersonEnabled = false;
@@ -418,7 +503,22 @@ public final class ModConfig {
         speedMineEnabled = false;
         fastPlaceEnabled = false;
         noBreakDelayEnabled = false;
+        ghostBlockFixerEnabled = false;
+
         FreeCameraState.reset();
+        KillAura.reset();
+        CrystalAura.reset();
+        Surround.reset();
+        AutoEat.reset();
+        GhostBlockFixer.reset();
+        GrimModules.reset();
+        RotationManager.reset();
+        SprintController.reset();
+        SlotManager.reset();
+        Backtrack.reset(true);
+        SnapTap.reset();
+        PostRotationExecutor.reset();
+        SetbackTracker.reset();
     }
 
     public static void applyBuildPreset() {
@@ -431,6 +531,9 @@ public final class ModConfig {
         noJumpDelayEnabled = true;
         fastClimbEnabled = true;
         guiMoveEnabled = true;
+        fastPlaceEnabled = true;
+        noBreakDelayEnabled = true;
+        ghostBlockFixerEnabled = true;
         uncapFireworkSpeed = true;
         maxFireworkSpeedBps = 15;
         if (antiMovedWronglyEnabled) enforceAntiMovedWrongly();
@@ -449,6 +552,8 @@ public final class ModConfig {
         alwaysSprintEnabled = true;
         noJumpDelayEnabled = true;
         portalGuiEnabled = true;
+        autoTotemEnabled = true;
+        visualRangeNotifierEnabled = true;
         uncapFireworkSpeed = true;
         maxFireworkSpeedBps = 50;
         if (antiMovedWronglyEnabled) enforceAntiMovedWrongly();
@@ -460,10 +565,12 @@ public final class ModConfig {
         surfaceTakeoffEnabled = true;
         groundTakeoffEnabled = true;
         autoDeployEnabled = true;
+        elytraRecastEnabled = true;
         noKineticDamageEnabled = true;
         noHungerEnabled = true;
         alwaysSprintEnabled = true;
         autoFastSwimEnabled = true;
+        autoEatEnabled = true;
         uncapFireworkSpeed = true;
         maxFireworkSpeedBps = 50;
         hudEnabled = true;
@@ -502,6 +609,8 @@ public final class ModConfig {
         if (airFreezeEnabled) c++;
         if (grimScaffoldEnabled) c++;
         if (grimAirPlaceEnabled) c++;
+        if (grimCollideSpeedEnabled) c++;
+        if (snapTapEnabled) c++;
         if (autoFastSwimEnabled) c++;
         if (fastSinkEnabled) c++;
         if (fluidSpeedEnabled) c++;
@@ -518,6 +627,7 @@ public final class ModConfig {
         if (autoTotemEnabled) c++;
         if (autoLogEnabled) c++;
         if (noRotateEnabled) c++;
+        if (autoEatEnabled) c++;
         if (friendProtectEnabled) c++;
         if (packetCriticalsEnabled) c++;
         if (superKnockbackEnabled) c++;
@@ -529,6 +639,9 @@ public final class ModConfig {
         if (autoLootingEnabled) c++;
         if (blinkEnabled) c++;
         if (auraEnabled) c++;
+        if (crystalAuraEnabled) c++;
+        if (surroundEnabled) c++;
+        if (backtrackEnabled) c++;
         if (hudEnabled) c++;
         if (freeThirdPersonEnabled) c++;
         if (skipFrontThirdPersonEnabled) c++;
@@ -549,6 +662,7 @@ public final class ModConfig {
         if (speedMineEnabled) c++;
         if (fastPlaceEnabled) c++;
         if (noBreakDelayEnabled) c++;
+        if (ghostBlockFixerEnabled) c++;
         return c;
     }
 
@@ -559,8 +673,17 @@ public final class ModConfig {
         Properties p = new Properties();
         try (InputStream in = Files.newInputStream(CONFIG_PATH)) {
             p.load(in);
+            guiAccentIndex = clamp(getInt(p, "guiAccentIndex", 0), 0, GUI_ACCENT_COLORS.length - 1);
+            guiLayoutSaved = getBool(p, "guiLayoutSaved", false);
+            for (int i = 0; i < GUI_COL_COUNT; i++) {
+                guiColX[i] = getInt(p, "guiColX_" + i, 0);
+                guiColY[i] = getInt(p, "guiColY_" + i, 34);
+                guiColCollapsed[i] = getBool(p, "guiColCol_" + i, false);
+            }
+
             antiMovedWronglyEnabled = getBool(p, "antiMovedWronglyEnabled", false);
             grimAcModeEnabled = getBool(p, "grimAcModeEnabled", false);
+            moveFixEnabled = getBool(p, "moveFixEnabled", true);
             friendProtectEnabled = getBool(p, "friendProtectEnabled", false);
 
             FRIENDS.clear();
@@ -608,6 +731,10 @@ public final class ModConfig {
             airFreezeEnabled = false;
             grimScaffoldEnabled = getBool(p, "grimScaffoldEnabled", false);
             grimAirPlaceEnabled = getBool(p, "grimAirPlaceEnabled", false);
+            grimCollideSpeedEnabled = getBool(p, "grimCollideSpeedEnabled", false);
+            grimCollideBoostHundredths = clamp(getInt(p, "grimCollideBoostHundredths", 8), 1, 8);
+            grimCollideBoxTenths = clamp(getInt(p, "grimCollideBoxTenths", 5), 2, 15);
+            snapTapEnabled = getBool(p, "snapTapEnabled", false);
 
             autoFastSwimEnabled = getBool(p, "autoFastSwimEnabled", false);
             fastSinkEnabled = getBool(p, "fastSinkEnabled", false);
@@ -622,7 +749,9 @@ public final class ModConfig {
             noFallEnabled = getBool(p, "noFallEnabled", false);
             antiVelocityEnabled = getBool(p, "antiVelocityEnabled", false);
             velocityPercent = clamp(getInt(p, "velocityPercent", 0), 0, 100);
+            grimVelocityMode = clamp(getInt(p, "grimVelocityMode", 0), 0, 1);
             noSlowEnabled = getBool(p, "noSlowEnabled", false);
+            grimNoSlowMode = clamp(getInt(p, "grimNoSlowMode", 0), 0, 1);
             noSlipEnabled = getBool(p, "noSlipEnabled", false);
             antiAfkEnabled = getBool(p, "antiAfkEnabled", false);
             autoTotemEnabled = getBool(p, "autoTotemEnabled", false);
@@ -630,6 +759,9 @@ public final class ModConfig {
             autoLogEnabled = getBool(p, "autoLogEnabled", false);
             autoLogHealth = clamp(getInt(p, "autoLogHealth", 8), 2, 18);
             noRotateEnabled = getBool(p, "noRotateEnabled", false);
+            autoEatEnabled = getBool(p, "autoEatEnabled", false);
+            autoEatHunger = clamp(getInt(p, "autoEatHunger", 14), 2, 19);
+            autoEatHealth = clamp(getInt(p, "autoEatHealth", 12), 2, 19);
 
             packetCriticalsEnabled = getBool(p, "packetCriticalsEnabled", false);
             superKnockbackEnabled = getBool(p, "superKnockbackEnabled", false);
@@ -643,6 +775,7 @@ public final class ModConfig {
             breachSwapEnabled = getBool(p, "breachSwapEnabled", false);
             autoLootingEnabled = getBool(p, "autoLootingEnabled", false);
             blinkEnabled = false;
+
             auraEnabled = getBool(p, "auraEnabled", false);
             auraRangeTenths = clamp(getInt(p, "auraRangeTenths", 30), 10, 60);
             auraDelayPercent = clamp(getInt(p, "auraDelayPercent", 92), 0, 100);
@@ -654,6 +787,36 @@ public final class ModConfig {
             auraStanceAbuse = getBool(p, "auraStanceAbuse", false);
             auraMultitask = getBool(p, "auraMultitask", true);
             auraSwing = getBool(p, "auraSwing", true);
+            auraThroughWalls = getBool(p, "auraThroughWalls", false);
+
+            crystalAuraEnabled = getBool(p, "crystalAuraEnabled", false);
+            crystalDoPlace = getBool(p, "crystalDoPlace", true);
+            crystalDoBreak = getBool(p, "crystalDoBreak", true);
+            crystalPlaceRangeTenths = clamp(getInt(p, "crystalPlaceRangeTenths", 44), 20, 60);
+            crystalBreakRangeTenths = clamp(getInt(p, "crystalBreakRangeTenths", 30), 20, 60);
+            crystalMinDmg = clamp(getInt(p, "crystalMinDmg", 5), 1, 36);
+            crystalMaxSelfDmg = clamp(getInt(p, "crystalMaxSelfDmg", 10), 1, 36);
+            crystalNoSelfPop = getBool(p, "crystalNoSelfPop", true);
+            crystalFacePlace = getBool(p, "crystalFacePlace", true);
+            crystalFacePlaceHp = clamp(getInt(p, "crystalFacePlaceHp", 8), 2, 20);
+            crystalPlaceDelay = clamp(getInt(p, "crystalPlaceDelay", 0), 0, 10);
+            crystalBreakDelay = clamp(getInt(p, "crystalBreakDelay", 0), 0, 10);
+            crystalInhibitTicks = clamp(getInt(p, "crystalInhibitTicks", 4), 1, 15);
+            crystalRotate = getBool(p, "crystalRotate", true);
+            crystalStrictDirection = getBool(p, "crystalStrictDirection", true);
+            crystalAutoSwap = getBool(p, "crystalAutoSwap", true);
+            crystalAntiWeak = getBool(p, "crystalAntiWeak", true);
+            crystalMultitask = getBool(p, "crystalMultitask", false);
+            crystalSwing = getBool(p, "crystalSwing", true);
+
+            surroundEnabled = getBool(p, "surroundEnabled", false);
+            surroundAutoCenter = getBool(p, "surroundAutoCenter", true);
+            surroundAutoDisableJump = getBool(p, "surroundAutoDisableJump", true);
+            surroundRotate = getBool(p, "surroundRotate", true);
+            backtrackEnabled = getBool(p, "backtrackEnabled", false);
+            backtrackDelayMs = clamp(getInt(p, "backtrackDelayMs", 120), 20, 350);
+            backtrackRangeTenths = clamp(getInt(p, "backtrackRangeTenths", 35), 20, 60);
+            backtrackAttackOnly = getBool(p, "backtrackAttackOnly", true);
 
             freeThirdPersonEnabled = getBool(p, "freeThirdPersonEnabled", false);
             freeCamFollowAngle = clamp(getInt(p, "freeCamFollowAngle", 75), 15, 180);
@@ -693,21 +856,38 @@ public final class ModConfig {
             speedMinePercent = clamp(getInt(p, "speedMinePercent", 85), 70, 100);
             fastPlaceEnabled = getBool(p, "fastPlaceEnabled", false);
             noBreakDelayEnabled = getBool(p, "noBreakDelayEnabled", false);
+            ghostBlockFixerEnabled = getBool(p, "ghostBlockFixerEnabled", false);
+            ghostFixDelayMs = clamp(getInt(p, "ghostFixDelayMs", 50), 20, 250);
 
-            if (antiMovedWronglyEnabled) {
-                enforceAntiMovedWrongly();
+            for (String propName : p.stringPropertyNames()) {
+                if (propName.startsWith("bind.")) {
+                    String modId = propName.substring(5);
+                    int code = getInt(p, propName, BindManager.UNBOUND);
+                    if (code != BindManager.UNBOUND) {
+                        BindManager.setBindRaw(modId, code);
+                    }
+                }
             }
-            if (grimAcModeEnabled) {
-                enforceGrimAc();
-            }
+
+            if (antiMovedWronglyEnabled) enforceAntiMovedWrongly();
+            if (grimAcModeEnabled) enforceGrimAc();
         } catch (IOException ignored) {
         }
     }
 
     public static void save() {
         Properties p = new Properties();
+        setInt(p, "guiAccentIndex", guiAccentIndex);
+        setBool(p, "guiLayoutSaved", guiLayoutSaved);
+        for (int i = 0; i < GUI_COL_COUNT; i++) {
+            setInt(p, "guiColX_" + i, guiColX[i]);
+            setInt(p, "guiColY_" + i, guiColY[i]);
+            setBool(p, "guiColCol_" + i, guiColCollapsed[i]);
+        }
+
         setBool(p, "antiMovedWronglyEnabled", antiMovedWronglyEnabled);
         setBool(p, "grimAcModeEnabled", grimAcModeEnabled);
+        setBool(p, "moveFixEnabled", moveFixEnabled);
         setBool(p, "friendProtectEnabled", friendProtectEnabled);
         p.setProperty("friends", String.join(",", FRIENDS));
 
@@ -746,6 +926,10 @@ public final class ModConfig {
         setBool(p, "guiMoveEnabled", guiMoveEnabled);
         setBool(p, "grimScaffoldEnabled", grimScaffoldEnabled);
         setBool(p, "grimAirPlaceEnabled", grimAirPlaceEnabled);
+        setBool(p, "grimCollideSpeedEnabled", grimCollideSpeedEnabled);
+        setInt(p, "grimCollideBoostHundredths", grimCollideBoostHundredths);
+        setInt(p, "grimCollideBoxTenths", grimCollideBoxTenths);
+        setBool(p, "snapTapEnabled", snapTapEnabled);
 
         setBool(p, "autoFastSwimEnabled", autoFastSwimEnabled);
         setBool(p, "fastSinkEnabled", fastSinkEnabled);
@@ -760,7 +944,9 @@ public final class ModConfig {
         setBool(p, "noFallEnabled", noFallEnabled);
         setBool(p, "antiVelocityEnabled", antiVelocityEnabled);
         setInt(p, "velocityPercent", velocityPercent);
+        setInt(p, "grimVelocityMode", grimVelocityMode);
         setBool(p, "noSlowEnabled", noSlowEnabled);
+        setInt(p, "grimNoSlowMode", grimNoSlowMode);
         setBool(p, "noSlipEnabled", noSlipEnabled);
         setBool(p, "antiAfkEnabled", antiAfkEnabled);
         setBool(p, "autoTotemEnabled", autoTotemEnabled);
@@ -768,6 +954,9 @@ public final class ModConfig {
         setBool(p, "autoLogEnabled", autoLogEnabled);
         setInt(p, "autoLogHealth", autoLogHealth);
         setBool(p, "noRotateEnabled", noRotateEnabled);
+        setBool(p, "autoEatEnabled", autoEatEnabled);
+        setInt(p, "autoEatHunger", autoEatHunger);
+        setInt(p, "autoEatHealth", autoEatHealth);
 
         setBool(p, "packetCriticalsEnabled", packetCriticalsEnabled);
         setBool(p, "superKnockbackEnabled", superKnockbackEnabled);
@@ -780,6 +969,7 @@ public final class ModConfig {
         setBool(p, "shieldBreakerEnabled", shieldBreakerEnabled);
         setBool(p, "breachSwapEnabled", breachSwapEnabled);
         setBool(p, "autoLootingEnabled", autoLootingEnabled);
+
         setBool(p, "auraEnabled", auraEnabled);
         setInt(p, "auraRangeTenths", auraRangeTenths);
         setInt(p, "auraDelayPercent", auraDelayPercent);
@@ -791,6 +981,36 @@ public final class ModConfig {
         setBool(p, "auraStanceAbuse", auraStanceAbuse);
         setBool(p, "auraMultitask", auraMultitask);
         setBool(p, "auraSwing", auraSwing);
+        setBool(p, "auraThroughWalls", auraThroughWalls);
+
+        setBool(p, "crystalAuraEnabled", crystalAuraEnabled);
+        setBool(p, "crystalDoPlace", crystalDoPlace);
+        setBool(p, "crystalDoBreak", crystalDoBreak);
+        setInt(p, "crystalPlaceRangeTenths", crystalPlaceRangeTenths);
+        setInt(p, "crystalBreakRangeTenths", crystalBreakRangeTenths);
+        setInt(p, "crystalMinDmg", crystalMinDmg);
+        setInt(p, "crystalMaxSelfDmg", crystalMaxSelfDmg);
+        setBool(p, "crystalNoSelfPop", crystalNoSelfPop);
+        setBool(p, "crystalFacePlace", crystalFacePlace);
+        setInt(p, "crystalFacePlaceHp", crystalFacePlaceHp);
+        setInt(p, "crystalPlaceDelay", crystalPlaceDelay);
+        setInt(p, "crystalBreakDelay", crystalBreakDelay);
+        setInt(p, "crystalInhibitTicks", crystalInhibitTicks);
+        setBool(p, "crystalRotate", crystalRotate);
+        setBool(p, "crystalStrictDirection", crystalStrictDirection);
+        setBool(p, "crystalAutoSwap", crystalAutoSwap);
+        setBool(p, "crystalAntiWeak", crystalAntiWeak);
+        setBool(p, "crystalMultitask", crystalMultitask);
+        setBool(p, "crystalSwing", crystalSwing);
+
+        setBool(p, "surroundEnabled", surroundEnabled);
+        setBool(p, "surroundAutoCenter", surroundAutoCenter);
+        setBool(p, "surroundAutoDisableJump", surroundAutoDisableJump);
+        setBool(p, "surroundRotate", surroundRotate);
+        setBool(p, "backtrackEnabled", backtrackEnabled);
+        setInt(p, "backtrackDelayMs", backtrackDelayMs);
+        setInt(p, "backtrackRangeTenths", backtrackRangeTenths);
+        setBool(p, "backtrackAttackOnly", backtrackAttackOnly);
 
         setBool(p, "freeThirdPersonEnabled", freeThirdPersonEnabled);
         setInt(p, "freeCamFollowAngle", freeCamFollowAngle);
@@ -830,11 +1050,19 @@ public final class ModConfig {
         setInt(p, "speedMinePercent", speedMinePercent);
         setBool(p, "fastPlaceEnabled", fastPlaceEnabled);
         setBool(p, "noBreakDelayEnabled", noBreakDelayEnabled);
+        setBool(p, "ghostBlockFixerEnabled", ghostBlockFixerEnabled);
+        setInt(p, "ghostFixDelayMs", ghostFixDelayMs);
+
+        for (var bindEntry : BindManager.getAllBinds().entrySet()) {
+            if (bindEntry.getValue() != null && bindEntry.getValue() != BindManager.UNBOUND) {
+                setInt(p, "bind." + bindEntry.getKey(), bindEntry.getValue());
+            }
+        }
 
         try {
             Files.createDirectories(CONFIG_PATH.getParent());
             try (OutputStream out = Files.newOutputStream(CONFIG_PATH)) {
-                p.store(out, "VVVariousTweaks 3.7 Config");
+                p.store(out, "VVVariousTweaks 4.1.0 Config");
             }
         } catch (IOException ignored) {
         }

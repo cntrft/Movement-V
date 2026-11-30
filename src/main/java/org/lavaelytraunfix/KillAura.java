@@ -3,7 +3,6 @@ package org.lavaelytraunfix;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
@@ -15,24 +14,25 @@ import net.minecraft.world.entity.projectile.ShulkerBullet;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.SwingAnimation;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
-
-import java.util.Optional;
+import org.lavaelytraunfix.core.PostRotationExecutor;
+import org.lavaelytraunfix.core.RotationManager;
+import org.lavaelytraunfix.core.SetbackTracker;
+import org.lavaelytraunfix.core.SlotManager;
+import org.lavaelytraunfix.core.SprintController;
 
 public final class KillAura {
+    public static final String ROT_OWNER = "KillAura";
     public static Entity currentTarget = null;
-    public static boolean rotationActive = false;
-    public static float serverYaw = 0.0F;
-    public static float serverPitch = 0.0F;
-    private static int holdTicksLeft = 0;
 
     private KillAura() {}
 
     public static void reset() {
         currentTarget = null;
-        rotationActive = false;
-        holdTicksLeft = 0;
+        RotationManager.clearOwner(ROT_OWNER);
     }
 
     public static void toggle() {
@@ -51,39 +51,53 @@ public final class KillAura {
                 || mc.level == null
                 || mc.gameMode == null
                 || !player.isAlive()
-                || player.isSpectator()) {
+                || player.isSpectator()
+                || LavaSpoofState.isActive()) {
             reset();
             return;
         }
 
-        if (holdTicksLeft > 0) {
-            holdTicksLeft--;
-        } else {
-            rotationActive = false;
+        if (ModConfig.grimAcModeEnabled && !SetbackTracker.hasPassed(220L)) {
+            currentTarget = null;
+            return;
         }
-
-        // Не мешаем, если игрок использует предмет в основной руке
-        if (player.isUsingItem() && player.getUseItem() == player.getMainHandItem()) {
+        if (AutoEat.isEatingNow()) {
+            currentTarget = null;
+            RotationManager.clearOwner(ROT_OWNER);
+            return;
+        }
+        if (CrystalAura.isActiveThisTick()) {
             currentTarget = null;
             return;
         }
 
-        // Multitask: если выключен, не бьём во время еды/использования предмета в любой руке
+        if (player.isUsingItem() && player.getUseItem() == player.getMainHandItem()) {
+            currentTarget = null;
+            RotationManager.clearOwner(ROT_OWNER);
+            return;
+        }
         if (!ModConfig.auraMultitask && player.isUsingItem()) {
             currentTarget = null;
+            RotationManager.clearOwner(ROT_OWNER);
             return;
         }
 
         ItemStack held = player.getMainHandItem();
         if (ModConfig.auraSwapMode == 1 && !isWeapon(held)) {
             currentTarget = null;
+            RotationManager.clearOwner(ROT_OWNER);
             return;
         }
 
         double range = ModConfig.clamp(ModConfig.auraRangeTenths, 10, 60) / 10.0;
+        if (ModConfig.grimAcModeEnabled && range > 3.05) {
+            range = 3.0;
+        }
+
         Entity target = findBestTarget(player, range);
         if (target == null) {
             currentTarget = null;
+            RotationManager.clearOwner(ROT_OWNER);
             return;
         }
         currentTarget = target;
@@ -93,107 +107,90 @@ public final class KillAura {
         float currentCharge = player.getAttackStrengthScale(0.5F);
 
         Vec3 eyePos = getBestEyePos(player, target);
-        Vec3 aimPoint = clampPointToBox(eyePos, target.getBoundingBox());
+        Vec3 aimPoint = RotationManager.clampPointToBox(eyePos, target.getBoundingBox());
         if (eyePos.distanceTo(aimPoint) > range) {
             currentTarget = null;
+            RotationManager.clearOwner(ROT_OWNER);
             return;
         }
 
-        float targetYaw = getYawTo(eyePos, aimPoint);
-        float targetPitch = getPitchTo(eyePos, aimPoint);
-        boolean insideBox = target.getBoundingBox().contains(eyePos);
+        float targetYaw = RotationManager.getYawTo(eyePos, aimPoint);
+        float targetPitch = RotationManager.getPitchTo(eyePos, aimPoint);
 
-        // Режим поворотов: 0 = Silent, 1 = Hold, 2 = None
-        int rotMode = ModConfig.auraRotateMode;
+        int rotMode = ModConfig.auraRotateMode; // 0=Silent, 1=Hold, 2=None
         boolean readyToRotate = skipCooldown
                 || rotMode == 1
-                || currentCharge >= Math.max(0.0F, requiredCharge - 0.12F);
-
-        boolean canAttack = (rotMode == 2) || insideBox;
+                || currentCharge >= Math.max(0.0F, requiredCharge - 0.18F);
 
         if (rotMode != 2 && readyToRotate) {
-            if (!rotationActive) {
-                serverYaw = player.getYRot();
-                serverPitch = player.getXRot();
-            }
-            // Плавный шаг поворота (в режиме GrimAC ограничиваем шаг для 100% легитности)
-            float maxStep = ModConfig.grimAcModeEnabled ? 55.0F : 180.0F;
-            serverYaw = stepAngle(serverYaw, targetYaw, maxStep);
-            serverPitch = Mth.clamp(stepAngle(serverPitch, targetPitch, maxStep), -90.0F, 90.0F);
-            rotationActive = true;
-            holdTicksLeft = (rotMode == 1) ? 3 : 1;
-
-            if (!canAttack) {
-                canAttack = raycastHitsBox(eyePos, target.getBoundingBox().inflate(0.08), range, serverYaw, serverPitch);
-            }
-        }
-
-        if (!canAttack) {
-            return;
+            int hold = (rotMode == 1) ? 4 : 2;
+            RotationManager.request(ROT_OWNER, RotationManager.PRIO_AURA, targetYaw, targetPitch, hold, false);
         }
 
         if (!skipCooldown && currentCharge < requiredCharge) {
             return;
         }
 
-        // Остановка спринта (Пакетный W-tap)
+        if (rotMode == 2) {
+            executeAttack(player, mc.gameMode, target);
+            return;
+        }
+
+        // PostRotationExecutor: атакуем в ЭТОМ же тике сразу ПОСЛЕ отправки пакета с новым поворотом
+        final Entity attackTarget = target;
+        final double attackRange = range;
+        PostRotationExecutor.schedulePriority(() -> {
+            Minecraft m = Minecraft.getInstance();
+            LocalPlayer lp = m.player;
+            MultiPlayerGameMode gm = m.gameMode;
+            if (!ModConfig.auraEnabled || lp == null || gm == null || !lp.isAlive()
+                    || !attackTarget.isAlive() || attackTarget.isRemoved()) {
+                return;
+            }
+            Vec3 postEye = getBestEyePos(lp, attackTarget);
+            if (postEye.distanceTo(RotationManager.clampPointToBox(postEye, attackTarget.getBoundingBox())) > attackRange + 0.05) {
+                return;
+            }
+            if (!RotationManager.isServerAimedAtBox(postEye, attackTarget.getBoundingBox(), attackRange)) {
+                return;
+            }
+            executeAttack(lp, gm, attackTarget);
+        });
+    }
+
+    private static void executeAttack(LocalPlayer player, MultiPlayerGameMode gm, Entity target) {
         boolean stoppedSprint = false;
-        if (ModConfig.auraSprintMode == 1 && !player.isShiftKeyDown() && player.isSprinting()) {
-            LavaSpoofState.sendingInternalPacket = true;
-            try {
-                player.connection.send(new ServerboundPlayerCommandPacket(
-                        player, ServerboundPlayerCommandPacket.Action.STOP_SPRINTING
-                ));
-                stoppedSprint = true;
-            } finally {
-                LavaSpoofState.sendingInternalPacket = false;
-            }
+        if (ModConfig.auraSprintMode == 1) {
+            stoppedSprint = SprintController.requestAttackSprintStop(player, ModConfig.grimAcModeEnabled);
         }
 
-        // Свап на оружие: 2 = Обычный, 3 = Скрытый (Silent)
-        MultiPlayerGameMode gm = mc.gameMode;
-        int prevSlot = -1;
-        if (ModConfig.auraSwapMode == 2 || ModConfig.auraSwapMode == 3) {
-            int weaponSlot = findBestWeaponSlot(player);
-            int curSlot = player.getInventory().getSelectedSlot();
-            if (weaponSlot != -1 && weaponSlot != curSlot) {
-                if (ModConfig.auraSwapMode == 3) {
-                    prevSlot = curSlot;
-                }
-                player.getInventory().setSelectedSlot(weaponSlot);
-                if (gm instanceof CarriedItemSync sync) {
-                    sync.vv$syncCarriedItem();
-                }
-            }
-        }
-
+        boolean acquiredSilent = false;
         try {
+            if (ModConfig.auraSwapMode == 2 || ModConfig.auraSwapMode == 3) {
+                int weaponSlot = findBestWeaponSlot(player);
+                if (weaponSlot != -1) {
+                    if (ModConfig.auraSwapMode == 3) {
+                        acquiredSilent = SlotManager.acquireSilent(player, ROT_OWNER, weaponSlot);
+                    } else {
+                        SlotManager.selectNormal(player, ROT_OWNER, weaponSlot);
+                    }
+                }
+            }
+
             gm.attack(player, target);
             if (ModConfig.auraSwing) {
                 player.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, false);
             }
         } finally {
-            if (prevSlot != -1) {
-                player.getInventory().setSelectedSlot(prevSlot);
-                if (gm instanceof CarriedItemSync sync) {
-                    sync.vv$syncCarriedItem();
-                }
+            if (acquiredSilent) {
+                SlotManager.release(player);
             }
-            if (stoppedSprint && !ModConfig.grimAcModeEnabled && !ModConfig.noHungerEnabled) {
-                LavaSpoofState.sendingInternalPacket = true;
-                try {
-                    player.connection.send(new ServerboundPlayerCommandPacket(
-                            player, ServerboundPlayerCommandPacket.Action.START_SPRINTING
-                    ));
-                } finally {
-                    LavaSpoofState.sendingInternalPacket = false;
-                }
-            }
+            SprintController.restoreSprintAfterAttack(player, stoppedSprint);
         }
     }
 
     private static Entity findBestTarget(LocalPlayer player, double range) {
-        double maxDistSq = (range + 0.5) * (range + 0.5);
+        double maxDistSq = (range + 0.4) * (range + 0.4);
         Entity best = null;
         double bestScore = Double.MAX_VALUE;
         Vec3 eye = player.getEyePosition();
@@ -203,17 +200,21 @@ public final class KillAura {
             if (!isAllowedTarget(e)) {
                 continue;
             }
-            Vec3 closest = clampPointToBox(eye, e.getBoundingBox());
+            Vec3 closest = RotationManager.clampPointToBox(eye, e.getBoundingBox());
             double dSq = eye.distanceToSqr(closest);
             if (dSq > maxDistSq) {
+                continue;
+            }
+
+            if (!ModConfig.auraThroughWalls && !canSeePoint(player, eye, closest)) {
                 continue;
             }
 
             double score = switch (ModConfig.auraSortMode) {
                 case 1 -> (e instanceof LivingEntity le) ? (le.getHealth() + le.getAbsorptionAmount()) : 0.0;
                 case 2 -> {
-                    float yawDiff = Math.abs(Mth.wrapDegrees(getYawTo(eye, closest) - player.getYRot()));
-                    float pitchDiff = Math.abs(getPitchTo(eye, closest) - player.getXRot());
+                    float yawDiff = Math.abs(Mth.wrapDegrees(RotationManager.getYawTo(eye, closest) - player.getYRot()));
+                    float pitchDiff = Math.abs(RotationManager.getPitchTo(eye, closest) - player.getXRot());
                     yield yawDiff + pitchDiff;
                 }
                 default -> dSq;
@@ -225,6 +226,14 @@ public final class KillAura {
             }
         }
         return best;
+    }
+
+    private static boolean canSeePoint(LocalPlayer player, Vec3 eye, Vec3 point) {
+        HitResult hit = player.level().clip(new ClipContext(
+                eye, point, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player
+        ));
+        return hit.getType() == HitResult.Type.MISS
+                || hit.getLocation().distanceToSqr(point) < 0.25;
     }
 
     private static boolean isAllowedTarget(Entity e) {
@@ -242,10 +251,10 @@ public final class KillAura {
         }
         boolean hostile = e instanceof Enemy;
         return switch (ModConfig.auraTargetMode) {
-            case 1 -> false;          // Только игроки
-            case 2 -> hostile;        // Только враждебные
-            case 3 -> true;           // Все живые
-            default -> hostile;       // Игроки + Враждебные мобы
+            case 1 -> false;
+            case 2 -> hostile;
+            case 3 -> true;
+            default -> hostile;
         };
     }
 
@@ -260,7 +269,7 @@ public final class KillAura {
         AABB box = target.getBoundingBox();
         for (double h : heights) {
             Vec3 cand = base.add(0.0, h, 0.0);
-            double dSq = cand.distanceToSqr(clampPointToBox(cand, box));
+            double dSq = cand.distanceToSqr(RotationManager.clampPointToBox(cand, box));
             if (dSq < bestDistSq) {
                 bestDistSq = dSq;
                 bestEye = cand;
@@ -269,49 +278,7 @@ public final class KillAura {
         return bestEye;
     }
 
-    private static Vec3 clampPointToBox(Vec3 eye, AABB box) {
-        double cx = Mth.clamp(eye.x, box.minX, box.maxX);
-        double cy = Mth.clamp(eye.y, box.minY, box.maxY);
-        double cz = Mth.clamp(eye.z, box.minZ, box.maxZ);
-        return new Vec3(cx, cy, cz);
-    }
-
-    private static float getYawTo(Vec3 from, Vec3 to) {
-        double dx = to.x - from.x;
-        double dz = to.z - from.z;
-        return (float) (Math.toDegrees(Math.atan2(dz, dx)) - 90.0);
-    }
-
-    private static float getPitchTo(Vec3 from, Vec3 to) {
-        double dx = to.x - from.x;
-        double dy = to.y - from.y;
-        double dz = to.z - from.z;
-        double horiz = Math.hypot(dx, dz);
-        return (float) -Math.toDegrees(Math.atan2(dy, horiz));
-    }
-
-    private static float stepAngle(float current, float target, float maxStep) {
-        float diff = Mth.wrapDegrees(target - current);
-        if (Math.abs(diff) <= maxStep) {
-            return current + diff;
-        }
-        return current + Math.signum(diff) * maxStep;
-    }
-
-    private static boolean raycastHitsBox(Vec3 eye, AABB box, double range, float yaw, float pitch) {
-        float pitchRad = pitch * Mth.DEG_TO_RAD;
-        float yawRad = -yaw * Mth.DEG_TO_RAD;
-        float cosYaw = Mth.cos(yawRad);
-        float sinYaw = Mth.sin(yawRad);
-        float cosPitch = Mth.cos(pitchRad);
-        float sinPitch = Mth.sin(pitchRad);
-        Vec3 look = new Vec3(sinYaw * cosPitch, -sinPitch, cosYaw * cosPitch);
-        Vec3 end = eye.add(look.scale(range + 0.25));
-        Optional<Vec3> hit = box.clip(eye, end);
-        return hit.isPresent();
-    }
-
-    private static boolean isWeapon(ItemStack st) {
+    public static boolean isWeapon(ItemStack st) {
         if (st == null || st.isEmpty()) return false;
         return st.is(ItemTags.SWORDS)
                 || st.is(ItemTags.AXES)
@@ -319,7 +286,7 @@ public final class KillAura {
                 || st.is(Items.TRIDENT);
     }
 
-    private static int findBestWeaponSlot(LocalPlayer player) {
+    public static int findBestWeaponSlot(LocalPlayer player) {
         int bestSlot = -1;
         int bestScore = 0;
         for (int i = 0; i < 9; i++) {

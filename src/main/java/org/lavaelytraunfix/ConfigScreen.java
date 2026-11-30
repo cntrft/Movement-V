@@ -1,87 +1,253 @@
 package org.lavaelytraunfix;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.components.AbstractSliderButton;
-import net.minecraft.client.gui.components.AbstractWidget;
-import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
+import org.lavaelytraunfix.core.BindManager;
+import org.lavaelytraunfix.gui.GuiDraw;
+import org.lwjgl.glfw.GLFW;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntConsumer;
 import java.util.function.IntFunction;
 import java.util.function.IntSupplier;
+import java.util.function.Supplier;
 
+/**
+ * ClickGUI (Вариант 2 — стиль Meteor / BepHax, акцент по умолчанию: Пастельный розовый #F4A6C1):
+ * - Перетаскиваемые и сворачиваемые колонки категорий (позиции сохраняются)
+ * - ЛКМ по модулю — вкл/выкл; ПКМ (или иконка ⚙) — отдельное окно настроек по центру экрана
+ * - Живой поиск сверху, панель режимов (GrimAC / Без MW / MoveFix / Профили / Цвет акцента)
+ * - Нижняя строка описания и причины блокировки
+ */
 public class ConfigScreen extends Screen {
-    private static final String[] TAB_NAMES = {"Элитры", "Движ.", "Вода", "Защита", "Бой", "Аура", "Визуал", "Прочее"};
-    private static int currentTab = 0;
+    private static final int TOP_BAR_H = 26;
+    private static final int BOTTOM_BAR_H = 22;
+    private static final int COL_HEADER_H = 17;
+    private static final int ROW_H = 15;
+    private static final int COL_MIN_W = 86;
+    private static final int COL_MAX_W = 114;
+
+    private static final int BG_DIM = 0xB40E0D14;
+    private static final int TOP_BAR_BG = 0xEE14131D;
+    private static final int PANEL_BG = 0xEB181722;
+    private static final int ROW_BG = 0xFF1E1D2B;
+    private static final int ROW_HOVER = 0xFF2B2638;
+    private static final int BORDER_DARK = 0xFF332D3F;
+    private static final int TEXT_MAIN = 0xFFF2EDF5;
+    private static final int TEXT_MUTED = 0xFF9F96AA;
+    private static final int TEXT_BLOCKED = 0xFF675F70;
 
     private final Screen parent;
+    private final List<CategoryCol> columns = new ArrayList<>();
+
+    private EditBox searchBox;
+    private String searchQuery = "";
+
+    private ModuleEntry openedModule = null;
+    private boolean listeningForBind = false;
+    private SettingEntry draggingSlider = null;
+    private int draggingColIdx = -1;
+    private int dragOffX = 0;
+    private int dragOffY = 0;
+
+    private boolean prevLmb = false;
+    private boolean prevRmb = false;
+    private String hoveredDesc = null;
+    private boolean hoveredBlocked = false;
+    private int colW = 104;
 
     public ConfigScreen(Screen parent) {
-        super(Component.literal("VVVariousTweaks"));
+        super(Component.literal("VVVariousTweaks ClickGUI"));
         this.parent = parent;
+        buildCatalog();
     }
 
     @Override
     protected void init() {
-        int cx = this.width / 2;
-        int totalW = 316;
-        int leftX = cx - totalW / 2;
-        int colW = 156;
-        int rightX = leftX + colW + 4;
+        this.clearWidgets();
+        int searchW = Math.min(130, Math.max(84, this.width / 5));
+        this.searchBox = new EditBox(this.font, 8, 5, searchW, 16, Component.literal("Поиск"));
+        this.searchBox.setValue(this.searchQuery);
+        this.searchBox.setHint(Component.literal("Поиск модуля..."));
+        this.searchBox.setResponder(s -> this.searchQuery = s == null ? "" : s.trim().toLowerCase(Locale.ROOT));
+        this.searchBox.visible = (this.openedModule == null);
+        this.addRenderableWidget(this.searchBox);
 
-        int tabW = 38;
-        int tabStartX = cx - (tabW * TAB_NAMES.length + 2 * (TAB_NAMES.length - 1)) / 2;
-        for (int i = 0; i < TAB_NAMES.length; i++) {
-            final int tabIdx = i;
-            Button tabBtn = Button.builder(Component.literal(TAB_NAMES[i]), b -> {
-                currentTab = tabIdx;
-                this.rebuildWidgets();
-            }).bounds(tabStartX + i * (tabW + 2), 10, tabW, 20).build();
-            tabBtn.active = (i != currentTab);
-            this.addRenderableWidget(tabBtn);
+        computeColumnWidth();
+        if (!ModConfig.guiLayoutSaved || !isLayoutOnScreen()) {
+            resetDefaultLayout();
+        }
+    }
+
+    @Override
+    public void onClose() {
+        if (this.listeningForBind) {
+            this.listeningForBind = false;
+            return;
+        }
+        if (this.openedModule != null) {
+            this.openedModule = null;
+            this.draggingSlider = null;
+            if (this.searchBox != null) {
+                this.searchBox.visible = true;
+            }
+            ModConfig.save();
+            return;
+        }
+        ModConfig.save();
+        if (this.minecraft != null) {
+            this.minecraft.gui.setScreen(this.parent);
+        }
+    }
+
+    private void computeColumnWidth() {
+        int usable = this.width - 16;
+        int gap = 4;
+        int per = (usable - gap * (ModConfig.GUI_COL_COUNT - 1)) / ModConfig.GUI_COL_COUNT;
+        this.colW = Math.max(COL_MIN_W, Math.min(COL_MAX_W, per));
+    }
+
+    private boolean isLayoutOnScreen() {
+        for (int i = 0; i < columns.size(); i++) {
+            int x = ModConfig.guiColX[i];
+            int y = ModConfig.guiColY[i];
+            if (x < -colW + 20 || x > this.width - 20 || y < TOP_BAR_H || y > this.height - BOTTOM_BAR_H - 12) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void resetDefaultLayout() {
+        computeColumnWidth();
+        int gap = 4;
+        int totalW = columns.size() * colW + (columns.size() - 1) * gap;
+        int startX = Math.max(6, (this.width - totalW) / 2);
+        for (int i = 0; i < columns.size(); i++) {
+            ModConfig.guiColX[i] = startX + i * (colW + gap);
+            ModConfig.guiColY[i] = TOP_BAR_H + 6;
+            ModConfig.guiColCollapsed[i] = false;
+            columns.get(i).scroll = 0;
+        }
+        ModConfig.guiLayoutSaved = true;
+    }
+
+    // =========================================================================
+    // Отрисовка базы (HEAD extractRenderState) и оверлея/модалки (TAIL)
+    // =========================================================================
+
+    public void renderClickGuiBase(Object g, int mx, int my) {
+        GuiDraw.ensureGraphics(g);
+        if (this.searchBox != null) {
+            this.searchBox.visible = (this.openedModule == null);
         }
 
-        int y = 34;
-        switch (currentTab) {
-            case 0 -> buildElytraTab(leftX, rightX, colW, totalW, y);
-            case 1 -> buildMovementTab(leftX, rightX, colW, totalW, y);
-            case 2 -> buildFluidTab(leftX, rightX, colW, totalW, y);
-            case 3 -> buildDefenseTab(leftX, rightX, colW, totalW, y);
-            case 4 -> buildCombatTab(leftX, rightX, colW, totalW, y);
-            case 5 -> buildAuraTab(leftX, rightX, colW, totalW, y);
-            case 6 -> buildVisualTab(leftX, rightX, colW, totalW, y);
-            case 7 -> buildOtherTab(leftX, rightX, colW, totalW, y);
-            default -> buildElytraTab(leftX, rightX, colW, totalW, y);
+        boolean lmb = GuiDraw.isMouseDown(GLFW.GLFW_MOUSE_BUTTON_LEFT);
+        boolean rmb = GuiDraw.isMouseDown(GLFW.GLFW_MOUSE_BUTTON_RIGHT);
+        boolean lmbClick = lmb && !prevLmb;
+        boolean rmbClick = rmb && !prevRmb;
+
+        if (!lmb) {
+            if (draggingColIdx != -1) {
+                ModConfig.guiLayoutSaved = true;
+                ModConfig.save();
+            }
+            draggingColIdx = -1;
+            draggingSlider = null;
         }
 
-        int bottomY = this.height - 24;
-        Button safeBtn = Button.builder(
-                Component.literal("Без MW: " + (ModConfig.antiMovedWronglyEnabled ? "§aВКЛ" : "§7ВЫКЛ")),
-                b -> {
-                    ModConfig.antiMovedWronglyEnabled = !ModConfig.antiMovedWronglyEnabled;
-                    if (ModConfig.antiMovedWronglyEnabled) {
-                        if (BlinkState.active) BlinkState.flush(Minecraft.getInstance().player);
-                        AirFreezeState.disable();
-                        BedrockBreaker.reset();
-                        ModConfig.enforceAntiMovedWrongly();
-                        LavaSpoofState.reset();
-                    }
-                    ModConfig.save();
-                    this.rebuildWidgets();
-                }
-        ).bounds(leftX, bottomY, 116, 20).build();
-        safeBtn.setTooltip(Tooltip.create(Component.literal(
-                "Отключает и блокирует функции, которые могут писать «moved wrongly» в консоль сервера, и ограничивает скорость ракет до 33 бл/с."
-        )));
-        this.addRenderableWidget(safeBtn);
+        this.hoveredDesc = null;
+        this.hoveredBlocked = false;
 
-        Button grimBtn = Button.builder(
-                Component.literal("GrimAC: " + (ModConfig.grimAcModeEnabled ? "§aВКЛ" : "§7ВЫКЛ")),
-                b -> {
+        int accent = ModConfig.getGuiAccentArgb();
+        int accentTint = GuiDraw.withAlpha(accent, 0x3A);
+        int accentHover = GuiDraw.withAlpha(accent, 0x55);
+
+        // Тёмный полупрозрачный фон
+        GuiDraw.fill(g, 0, 0, this.width, this.height, BG_DIM);
+
+        // Верхняя панель
+        drawTopBar(g, mx, my, lmbClick && openedModule == null, accent);
+
+        // Колонки категорий
+        boolean interactCols = (openedModule == null);
+        if (draggingColIdx != -1 && lmb && interactCols) {
+            int nx = Math.max(2, Math.min(this.width - colW - 2, mx - dragOffX));
+            int ny = Math.max(TOP_BAR_H + 2, Math.min(this.height - BOTTOM_BAR_H - COL_HEADER_H - 2, my - dragOffY));
+            ModConfig.guiColX[draggingColIdx] = nx;
+            ModConfig.guiColY[draggingColIdx] = ny;
+        }
+
+        for (int i = 0; i < columns.size(); i++) {
+            drawCategoryColumn(g, i, columns.get(i), mx, my,
+                    interactCols && lmbClick, interactCols && rmbClick,
+                    accent, accentTint, accentHover);
+        }
+
+        // Если открыто окно настроек (Вариант 2) — обрабатываем клики в overlay, но сохраним lmb/rmb до TAIL
+        this.frameLmb = lmb;
+        this.frameLmbClick = lmbClick;
+        this.frameRmbClick = rmbClick;
+    }
+
+    private boolean frameLmb = false;
+    private boolean frameLmbClick = false;
+    private boolean frameRmbClick = false;
+
+    public void renderClickGuiOverlay(Object g, int mx, int my) {
+        GuiDraw.ensureGraphics(g);
+        int accent = ModConfig.getGuiAccentArgb();
+
+        if (this.openedModule != null) {
+            drawSettingsModal(g, this.openedModule, mx, my, frameLmb, frameLmbClick, accent);
+        }
+
+        // Нижняя строка статуса / подсказок
+        int by = this.height - BOTTOM_BAR_H;
+        GuiDraw.fill(g, 0, by, this.width, this.height, TOP_BAR_BG);
+        GuiDraw.fill(g, 0, by, this.width, by + 1, GuiDraw.withAlpha(accent, 0xB0));
+
+        String footerText;
+        int footerColor = TEXT_MAIN;
+        if (this.hoveredDesc != null) {
+            if (this.hoveredBlocked) {
+                String reason = ModConfig.grimAcModeEnabled ? "[Блок: GrimAC] " : "[Блок: Без MW] ";
+                footerText = reason + this.hoveredDesc;
+                footerColor = 0xFFFF8A9B;
+            } else {
+                footerText = this.hoveredDesc;
+            }
+        } else if (this.openedModule != null) {
+            footerText = "Настройки: " + this.openedModule.name + "  |  Esc или «Назад» — вернуться к колонкам";
+            footerColor = TEXT_MUTED;
+        } else {
+            footerText = "ЛКМ — вкл/выкл  •  ПКМ (или ⚙) — настройки  •  Заголовок: перетащить / ПКМ свернуть  •  Активно: "
+                    + ModConfig.countActiveFeatures();
+            footerColor = TEXT_MUTED;
+        }
+        GuiDraw.text(g, this.font, GuiDraw.trimToWidth(this.font, footerText, this.width - 16), 8, by + 7, footerColor);
+
+        prevLmb = frameLmb;
+        prevRmb = GuiDraw.isMouseDown(GLFW.GLFW_MOUSE_BUTTON_RIGHT);
+    }
+
+    private void drawTopBar(Object g, int mx, int my, boolean click, int accent) {
+        GuiDraw.fill(g, 0, 0, this.width, TOP_BAR_H, TOP_BAR_BG);
+        GuiDraw.fill(g, 0, TOP_BAR_H - 1, this.width, TOP_BAR_H, GuiDraw.withAlpha(accent, 0xCC));
+
+        int x = (this.searchBox != null ? this.searchBox.getX() + this.searchBox.getWidth() + 8 : 130);
+        int y = 5;
+        int h = 16;
+
+        // GrimAC
+        x = drawChip(g, x, y, h, "GrimAC", ModConfig.grimAcModeEnabled, accent, mx, my, click,
+                "Режим обхода GrimAC: активирует MoveFix, JumpFix, GCD, легитный SafeWalk/W-tap и безопасные модули.",
+                () -> {
                     ModConfig.grimAcModeEnabled = !ModConfig.grimAcModeEnabled;
                     if (ModConfig.grimAcModeEnabled) {
                         if (BlinkState.active) BlinkState.flush(Minecraft.getInstance().player);
@@ -91,926 +257,940 @@ public class ConfigScreen extends Screen {
                         LavaSpoofState.reset();
                     }
                     ModConfig.save();
-                    this.rebuildWidgets();
-                }
-        ).bounds(leftX + 120, bottomY, 112, 20).build();
-        grimBtn.setTooltip(Tooltip.create(Component.literal(
-                "Режим обхода GrimAC: отключает несовместимые с симуляцией функции, переводит SafeWalk на легитный Shift, Super Knockback на W-tap и защищает Gui Move."
-        )));
-        this.addRenderableWidget(grimBtn);
-
-        this.addRenderableWidget(
-                Button.builder(CommonComponents.GUI_DONE, b -> this.onClose())
-                        .bounds(leftX + 236, bottomY, 80, 20)
-                        .build()
-        );
-    }
-
-    private void buildElytraTab(int leftX, int rightX, int colW, int totalW, int y) {
-        addToggle(leftX, y, colW, "Взлёт в лаве",
-                "Раскрытие элитр в глубине лавы через пакетный VClip и поиск воздуха (обход MC-305535).",
-                true, () -> ModConfig.lavaSpoofEnabled, () -> ModConfig.lavaSpoofEnabled = !ModConfig.lavaSpoofEnabled);
-
-        addToggle(rightX, y, colW, "С воды/лавы",
-                "Нажмите ПКМ фейерверком в воде или лаве — персонаж сам вынырнет, раскроет элитры и запустит ракету.",
-                true, () -> ModConfig.surfaceTakeoffEnabled, () -> ModConfig.surfaceTakeoffEnabled = !ModConfig.surfaceTakeoffEnabled);
-
-        Button holdBtn = Button.builder(
-                Component.literal("Задержка: " + ModConfig.holdTicks + " тик(а)"),
-                b -> {
-                    ModConfig.cycleHoldTicks();
-                    b.setMessage(Component.literal("Задержка: " + ModConfig.holdTicks + " тик(а)"));
-                    ModConfig.save();
-                }
-        ).bounds(leftX, y + 21, colW, 20).build();
-        holdBtn.active = !isRiskyBlocked();
-        holdBtn.setTooltip(buildTooltip(
-                "Время удержания позиции в воздухе при подмене пакетов. Увеличьте до 4–5 при высоком пинге.",
-                isRiskyBlocked()
-        ));
-        this.addRenderableWidget(holdBtn);
-
-        addToggle(rightX, y + 21, colW, "С земли (2xПрыж)",
-                "Нажмите пробел 2 раза подряд на земле — взлёт с места и автозапуск фейерверка из руки.",
-                true, () -> ModConfig.groundTakeoffEnabled, () -> ModConfig.groundTakeoffEnabled = !ModConfig.groundTakeoffEnabled);
-
-        addToggle(leftX, y + 42, colW, "Автораскрытие",
-                "Раскрывает элитры в последний безопасный момент перед землёй (при необходимости само меняет нагрудник на элитры).",
-                false, () -> ModConfig.autoDeployEnabled, () -> ModConfig.autoDeployEnabled = !ModConfig.autoDeployEnabled);
-
-        addToggle(rightX, y + 42, colW, "Тормоз (Shift)",
-                "При зажатии Shift в полёте плавно тормозит до зависания (работает даже во время фейерверка).",
-                true, () -> ModConfig.airBrakeEnabled, () -> ModConfig.airBrakeEnabled = !ModConfig.airBrakeEnabled);
-
-        IntSlider ctrlSlider = new IntSlider(
-                rightX, y + 63, colW, 20, 10, 60,
-                () -> ModConfig.elytraControlSpeedBps,
-                v -> ModConfig.elytraControlSpeedBps = v,
-                v -> "Полёт: " + v + " бл/с",
-                "Скорость свободного полёта в режиме «Контроль полёта» (10–60 бл/с).",
-                isRiskyBlocked()
-        );
-        ctrlSlider.active = ModConfig.elytraControlEnabled && !isRiskyBlocked();
-        addToggleWithChild(leftX, y + 63, colW, "Контроль полёта",
-                "Свободный полёт на элитрах (WASD + Пробел/Shift) без падения и без траты фейерверков.",
-                true, () -> ModConfig.elytraControlEnabled, () -> ModConfig.elytraControlEnabled = !ModConfig.elytraControlEnabled, ctrlSlider);
-        this.addRenderableWidget(ctrlSlider);
-
-        addToggle(leftX, y + 84, colW, "Элитры-прыжки",
-                "Зажмите пробел для быстрого разгона под скрытым оптимальным углом (камера вверх/вниз свободна, влево/вправо меняет курс).",
-                false, () -> ModConfig.elytraBounceEnabled, () -> ModConfig.elytraBounceEnabled = !ModConfig.elytraBounceEnabled);
-
-        addToggle(rightX, y + 84, colW, "Авто-ракета",
-                "Сам запускает фейерверк из руки во время полёта, когда скорость падает ниже порога.",
-                false, () -> ModConfig.autoBoostEnabled, () -> ModConfig.autoBoostEnabled = !ModConfig.autoBoostEnabled);
-
-        addToggle(leftX, y + 105, colW, "Анти-удар стен",
-                "Гасит скорость в последний момент перед столкновением со стеной, спасая от урона.",
-                false, () -> ModConfig.noKineticDamageEnabled, () -> ModConfig.noKineticDamageEnabled = !ModConfig.noKineticDamageEnabled);
-
-        addToggle(rightX, y + 105, colW, "Авто-броня",
-                "Надевает элитры при повторном прыжке в воздухе и возвращает нагрудник после приземления.",
-                false, () -> ModConfig.autoElytraSwapEnabled, () -> ModConfig.autoElytraSwapEnabled = !ModConfig.autoElytraSwapEnabled);
-
-        IntSlider pitchSlider = new IntSlider(
-                rightX, y + 126, colW, 20, -45, 45,
-                () -> ModConfig.pitchLockAngle,
-                v -> ModConfig.pitchLockAngle = v,
-                v -> "Угол: " + v + "°",
-                "Фиксированный угол наклона камеры в полёте (-45° вверх .. +45° вниз).",
-                false
-        );
-        pitchSlider.active = ModConfig.pitchLockEnabled;
-        addToggleWithChild(leftX, y + 126, colW, "Фикс угла",
-                "Блокирует вертикальный угол камеры на заданном значении для ровных дальних перелётов.",
-                false, () -> ModConfig.pitchLockEnabled, () -> ModConfig.pitchLockEnabled = !ModConfig.pitchLockEnabled, pitchSlider);
-        this.addRenderableWidget(pitchSlider);
-
-        addToggle(leftX, y + 147, colW, "Элитры-угол (Pitch40)",
-                "Автоматически меняет угол (+38° / -42°) для бесконечного полёта без фейерверков. Зажмите Shift, чтобы снизиться.",
-                false, () -> ModConfig.elytraPitchEnabled, () -> ModConfig.elytraPitchEnabled = !ModConfig.elytraPitchEnabled);
-
-        addToggle(rightX, y + 147, colW, "ElytraRecast (Grim)",
-                "Grim-совместимое авто-перераскрытие элитр при удержании пробела (без спуфа координат).",
-                false, () -> ModConfig.elytraRecastEnabled, () -> ModConfig.elytraRecastEnabled = !ModConfig.elytraRecastEnabled);
-
-        int toggleW = 114;
-        FireworkSpeedSlider fwSlider = new FireworkSpeedSlider(leftX + toggleW + 4, y + 168, totalW - toggleW - 4, 20);
-        fwSlider.active = ModConfig.uncapFireworkSpeed && !ModConfig.grimAcModeEnabled;
-        addToggleWithChild(leftX, y + 168, toggleW, "Ракеты",
-                "Своя скорость фейерверков: ускорение выше 33 бл/с или замедление (5–32 бл/с) для удобной стройки.",
-                false, () -> ModConfig.uncapFireworkSpeed, () -> ModConfig.uncapFireworkSpeed = !ModConfig.uncapFireworkSpeed, fwSlider);
-        this.addRenderableWidget(fwSlider);
-    }
-
-    private void buildMovementTab(int leftX, int rightX, int colW, int totalW, int y) {
-        addToggle(leftX, y, colW, "Всегда спринт",
-                "Автоматически включает бег при движении вперёд без двойного W и Ctrl.",
-                false, () -> ModConfig.alwaysSprintEnabled, () -> ModConfig.alwaysSprintEnabled = !ModConfig.alwaysSprintEnabled);
-
-        addToggle(rightX, y, colW, "Прыжок без кд",
-                "Убирает ванильную паузу между прыжками при удержании пробела (NoJumpDelay).",
-                false, () -> ModConfig.noJumpDelayEnabled, () -> ModConfig.noJumpDelayEnabled = !ModConfig.noJumpDelayEnabled);
-
-        addToggle(leftX, y + 22, colW, "SafeWalk",
-                "Не даёт сорваться с края блока. В режиме GrimAC автоматически зажимает настоящий Shift на краю.",
-                false, () -> ModConfig.safeWalkEnabled, () -> ModConfig.safeWalkEnabled = !ModConfig.safeWalkEnabled);
-
-        addToggle(rightX, y + 22, colW, "Быстр. присед",
-                "Позволяет двигаться на Shift со скоростью обычной ходьбы.",
-                true, () -> ModConfig.fastSneakEnabled, () -> ModConfig.fastSneakEnabled = !ModConfig.fastSneakEnabled);
-
-        addToggle(leftX, y + 44, colW, "Быстр. лестницы",
-                "Ускоряет подъём по лестницам, лианам и лесам и позволяет зависать на них без Shift.",
-                true, () -> ModConfig.fastClimbEnabled, () -> ModConfig.fastClimbEnabled = !ModConfig.fastClimbEnabled);
-
-        addToggle(rightX, y + 44, colW, "Контр. воздуха",
-                "Убирает инерцию в прыжке — мгновенный разворот и точная остановка в воздухе (Air Strafe).",
-                true, () -> ModConfig.airStrafeEnabled, () -> ModConfig.airStrafeEnabled = !ModConfig.airStrafeEnabled);
-
-        addToggle(leftX, y + 66, colW, "Паук (стены)",
-                "Позволяет забираться по любым вертикальным стенам, просто идя в них (Spider).",
-                true, () -> ModConfig.spiderEnabled, () -> ModConfig.spiderEnabled = !ModConfig.spiderEnabled);
-
-        addToggle(rightX, y + 66, colW, "Быстр. спуск",
-                "Плавно притягивает к земле при сходе со ступенек и склонов без потери спринта.",
-                true, () -> ModConfig.reverseStepEnabled, () -> ModConfig.reverseStepEnabled = !ModConfig.reverseStepEnabled);
-
-        addToggle(leftX, y + 88, colW, "Паркур",
-                "Автоматически нажимает пробел на самом последнем пикселе края блока.",
-                false, () -> ModConfig.parkourEnabled, () -> ModConfig.parkourEnabled = !ModConfig.parkourEnabled);
-
-        addToggle(rightX, y + 88, colW, "Gui Move",
-                "Позволяет ходить, прыгать, бегать и крутить камеру стрелками при открытом инвентаре/сундуке (не мешает чату и полям ввода).",
-                false, () -> ModConfig.guiMoveEnabled, () -> ModConfig.guiMoveEnabled = !ModConfig.guiMoveEnabled);
-
-        IntSlider stepSlider = new IntSlider(
-                rightX, y + 112, colW, 20, 10, 20,
-                () -> ModConfig.stepHeightTenths,
-                v -> ModConfig.stepHeightTenths = v,
-                v -> String.format("Шаг: %.1f бл.", v / 10.0),
-                "Максимальная высота блока для плавного автоматического шага без прыжка (1.0–2.0 блока).",
-                isRiskyBlocked()
-        );
-        stepSlider.active = ModConfig.stepEnabled && !isRiskyBlocked();
-        addToggleWithChild(leftX, y + 112, colW, "Авто-шаг (Step)",
-                "Плавно заходит на блоки без нажатия пробела и без потери спринта.",
-                true, () -> ModConfig.stepEnabled, () -> ModConfig.stepEnabled = !ModConfig.stepEnabled, stepSlider);
-        this.addRenderableWidget(stepSlider);
-
-        IntSlider jumpSlider = new IntSlider(
-                rightX, y + 134, colW, 20, 100, 250,
-                () -> ModConfig.highJumpPercent,
-                v -> ModConfig.highJumpPercent = v,
-                v -> String.format("Прыжок: %.2fx", v / 100.0),
-                "Множитель высоты обычного прыжка (1.0x–2.5x).",
-                isRiskyBlocked()
-        );
-        jumpSlider.active = ModConfig.highJumpEnabled && !isRiskyBlocked();
-        addToggleWithChild(leftX, y + 134, colW, "Высокий прыжок",
-                "Увеличивает высоту прыжка, чтобы перепрыгивать заборы и уступы.",
-                true, () -> ModConfig.highJumpEnabled, () -> ModConfig.highJumpEnabled = !ModConfig.highJumpEnabled, jumpSlider);
-        this.addRenderableWidget(jumpSlider);
-
-        boolean freezeBlocked = isRiskyBlocked();
-        Button freezeBtn = Button.builder(formatToggle("Зависание (Air Freeze)", AirFreezeState.active), b -> {
-            AirFreezeState.toggle(Minecraft.getInstance().player);
-            b.setMessage(formatToggle("Зависание (Air Freeze)", AirFreezeState.active));
-        }).bounds(leftX, y + 156, totalW, 20).build();
-        freezeBtn.active = !freezeBlocked;
-        freezeBtn.setTooltip(buildTooltip(
-                "Замораживает пакеты движения и удерживает в воздухе (удобно над лавой/бездной). Также работает по клавише и команде .freeze.",
-                freezeBlocked
-        ));
-        this.addRenderableWidget(freezeBtn);
-
-        addToggle(leftX, y + 178, colW, "GrimScaffold",
-                "Автоматически подставляет блоки под ноги из хотбара (с поддержкой GrimAirPlace).",
-                false, () -> ModConfig.grimScaffoldEnabled, () -> ModConfig.grimScaffoldEnabled = !ModConfig.grimScaffoldEnabled);
-
-        addToggle(rightX, y + 178, colW, "GrimAirPlace",
-                "Позволяет ставить блоки в воздухе по ПКМ на серверах с GrimAC (через Offhand Swap).",
-                false, () -> ModConfig.grimAirPlaceEnabled, () -> ModConfig.grimAirPlaceEnabled = !ModConfig.grimAirPlaceEnabled);
-    }
-
-    private void buildFluidTab(int leftX, int rightX, int colW, int totalW, int y) {
-        addToggle(leftX, y, colW, "Быстр. плавание",
-                "Автоматически включает быстрое плавание (позу дельфина) при движении вперёд в воде.",
-                false, () -> ModConfig.autoFastSwimEnabled, () -> ModConfig.autoFastSwimEnabled = !ModConfig.autoFastSwimEnabled);
-
-        addToggle(rightX, y, colW, "Быстр. погруж.",
-                "Ускоряет погружение ко дну воды и лавы при зажатии Shift.",
-                true, () -> ModConfig.fastSinkEnabled, () -> ModConfig.fastSinkEnabled = !ModConfig.fastSinkEnabled);
-
-        addToggle(leftX, y + 24, colW, "Ходьба по воде",
-                "Позволяет ходить и бегать по поверхности воды и лавы (Shift — нырнуть внутрь).",
-                true, () -> ModConfig.jesusEnabled, () -> ModConfig.jesusEnabled = !ModConfig.jesusEnabled);
-
-        addToggle(rightX, y + 24, colW, "Нет течения",
-                "Отключает снос персонажа потоками воды и лавы.",
-                true, () -> ModConfig.noFluidPushEnabled, () -> ModConfig.noFluidPushEnabled = !ModConfig.noFluidPushEnabled);
-
-        IntSlider fluidSlider = new IntSlider(
-                rightX, y + 48, colW, 20, 100, 300,
-                () -> ModConfig.fluidSpeedPercent,
-                v -> ModConfig.fluidSpeedPercent = v,
-                v -> String.format("Скорость: %.1fx", v / 100.0),
-                "Множитель скорости плавания в воде и лаве (1.0x–3.0x).",
-                isRiskyBlocked()
-        );
-        fluidSlider.active = ModConfig.fluidSpeedEnabled && !isRiskyBlocked();
-        addToggleWithChild(leftX, y + 48, colW, "Ускор. в жидкостях",
-                "Увеличивает скорость плавания в воде и лаве.",
-                true, () -> ModConfig.fluidSpeedEnabled, () -> ModConfig.fluidSpeedEnabled = !ModConfig.fluidSpeedEnabled, fluidSlider);
-        this.addRenderableWidget(fluidSlider);
-
-        addToggle(leftX, y + 72, totalW, "Тягун на суше (Water-Dip)",
-                "При отпускании трезубца с Тягуном на суше пакетно ныряет в ближайшую воду (до 18 бл.) и запускает рывок.",
-                true, () -> ModConfig.waterDipRiptideEnabled, () -> ModConfig.waterDipRiptideEnabled = !ModConfig.waterDipRiptideEnabled);
-    }
-
-    private void buildDefenseTab(int leftX, int rightX, int colW, int totalW, int y) {
-        addToggle(leftX, y, colW, "Нет голода",
-                "Убирает трату сытости при беге и прыжках. Безопасен для приземления на элитрах.",
-                false, () -> ModConfig.noHungerEnabled, () -> ModConfig.noHungerEnabled = !ModConfig.noHungerEnabled);
-
-        addToggle(rightX, y, colW, "Нет коллизии",
-                "Отключает выталкивание от мобов и других игроков — вас невозможно сдвинуть.",
-                false, () -> ModConfig.noCollisionEnabled, () -> ModConfig.noCollisionEnabled = !ModConfig.noCollisionEnabled);
-
-        addToggle(leftX, y + 24, colW, "Без ур. падения",
-                "Отменяет урон от падения с высоты с помощью пакетного сброса (NoFall).",
-                false, () -> ModConfig.noFallEnabled, () -> ModConfig.noFallEnabled = !ModConfig.noFallEnabled);
-
-        addToggle(rightX, y + 24, colW, "NoSlow",
-                "Убирает замедление при еде, луке и в паутине. В режиме GrimAC автоматически использует DutyCycle и Web Bypass.",
-                false, () -> ModConfig.noSlowEnabled, () -> ModConfig.noSlowEnabled = !ModConfig.noSlowEnabled);
-
-        addToggle(leftX, y + 48, colW, "Нет скольжения",
-                "Убирает скольжение на обычном, плотном и синем льду (No Slip).",
-                false, () -> ModConfig.noSlipEnabled, () -> ModConfig.noSlipEnabled = !ModConfig.noSlipEnabled);
-
-        addToggle(rightX, y + 48, colW, "Анти-АФК",
-                "Раз в минуту слегка поворачивает камеру и прыгает на месте, чтобы не кикало за АФК.",
-                false, () -> ModConfig.antiAfkEnabled, () -> ModConfig.antiAfkEnabled = !ModConfig.antiAfkEnabled);
-
-        IntSlider velSlider = new IntSlider(
-                rightX, y + 72, colW, 20, 0, 100,
-                () -> ModConfig.velocityPercent,
-                v -> ModConfig.velocityPercent = v,
-                v -> "Откидывание: " + v + "%",
-                "Сколько процентов откидывания оставлять (0% — полное отключение).",
-                ModConfig.grimAcModeEnabled
-        );
-        velSlider.active = ModConfig.antiVelocityEnabled && !ModConfig.grimAcModeEnabled;
-        addToggleWithChild(leftX, y + 72, colW, "Анти-откид.",
-                "Уменьшает или полностью отменяет откидывание от ударов мобов и взрывов.",
-                false, () -> ModConfig.antiVelocityEnabled, () -> ModConfig.antiVelocityEnabled = !ModConfig.antiVelocityEnabled, velSlider);
-        this.addRenderableWidget(velSlider);
-
-        addToggle(leftX, y + 96, totalW, "Защита друзей от ударов (" + ModConfig.getFriends().size() + ")",
-                "Блокирует случайные удары по друзьям (.friend add/remove/list <ник>).",
-                false, () -> ModConfig.friendProtectEnabled, () -> ModConfig.friendProtectEnabled = !ModConfig.friendProtectEnabled);
-
-        addToggle(leftX, y + 120, colW, "Радар игроков",
-                "Оповещает в чат и звуком о каждом игроке, вошедшем в зону прорисовки (с координатами и дистанцией).",
-                false, () -> ModConfig.visualRangeNotifierEnabled, () -> ModConfig.visualRangeNotifierEnabled = !ModConfig.visualRangeNotifierEnabled);
-
-        addToggle(rightX, y + 120, colW, "NoRotate",
-                "Не даёт серверу резко дёргать вашу камеру при телепортах и откатах (безопасно для GrimAC).",
-                false, () -> ModConfig.noRotateEnabled, () -> ModConfig.noRotateEnabled = !ModConfig.noRotateEnabled);
-
-        IntSlider totemSlider = new IntSlider(
-                rightX, y + 142, colW, 20, 4, 20,
-                () -> ModConfig.autoTotemHealth,
-                v -> ModConfig.autoTotemHealth = v,
-                v -> "Тотем ХП: <=" + v,
-                "Порог здоровья (4–20), ниже которого тотем автоматически ставится в левую руку.",
-                false
-        );
-        totemSlider.active = ModConfig.autoTotemEnabled;
-        addToggleWithChild(leftX, y + 142, colW, "AutoTotem",
-                "Автоматически кладёт тотем бессмертия в левую руку при низком ХП, падении или пустой левой руке.",
-                false, () -> ModConfig.autoTotemEnabled, () -> ModConfig.autoTotemEnabled = !ModConfig.autoTotemEnabled, totemSlider);
-        this.addRenderableWidget(totemSlider);
-
-        IntSlider logSlider = new IntSlider(
-                rightX, y + 164, colW, 20, 2, 18,
-                () -> ModConfig.autoLogHealth,
-                v -> ModConfig.autoLogHealth = v,
-                v -> "Выход ХП: <=" + v,
-                "Порог здоровья (2–18) для мгновенного выхода с сервера (AutoLog).",
-                false
-        );
-        logSlider.active = ModConfig.autoLogEnabled;
-        addToggleWithChild(leftX, y + 164, colW, "AutoLog",
-                "Мгновенно отключает от сервера при падении здоровья до порога (после выхода сам отключается).",
-                false, () -> ModConfig.autoLogEnabled, () -> ModConfig.autoLogEnabled = !ModConfig.autoLogEnabled, logSlider);
-        this.addRenderableWidget(logSlider);
-    }
-
-    private void buildCombatTab(int leftX, int rightX, int colW, int totalW, int y) {
-        addToggle(leftX, y, colW, "Пакет-криты",
-                "Критические удары (1.5x) с места без прыжка через микро-сдвиг 0.0625. Работает даже на бегу.",
-                false, () -> ModConfig.packetCriticalsEnabled, () -> ModConfig.packetCriticalsEnabled = !ModConfig.packetCriticalsEnabled);
-
-        addToggle(rightX, y, colW, "Супер-откид",
-                "Максимальный откид с каждого удара. В режиме GrimAC автоматически переходит на легитный W-tap.",
-                false, () -> ModConfig.superKnockbackEnabled, () -> ModConfig.superKnockbackEnabled = !ModConfig.superKnockbackEnabled);
-
-        IntSlider maceSlider = new IntSlider(
-                rightX, y + 24, colW, 20, 5, 19,
-                () -> ModConfig.maceSmashHeight,
-                v -> ModConfig.maceSmashHeight = v,
-                v -> "Булава: " + v + " бл.",
-                "Высота пакетного скачка вверх для удара булавой с ровной земли (5–19 блоков).",
-                isRiskyBlocked()
-        );
-        maceSlider.active = ModConfig.maceSmashEnabled && !isRiskyBlocked();
-        addToggleWithChild(leftX, y + 24, colW, "Удар булавой",
-                "Симулирует падение с высоты перед ударом булавой (нужен свободный воздух над головой).",
-                true, () -> ModConfig.maceSmashEnabled, () -> ModConfig.maceSmashEnabled = !ModConfig.maceSmashEnabled, maceSlider);
-        this.addRenderableWidget(maceSlider);
-
-        IntSlider tpHitSlider = new IntSlider(
-                rightX, y + 48, colW, 20, 5, 16,
-                () -> ModConfig.tpHitRange,
-                v -> ModConfig.tpHitRange = v,
-                v -> "Дальн.: " + v + " бл.",
-                "Максимальная дальность удара по мобам/игрокам и клика по рычагам/кнопкам (5–16 блоков).",
-                isRiskyBlocked()
-        );
-        tpHitSlider.active = ModConfig.tpHitEnabled && !isRiskyBlocked();
-        addToggleWithChild(leftX, y + 48, colW, "TP-Hit (рука)",
-                "Удар по мобам/игрокам и клик по кнопкам/рычагам/дверям до 16 блоков пакетным прыжком туда-обратно за 1 тик.",
-                true, () -> ModConfig.tpHitEnabled, () -> ModConfig.tpHitEnabled = !ModConfig.tpHitEnabled, tpHitSlider);
-        this.addRenderableWidget(tpHitSlider);
-
-        IntSlider bombSlider = new IntSlider(
-                rightX, y + 72, colW, 20, 1, 10,
-                () -> ModConfig.bowPearlBombPower,
-                v -> ModConfig.bowPearlBombPower = v,
-                v -> "Сила: " + v + "/10",
-                "Сила пакетного рывка для стрел, трезубцев и эндер-жемчуга (1–10). Чем выше — тем больше урон и дальность.",
-                isRiskyBlocked()
-        );
-        bombSlider.active = ModConfig.bowPearlBombEnabled && !isRiskyBlocked();
-        addToggleWithChild(leftX, y + 72, colW, "Bow/Pearl Bomb",
-                "Добавляет пакетный рывок в момент выстрела из лука/трезубца (огромный урон) или броска жемчуга (дальность 2–3x).",
-                true, () -> ModConfig.bowPearlBombEnabled, () -> ModConfig.bowPearlBombEnabled = !ModConfig.bowPearlBombEnabled, bombSlider);
-        this.addRenderableWidget(bombSlider);
-
-        addToggle(leftX, y + 96, colW, "Ломатель щитов",
-                "Если цель держит щит, на 1 тик скрыто подставляет топор из хотбара и возвращает слот.",
-                false, () -> ModConfig.shieldBreakerEnabled, () -> ModConfig.shieldBreakerEnabled = !ModConfig.shieldBreakerEnabled);
-
-        addToggle(rightX, y + 96, colW, "Свап на удар",
-                "При ударе на 1 тик скрыто подставляет булаву с Пробиванием или меч с Заговором огня из хотбара.",
-                false, () -> ModConfig.breachSwapEnabled, () -> ModConfig.breachSwapEnabled = !ModConfig.breachSwapEnabled);
-
-        addToggle(leftX, y + 120, colW, "Авто-добыча",
-                "При добивании мобов на 1 тик скрыто подставляет меч с Добычей из хотбара.",
-                false, () -> ModConfig.autoLootingEnabled, () -> ModConfig.autoLootingEnabled = !ModConfig.autoLootingEnabled);
-
-        boolean blinkBlocked = isRiskyBlocked();
-        Button blinkBtn = Button.builder(formatToggle("Блинк (Blink)", BlinkState.active), b -> {
-            BlinkState.toggle(Minecraft.getInstance().player);
-            b.setMessage(formatToggle("Блинк (Blink)", BlinkState.active));
-        }).bounds(rightX, y + 120, colW, 20).build();
-        blinkBtn.active = !blinkBlocked;
-        blinkBtn.setTooltip(buildTooltip(
-                "Замораживает пакеты движения до выключения (также работает по клавише в Управлении и команде .blink).",
-                blinkBlocked
-        ));
-        this.addRenderableWidget(blinkBtn);
-
-        Button desyncBtn = Button.builder(Component.literal("HitboxDesync (угол блока)"), b -> {
-            NamiModules.performHitboxDesync(Minecraft.getInstance().player);
-            this.onClose();
-        }).bounds(leftX, y + 144, totalW, 20).build();
-        desyncBtn.setTooltip(Tooltip.create(Component.literal(
-                "Одноразовое микро-смещение хитбокса на угол блока (полезно в PvP). Также работает командой .desync."
-        )));
-        this.addRenderableWidget(desyncBtn);
-    }
-
-    private void buildAuraTab(int leftX, int rightX, int colW, int totalW, int y) {
-        addToggle(leftX, y, totalW, "KillAura (Nami)",
-                "Автоматическая атака целей со скрытыми серверными поворотами под GrimAC (клавиша в Управлении или команда .aura).",
-                false, () -> ModConfig.auraEnabled, () -> {
-                    ModConfig.auraEnabled = !ModConfig.auraEnabled;
-                    if (!ModConfig.auraEnabled) KillAura.reset();
                 });
 
-        IntSlider rangeSlider = new IntSlider(
-                leftX, y + 24, colW, 20, 10, 60,
-                () -> ModConfig.auraRangeTenths,
-                v -> ModConfig.auraRangeTenths = v,
-                v -> String.format("Дистанция: %.1f бл.", v / 10.0),
-                "Дальность атаки KillAura (1.0–6.0 блоков). Для GrimAC рекомендуется 3.0 бл.",
-                false
-        );
-        this.addRenderableWidget(rangeSlider);
-
-        IntSlider delaySlider = new IntSlider(
-                rightX, y + 24, colW, 20, 0, 100,
-                () -> ModConfig.auraDelayPercent,
-                v -> ModConfig.auraDelayPercent = v,
-                v -> "Заряд удара: " + v + "%",
-                "Минимальный процент заряда атаки перед ударом (рекомендуется 92%).",
-                false
-        );
-        this.addRenderableWidget(delaySlider);
-
-        String[] targetNames = {"Игроки+Мобы", "Только игроки", "Только мобы", "Все живые"};
-        Button targetBtn = Button.builder(
-                Component.literal("Цели: " + targetNames[ModConfig.clamp(ModConfig.auraTargetMode, 0, 3)]),
-                b -> {
-                    ModConfig.auraTargetMode = (ModConfig.auraTargetMode + 1) % 4;
-                    b.setMessage(Component.literal("Цели: " + targetNames[ModConfig.auraTargetMode]));
-                    ModConfig.save();
-                }
-        ).bounds(leftX, y + 48, colW, 20).build();
-        targetBtn.setTooltip(Tooltip.create(Component.literal("Кого атакует KillAura (друзья всегда защищены при включённой Защите друзей).")));
-        this.addRenderableWidget(targetBtn);
-
-        String[] sortNames = {"Ближайший", "Мин. ХП", "По прицелу"};
-        Button sortBtn = Button.builder(
-                Component.literal("Сорт.: " + sortNames[ModConfig.clamp(ModConfig.auraSortMode, 0, 2)]),
-                b -> {
-                    ModConfig.auraSortMode = (ModConfig.auraSortMode + 1) % 3;
-                    b.setMessage(Component.literal("Сорт.: " + sortNames[ModConfig.auraSortMode]));
-                    ModConfig.save();
-                }
-        ).bounds(rightX, y + 48, colW, 20).build();
-        sortBtn.setTooltip(Tooltip.create(Component.literal("Приоритет выбора цели.")));
-        this.addRenderableWidget(sortBtn);
-
-        String[] rotNames = {"Silent (скрытно)", "Hold (держать)", "Выкл"};
-        Button rotBtn = Button.builder(
-                Component.literal("Поворот: " + rotNames[ModConfig.clamp(ModConfig.auraRotateMode, 0, 2)]),
-                b -> {
-                    ModConfig.auraRotateMode = (ModConfig.auraRotateMode + 1) % 3;
-                    b.setMessage(Component.literal("Поворот: " + rotNames[ModConfig.auraRotateMode]));
-                    ModConfig.save();
-                }
-        ).bounds(leftX, y + 72, colW, 20).build();
-        rotBtn.setTooltip(Tooltip.create(Component.literal("Silent — скрытый серверный поворот без тряски камеры; Hold — удерживает прицел на цели.")));
-        this.addRenderableWidget(rotBtn);
-
-        String[] swapNames = {"Выкл", "С оружием", "Обычный", "Silent"};
-        Button swapBtn = Button.builder(
-                Component.literal("Оружие: " + swapNames[ModConfig.clamp(ModConfig.auraSwapMode, 0, 3)]),
-                b -> {
-                    ModConfig.auraSwapMode = (ModConfig.auraSwapMode + 1) % 4;
-                    b.setMessage(Component.literal("Оружие: " + swapNames[ModConfig.auraSwapMode]));
-                    ModConfig.save();
-                }
-        ).bounds(rightX, y + 72, colW, 20).build();
-        swapBtn.setTooltip(Tooltip.create(Component.literal("С оружием — бьёт только с мечом/топором/булавой в руке; Обычный/Silent — сам берёт лучшее оружие из хотбара.")));
-        this.addRenderableWidget(swapBtn);
-
-        String[] sprintNames = {"Выкл", "Пакетный"};
-        Button sprintBtn = Button.builder(
-                Component.literal("Стоп спринт: " + sprintNames[ModConfig.clamp(ModConfig.auraSprintMode, 0, 1)]),
-                b -> {
-                    ModConfig.auraSprintMode = (ModConfig.auraSprintMode + 1) % 2;
-                    b.setMessage(Component.literal("Стоп спринт: " + sprintNames[ModConfig.auraSprintMode]));
-                    ModConfig.save();
-                }
-        ).bounds(leftX, y + 96, colW, 20).build();
-        sprintBtn.setTooltip(Tooltip.create(Component.literal("Пакетно сбрасывает спринт перед ударом (W-tap).")));
-        this.addRenderableWidget(sprintBtn);
-
-        addToggle(rightX, y + 96, colW, "StanceAbuse",
-                "Проверяет альтернативные высоты глаз (1.62/1.27/0.40) для более точного доставания цели под GrimAC.",
-                false, () -> ModConfig.auraStanceAbuse, () -> ModConfig.auraStanceAbuse = !ModConfig.auraStanceAbuse);
-
-        addToggle(leftX, y + 120, colW, "Multitask",
-                "Разрешает бить цель, пока вы едите или используете предмет в левой руке.",
-                false, () -> ModConfig.auraMultitask, () -> ModConfig.auraMultitask = !ModConfig.auraMultitask);
-
-        addToggle(rightX, y + 120, colW, "Взмах (Swing)",
-                "Отправлять анимацию взмаха рукой при ударе.",
-                false, () -> ModConfig.auraSwing, () -> ModConfig.auraSwing = !ModConfig.auraSwing);
-    }
-
-    private void buildVisualTab(int leftX, int rightX, int colW, int totalW, int y) {
-        IntSlider followSlider = new IntSlider(
-                rightX, y, colW, 20, 15, 180,
-                () -> ModConfig.freeCamFollowAngle,
-                v -> ModConfig.freeCamFollowAngle = v,
-                v -> v >= 180 ? "Поворот: 360° (выкл)" : "Поворот: >" + v + "°",
-                "Угол отклонения камеры в 3-м лице, при котором голова (и вверх/вниз) и тело начинают поворачиваться за камерой. 360° — полный свободный обзор.",
-                false
-        );
-        followSlider.active = ModConfig.freeThirdPersonEnabled;
-        addToggleWithChild(leftX, y, colW, "3-е лицо (своб.)",
-                "Свободная камера от 3-го лица; WASD идёт относительно камеры, а при отклонении выше порога голова и тело поворачиваются за ней.",
-                false, () -> ModConfig.freeThirdPersonEnabled, () -> {
-                    ModConfig.freeThirdPersonEnabled = !ModConfig.freeThirdPersonEnabled;
-                    if (!ModConfig.freeThirdPersonEnabled) {
-                        FreeCameraState.reset();
+        // Без MW
+        x = drawChip(g, x, y, h, "Без MW", ModConfig.antiMovedWronglyEnabled, accent, mx, my, click,
+                "Отключает функции с риском «moved wrongly» и ограничивает ракеты до 33 бл/с.",
+                () -> {
+                    ModConfig.antiMovedWronglyEnabled = !ModConfig.antiMovedWronglyEnabled;
+                    if (ModConfig.antiMovedWronglyEnabled) {
+                        if (BlinkState.active) BlinkState.flush(Minecraft.getInstance().player);
+                        AirFreezeState.disable();
+                        BedrockBreaker.reset();
+                        ModConfig.enforceAntiMovedWrongly();
+                        LavaSpoofState.reset();
                     }
-                }, followSlider);
-        this.addRenderableWidget(followSlider);
-
-        addToggle(leftX, y + 21, totalW, "Без 2-го вида F5 (вид спереди)",
-                "Убирает вид спереди из переключения F5 — оставляет только 1-е лицо и 3-е лицо со спины.",
-                false, () -> ModConfig.skipFrontThirdPersonEnabled, () -> ModConfig.skipFrontThirdPersonEnabled = !ModConfig.skipFrontThirdPersonEnabled);
-
-        IntSlider nameScaleSlider = new IntSlider(
-                rightX, y + 42, colW, 20, 50, 200,
-                () -> ModConfig.playerNameScalePercent,
-                v -> ModConfig.playerNameScalePercent = v,
-                v -> "Размер: " + v + "%",
-                "Дополнительный масштаб ников игроков (50%–200% поверх автоувеличения с дистанцией).",
-                false
-        );
-        nameScaleSlider.active = ModConfig.playerNamesEnabled;
-        Button namesBtn = Button.builder(formatToggle("Имена игроков", ModConfig.playerNamesEnabled), b -> {
-            ModConfig.playerNamesEnabled = !ModConfig.playerNamesEnabled;
-            ModConfig.save();
-            this.rebuildWidgets();
-        }).bounds(leftX, y + 42, colW, 20).build();
-        namesBtn.setTooltip(Tooltip.create(Component.literal(
-                "Крупные и яркие ники игроков на любом расстоянии и сквозь стены. Друзья (.friend add <ник>) помечаются бирюзовой ★."
-        )));
-        this.addRenderableWidget(namesBtn);
-        this.addRenderableWidget(nameScaleSlider);
-
-        addSubToggle(leftX, y + 63, colW, "ХП в никах",
-                "Показывает точное здоровье и золотые сердца поглощения рядом с ником игрока.",
-                ModConfig.playerNamesEnabled, () -> ModConfig.playerNamesHealthEnabled, () -> ModConfig.playerNamesHealthEnabled = !ModConfig.playerNamesHealthEnabled);
-
-        addSubToggle(rightX, y + 63, colW, "Дистанция ников",
-                "Показывает расстояние до игрока в блоках [42м] рядом с ником.",
-                ModConfig.playerNamesEnabled, () -> ModConfig.playerNamesDistEnabled, () -> ModConfig.playerNamesDistEnabled = !ModConfig.playerNamesDistEnabled);
-
-        Button glowColorBtn = Button.builder(
-                Component.literal("Цвет: " + ModConfig.getGlowColorName()),
-                b -> {
-                    ModConfig.cycleGlowColor();
-                    b.setMessage(Component.literal("Цвет: " + ModConfig.getGlowColorName()));
                     ModConfig.save();
-                }
-        ).bounds(rightX, y + 84, colW, 20).build();
-        glowColorBtn.active = ModConfig.playerGlowEnabled;
-        glowColorBtn.setTooltip(Tooltip.create(Component.literal(
-                "Цвет спектрального контура игроков (друзья всегда подсвечиваются бирюзовым)."
-        )));
-        addToggleWithChild(leftX, y + 84, colW, "Подсветка игр.",
-                "Подсвечивает других игроков контуром спектральной стрелы выбранного цвета (не снижает FPS).",
-                false, () -> ModConfig.playerGlowEnabled, () -> ModConfig.playerGlowEnabled = !ModConfig.playerGlowEnabled, glowColorBtn);
-        this.addRenderableWidget(glowColorBtn);
+                });
 
-        Button tracerColorBtn = Button.builder(
-                Component.literal("Линия: " + ModConfig.getTracerColorName()),
-                b -> {
-                    ModConfig.cycleTracerColor();
-                    b.setMessage(Component.literal("Линия: " + ModConfig.getTracerColorName()));
+        // MoveFix
+        x = drawChip(g, x, y, h, "MoveFix", ModConfig.moveFixEnabled || ModConfig.grimAcModeEnabled, accent, mx, my, click,
+                "Коррекция движения и прыжка (StrafeFix + PlayerInput) при скрытых поворотах KillAura/CrystalAura.",
+                () -> {
+                    ModConfig.moveFixEnabled = !ModConfig.moveFixEnabled;
                     ModConfig.save();
-                }
-        ).bounds(rightX, y + 105, colW, 20).build();
-        tracerColorBtn.active = ModConfig.playerTracersEnabled;
-        tracerColorBtn.setTooltip(Tooltip.create(Component.literal(
-                "Цвет трейсеров. «Дистанция»: красный (<20 бл.), жёлтый (20–50 бл.), зелёный (>50 бл.). Друзья — бирюзовые."
-        )));
-        addToggleWithChild(leftX, y + 105, colW, "Трейсеры игр.",
-                "Рисует линии от центра экрана ко всем игрокам сквозь стены (включая тех, кто сзади).",
-                false, () -> ModConfig.playerTracersEnabled, () -> ModConfig.playerTracersEnabled = !ModConfig.playerTracersEnabled, tracerColorBtn);
-        this.addRenderableWidget(tracerColorBtn);
+                });
 
-        Button hudBtn = Button.builder(formatToggle("Инфо-HUD", ModConfig.hudEnabled), b -> {
-            ModConfig.hudEnabled = !ModConfig.hudEnabled;
-            ModConfig.save();
-            this.rebuildWidgets();
-        }).bounds(leftX, y + 126, colW, 20).build();
-        hudBtn.setTooltip(Tooltip.create(Component.literal(
-                "Информативная панель в углу экрана с настраиваемыми блоками: скорость, координаты, прочность брони/элитр, FPS/пинг и зелья."
-        )));
-        this.addRenderableWidget(hudBtn);
+        // Профили
+        x = drawChip(g, x, y, h, "Стройка", false, accent, mx, my, click,
+                "Профиль Стройка: SafeWalk, FastPlace, NoBreakDelay, GhostBlockFixer, GuiMove, ракеты 15 бл/с.",
+                () -> {
+                    ModConfig.applyBuildPreset();
+                    ModConfig.save();
+                });
 
-        addSubToggle(rightX, y + 126, colW, "HUD: Скор./Угол",
-                "Показывает текущую скорость (бл/с) и угол наклона камеры.",
-                ModConfig.hudEnabled, () -> ModConfig.hudSpeedEnabled, () -> ModConfig.hudSpeedEnabled = !ModConfig.hudSpeedEnabled);
+        x = drawChip(g, x, y, h, "Незер", false, accent, mx, my, click,
+                "Профиль Незер: AutoTotem, VisualRange, AntiVelocity, AlwaysSprint, PortalGUI, ракеты 50 бл/с.",
+                () -> {
+                    ModConfig.applyNetherPreset();
+                    ModConfig.save();
+                });
 
-        addSubToggle(leftX, y + 147, colW, "HUD: Координаты",
-                "Показывает XYZ и автоматический пересчёт координат Обычный мир ↔ Незер.",
-                ModConfig.hudEnabled, () -> ModConfig.hudCoordsEnabled, () -> ModConfig.hudCoordsEnabled = !ModConfig.hudCoordsEnabled);
+        x = drawChip(g, x, y, h, "Полёт", false, accent, mx, my, click,
+                "Профиль Полёт: ElytraRecast, AutoDeploy, AutoEat, AlwaysSprint, HUD.",
+                () -> {
+                    ModConfig.applyTravelPreset();
+                    ModConfig.save();
+                });
 
-        addSubToggle(rightX, y + 147, colW, "HUD: Броня/Эл.",
-                "Показывает прочность брони и элитр (мигает красным, когда осталось мало прочности).",
-                ModConfig.hudEnabled, () -> ModConfig.hudArmorEnabled, () -> ModConfig.hudArmorEnabled = !ModConfig.hudArmorEnabled);
+        // Правая часть: Цвет акцента, Сброс окон, Выкл всё
+        int rx = this.width - 6;
+        rx = drawChipRight(g, rx, y, h, "Выкл (" + ModConfig.countActiveFeatures() + ")", false, 0xFFFF7A90, mx, my, click,
+                "Мгновенно отключает все функции и сбрасывает менеджеры.",
+                () -> {
+                    if (BlinkState.active) BlinkState.flush(Minecraft.getInstance().player);
+                    AirFreezeState.disable();
+                    BedrockBreaker.reset();
+                    ModConfig.disableAll();
+                    ModConfig.save();
+                });
 
-        addSubToggle(leftX, y + 168, colW, "HUD: FPS и Пинг",
-                "Показывает текущий FPS и пинг до сервера в миллисекундах.",
-                ModConfig.hudEnabled, () -> ModConfig.hudFpsPingEnabled, () -> ModConfig.hudFpsPingEnabled = !ModConfig.hudFpsPingEnabled);
+        rx = drawChipRight(g, rx, y, h, "Сброс", false, accent, mx, my, click,
+                "Возвращает все колонки ClickGUI в ровный ряд.",
+                () -> {
+                    resetDefaultLayout();
+                    ModConfig.save();
+                });
 
-        addSubToggle(rightX, y + 168, colW, "HUD: Зелья",
-                "Показывает активные эффекты зелий с уровнем и обратным таймером.",
-                ModConfig.hudEnabled, () -> ModConfig.hudPotionsEnabled, () -> ModConfig.hudPotionsEnabled = !ModConfig.hudPotionsEnabled);
+        rx = drawChipRight(g, rx, y, h, "Цвет", true, accent, mx, my, click,
+                "Акцент ClickGUI: " + ModConfig.getGuiAccentName() + " (нажмите, чтобы сменить).",
+                () -> {
+                    ModConfig.cycleGuiAccent();
+                    ModConfig.save();
+                });
     }
 
-    private void buildOtherTab(int leftX, int rightX, int colW, int totalW, int y) {
-        IntSlider entSlider = new IntSlider(
-                rightX, y, colW, 20, 100, 400,
-                () -> ModConfig.entitySpeedPercent,
-                v -> ModConfig.entitySpeedPercent = v,
-                v -> String.format("Трансп.: %.1fx", v / 100.0),
-                "Множитель скорости для лодок, лошадей и страйдеров (1.0x–4.0x).",
-                isRiskyBlocked()
-        );
-        entSlider.active = ModConfig.entitySpeedEnabled && !isRiskyBlocked();
-        addToggleWithChild(leftX, y, colW, "Скор. транспорта",
-                "Ускоряет езду на лодках, лошадях, страйдерах и другом транспорте.",
-                true, () -> ModConfig.entitySpeedEnabled, () -> ModConfig.entitySpeedEnabled = !ModConfig.entitySpeedEnabled, entSlider);
-        this.addRenderableWidget(entSlider);
-
-        addToggle(leftX, y + 22, colW, "Шаг транспорта",
-                "Позволяет лодкам и лошадям плавно заезжать на блоки высотой 1 блок.",
-                true, () -> ModConfig.entityStepEnabled, () -> ModConfig.entityStepEnabled = !ModConfig.entityStepEnabled);
-
-        addToggle(rightX, y + 22, colW, "Прыжок лошади",
-                "Всегда заряжает прыжок лошади на 100% с первого нажатия пробела.",
-                false, () -> ModConfig.maxHorseJumpEnabled, () -> ModConfig.maxHorseJumpEnabled = !ModConfig.maxHorseJumpEnabled);
-
-        addToggle(leftX, y + 44, colW, "Полёт на лодке",
-                "Позволяет летать на лодке (Пробел — вверх, Shift — вниз).",
-                true, () -> ModConfig.boatFlyEnabled, () -> ModConfig.boatFlyEnabled = !ModConfig.boatFlyEnabled);
-
-        addToggle(rightX, y + 44, colW, "GUI в портале",
-                "Позволяет открывать инвентарь, чат и меню внутри портала Незера и меню мода в кровати.",
-                false, () -> ModConfig.portalGuiEnabled, () -> ModConfig.portalGuiEnabled = !ModConfig.portalGuiEnabled);
-
-        Button mceModeBtn = Button.builder(
-                Component.literal("МКМ: " + ModConfig.getMiddleClickModeName()),
-                b -> {
-                    ModConfig.cycleMiddleClickMode();
-                    b.setMessage(Component.literal("МКМ: " + ModConfig.getMiddleClickModeName()));
-                    ModConfig.save();
-                }
-        ).bounds(rightX, y + 66, colW, 20).build();
-        mceModeBtn.active = ModConfig.middleClickExtraEnabled;
-        mceModeBtn.setTooltip(Tooltip.create(Component.literal(
-                "Действие на клик колёсика: Авто (ракета/пёрл), Фейерверк, Жемчуг, Опыт, Взрывное зелье, Заряд ветра, Снежок/Яйцо, Тотем в левую или Фаза жемчугом."
-        )));
-        addToggleWithChild(leftX, y + 66, colW, "Средн. клик (МКМ)",
-                "Мгновенно применяет выбранный предмет по нажатию колёсика мыши (берёт из руки, хотбара или инвентаря).",
-                false, () -> ModConfig.middleClickExtraEnabled, () -> ModConfig.middleClickExtraEnabled = !ModConfig.middleClickExtraEnabled, mceModeBtn);
-        this.addRenderableWidget(mceModeBtn);
-
-        addToggle(leftX, y + 88, colW, "Авто-фаза (кл.)",
-                "Разрешает запуск авто-фазы эндер-жемчугом сквозь 1-блоковую стену по назначенной клавише (или используйте .phase / МКМ).",
-                false, () -> ModConfig.pearlPhaseEnabled, () -> ModConfig.pearlPhaseEnabled = !ModConfig.pearlPhaseEnabled);
-
-        addToggle(rightX, y + 88, colW, "Радар событий",
-                "Пишет в клиентский чат координаты и направление создания Визера, смерти Дракона, портала в Энд и молний.",
-                false, () -> ModConfig.globalEventsEnabled, () -> ModConfig.globalEventsEnabled = !ModConfig.globalEventsEnabled);
-
-        addToggle(leftX, y + 110, colW, "XCarry (4 слота)",
-                "Оставляет предметы в 4 слотах крафта 2×2 после закрытия инвентаря (отменяет пакет закрытия).",
-                false, () -> ModConfig.xCarryEnabled, () -> ModConfig.xCarryEnabled = !ModConfig.xCarryEnabled);
-
-        addToggle(rightX, y + 110, colW, "Ломатель бедрока",
-                "Ломает бедрок под прицелом по 1 нажатию назначенной клавиши (нужны Поршень, Рычаг и Кирка в хотбаре; команда .bb).",
-                false, () -> ModConfig.bedrockBreakerEnabled, () -> ModConfig.bedrockBreakerEnabled = !ModConfig.bedrockBreakerEnabled);
-
-        addToggle(leftX, y + 131, colW, "FastPlace",
-                "Убирает задержку при удержании ПКМ (быстрая установка блоков и использование предметов).",
-                false, () -> ModConfig.fastPlaceEnabled, () -> ModConfig.fastPlaceEnabled = !ModConfig.fastPlaceEnabled);
-
-        addToggle(rightX, y + 131, colW, "NoBreakDelay",
-                "Убирает ванильную паузу между ломанием соседних блоков.",
-                false, () -> ModConfig.noBreakDelayEnabled, () -> ModConfig.noBreakDelayEnabled = !ModConfig.noBreakDelayEnabled);
-
-        IntSlider mineSlider = new IntSlider(
-                rightX, y + 152, colW, 20, 70, 100,
-                () -> ModConfig.speedMinePercent,
-                v -> ModConfig.speedMinePercent = v,
-                v -> "Долом: " + v + "%",
-                "Процент прогресса ломания (70%–100%), на котором SpeedMine пакетно завершает слом блока.",
-                false
-        );
-        mineSlider.active = ModConfig.speedMineEnabled;
-        addToggleWithChild(leftX, y + 152, colW, "SpeedMine",
-                "Ускоренное ломание блоков: доламывает блок пакетом STOP_DESTROY_BLOCK раньше срока.",
-                false, () -> ModConfig.speedMineEnabled, () -> ModConfig.speedMineEnabled = !ModConfig.speedMineEnabled, mineSlider);
-        this.addRenderableWidget(mineSlider);
-
-        int pW = 76;
-        Button buildBtn = Button.builder(Component.literal("Стройка"), b -> {
-            if (BlinkState.active) BlinkState.flush(Minecraft.getInstance().player);
-            AirFreezeState.disable();
-            BedrockBreaker.reset();
-            ModConfig.applyBuildPreset();
-            ModConfig.save();
-            this.rebuildWidgets();
-        }).bounds(leftX, y + 174, pW, 20).build();
-        buildBtn.setTooltip(Tooltip.create(Component.literal("Профиль для стройки.")));
-        this.addRenderableWidget(buildBtn);
-
-        Button netherBtn = Button.builder(Component.literal("Незер"), b -> {
-            if (BlinkState.active) BlinkState.flush(Minecraft.getInstance().player);
-            AirFreezeState.disable();
-            BedrockBreaker.reset();
-            ModConfig.applyNetherPreset();
-            ModConfig.save();
-            this.rebuildWidgets();
-        }).bounds(leftX + (pW + 4), y + 174, pW, 20).build();
-        netherBtn.setTooltip(Tooltip.create(Component.literal("Профиль для Незера.")));
-        this.addRenderableWidget(netherBtn);
-
-        Button travelBtn = Button.builder(Component.literal("Полёт"), b -> {
-            if (BlinkState.active) BlinkState.flush(Minecraft.getInstance().player);
-            AirFreezeState.disable();
-            BedrockBreaker.reset();
-            ModConfig.applyTravelPreset();
-            ModConfig.save();
-            this.rebuildWidgets();
-        }).bounds(leftX + (pW + 4) * 2, y + 174, pW, 20).build();
-        travelBtn.setTooltip(Tooltip.create(Component.literal("Профиль для перелётов.")));
-        this.addRenderableWidget(travelBtn);
-
-        Button offBtn = Button.builder(Component.literal("§cВыкл (" + ModConfig.countActiveFeatures() + ")"), b -> {
-            if (BlinkState.active) BlinkState.flush(Minecraft.getInstance().player);
-            AirFreezeState.disable();
-            BedrockBreaker.reset();
-            ModConfig.disableAll();
-            ModConfig.save();
-            this.rebuildWidgets();
-        }).bounds(leftX + (pW + 4) * 3, y + 174, pW, 20).build();
-        offBtn.setTooltip(Tooltip.create(Component.literal("Мгновенно отключает все функции.")));
-        this.addRenderableWidget(offBtn);
-    }
-
-    private void addToggle(
-            int x, int y, int w, String label, String desc, boolean risky,
-            BooleanSupplier getter, Runnable toggle
+    private int drawChip(
+            Object g, int x, int y, int h, String label, boolean active, int accent,
+            int mx, int my, boolean click, String desc, Runnable action
     ) {
-        addToggleWithChild(x, y, w, label, desc, risky, getter, toggle, null);
+        int w = this.font.width(label) + 10;
+        if (x + w > this.width - 140) return x;
+        boolean hov = mx >= x && mx < x + w && my >= y && my < y + h;
+        int bg = active ? GuiDraw.withAlpha(accent, 0x45) : (hov ? ROW_HOVER : ROW_BG);
+        int brd = active ? accent : BORDER_DARK;
+        GuiDraw.fill(g, x, y, x + w, y + h, bg);
+        GuiDraw.border(g, x, y, x + w, y + h, brd);
+        GuiDraw.text(g, this.font, label, x + 5, y + 4, active ? TEXT_MAIN : TEXT_MUTED);
+        if (hov) {
+            this.hoveredDesc = desc;
+            if (click) action.run();
+        }
+        return x + w + 4;
     }
 
-    private void addSubToggle(
-            int x, int y, int w, String label, String desc, boolean parentEnabled,
-            BooleanSupplier getter, Runnable toggle
+    private int drawChipRight(
+            Object g, int rightX, int y, int h, String label, boolean active, int accent,
+            int mx, int my, boolean click, String desc, Runnable action
     ) {
-        Button btn = Button.builder(formatToggle(label, getter.getAsBoolean()), b -> {
-            toggle.run();
-            b.setMessage(formatToggle(label, getter.getAsBoolean()));
+        int w = this.font.width(label) + 10;
+        int x = rightX - w;
+        boolean hov = mx >= x && mx < x + w && my >= y && my < y + h;
+        int bg = active ? GuiDraw.withAlpha(accent, 0x45) : (hov ? ROW_HOVER : ROW_BG);
+        int brd = active ? accent : BORDER_DARK;
+        GuiDraw.fill(g, x, y, x + w, y + h, bg);
+        GuiDraw.border(g, x, y, x + w, y + h, brd);
+        GuiDraw.text(g, this.font, label, x + 5, y + 4, active ? TEXT_MAIN : TEXT_MUTED);
+        if (hov) {
+            this.hoveredDesc = desc;
+            if (click) action.run();
+        }
+        return x - 4;
+    }
+
+    private void drawCategoryColumn(
+            Object g, int idx, CategoryCol col, int mx, int my,
+            boolean lmbClick, boolean rmbClick, int accent, int accentTint, int accentHover
+    ) {
+        int x = ModConfig.guiColX[idx];
+        int y = ModConfig.guiColY[idx];
+        boolean collapsed = ModConfig.guiColCollapsed[idx];
+
+        List<ModuleEntry> visible = new ArrayList<>();
+        for (ModuleEntry m : col.modules) {
+            if (searchQuery.isEmpty()
+                    || m.name.toLowerCase(Locale.ROOT).contains(searchQuery)
+                    || m.desc.toLowerCase(Locale.ROOT).contains(searchQuery)) {
+                visible.add(m);
+            }
+        }
+
+        // Заголовок колонки (Пастельный розовый #F4A6C1)
+        boolean headerHov = mx >= x && mx < x + colW && my >= y && my < y + COL_HEADER_H;
+        int headerBg = headerHov ? accent : GuiDraw.darken(accent, 0.92F);
+        GuiDraw.fill(g, x, y, x + colW, y + COL_HEADER_H, headerBg);
+        GuiDraw.border(g, x, y, x + colW, y + COL_HEADER_H, accent);
+
+        String title = GuiDraw.trimToWidth(this.font, col.title, colW - 18);
+        GuiDraw.text(g, this.font, title, x + 5, y + 4, 0xFF17131D);
+        GuiDraw.text(g, this.font, collapsed ? "▸" : "▾", x + colW - 10, y + 4, 0xFF17131D);
+
+        if (headerHov) {
+            this.hoveredDesc = "Категория «" + col.title + "» (" + visible.size() + ") — тяните ЛКМ или ПКМ для сворачивания";
+            if (lmbClick) {
+                draggingColIdx = idx;
+                dragOffX = mx - x;
+                dragOffY = my - y;
+            } else if (rmbClick) {
+                ModConfig.guiColCollapsed[idx] = !collapsed;
+                ModConfig.save();
+            }
+        }
+
+        if (collapsed || visible.isEmpty()) {
+            return;
+        }
+
+        int maxBodyH = Math.max(ROW_H * 3, this.height - BOTTOM_BAR_H - (y + COL_HEADER_H) - 16);
+        int maxRows = Math.max(1, maxBodyH / ROW_H);
+        boolean needsScroll = visible.size() > maxRows;
+        int shownRows = needsScroll ? Math.max(1, maxRows - 1) : visible.size();
+        if (col.scroll > Math.max(0, visible.size() - shownRows)) {
+            col.scroll = Math.max(0, visible.size() - shownRows);
+        }
+
+        int bodyH = shownRows * ROW_H + (needsScroll ? 13 : 0);
+        int bodyY = y + COL_HEADER_H;
+
+        GuiDraw.fill(g, x, bodyY, x + colW, bodyY + bodyH, PANEL_BG);
+        GuiDraw.border(g, x, bodyY, x + colW, bodyY + bodyH, BORDER_DARK);
+
+        for (int r = 0; r < shownRows; r++) {
+            int mIdx = col.scroll + r;
+            if (mIdx >= visible.size()) break;
+            ModuleEntry mod = visible.get(mIdx);
+            int ry = bodyY + r * ROW_H;
+
+            boolean blocked = mod.isBlocked();
+            boolean enabled = !blocked && mod.isEnabled();
+            boolean hasSettings = !mod.settings.isEmpty();
+            int bindCode = BindManager.getBind(mod.id);
+            String bindBadge = bindCode != BindManager.UNBOUND ? ("[" + BindManager.formatKey(bindCode) + "]") : null;
+            int badgeW = bindBadge != null ? (this.font.width(bindBadge) + 3) : 0;
+
+            boolean rowHov = mx >= x + 1 && mx < x + colW - 1 && my >= ry && my < ry + ROW_H;
+            boolean gearHov = hasSettings && rowHov && mx >= x + colW - 15;
+
+            int rowBg;
+            if (enabled) {
+                rowBg = rowHov ? accentHover : accentTint;
+            } else {
+                rowBg = rowHov ? ROW_HOVER : PANEL_BG;
+            }
+            GuiDraw.fill(g, x + 1, ry, x + colW - 1, ry + ROW_H, rowBg);
+
+            if (enabled) {
+                GuiDraw.fill(g, x + 1, ry, x + 4, ry + ROW_H, accent);
+            }
+
+            int rightPad = (hasSettings ? 16 : 6) + badgeW;
+            int textColor = blocked ? TEXT_BLOCKED : (enabled ? TEXT_MAIN : TEXT_MUTED);
+            int labelMaxW = Math.max(16, colW - rightPad - 6);
+            String label = GuiDraw.trimToWidth(this.font, mod.name, labelMaxW);
+            GuiDraw.text(g, this.font, label, x + 7, ry + 3, textColor);
+
+            if (bindBadge != null) {
+                int bx = x + colW - (hasSettings ? 14 : 4) - this.font.width(bindBadge);
+                GuiDraw.text(g, this.font, bindBadge, bx, ry + 3, accent);
+            }
+
+            if (hasSettings) {
+                GuiDraw.text(g, this.font, "⚙", x + colW - 12, ry + 3, gearHov ? accent : TEXT_MUTED);
+            }
+
+            if (rowHov) {
+                this.hoveredDesc = mod.desc + (bindBadge != null ? "  •  Бинд: " + bindBadge : "  •  ПКМ: настройки и бинд");
+                this.hoveredBlocked = blocked;
+                if (rmbClick || (lmbClick && gearHov)) {
+                    this.openedModule = mod;
+                    this.listeningForBind = false;
+                    if (this.searchBox != null) this.searchBox.visible = false;
+                } else if (lmbClick && !blocked) {
+                    mod.toggle();
+                    ModConfig.save();
+                }
+            }
+        }
+
+        // Компактные стрелки прокрутки для маленьких экранов
+        if (needsScroll) {
+            int sy = bodyY + shownRows * ROW_H;
+            int half = colW / 2;
+            boolean upHov = mx >= x + 1 && mx < x + half && my >= sy && my < sy + 12;
+            boolean dnHov = mx >= x + half && mx < x + colW - 1 && my >= sy && my < sy + 12;
+
+            GuiDraw.fill(g, x + 1, sy, x + colW - 1, sy + 12, 0xFF15141E);
+            GuiDraw.textCentered(g, this.font, "▲", x + half / 2, sy + 2, upHov ? accent : TEXT_MUTED);
+            GuiDraw.textCentered(g, this.font, "▼", x + half + half / 2, sy + 2, dnHov ? accent : TEXT_MUTED);
+
+            if (lmbClick && upHov && col.scroll > 0) col.scroll--;
+            if (lmbClick && dnHov && col.scroll < visible.size() - shownRows) col.scroll++;
+        }
+    }
+
+    // =========================================================================
+    // Вариант 2: отдельное центральное окно настроек модуля (стиль Meteor)
+    // =========================================================================
+
+    private void drawSettingsModal(Object g, ModuleEntry mod, int mx, int my, boolean lmb, boolean lmbClick, int accent) {
+        // Затемнение фона за модалкой
+        GuiDraw.fill(g, 0, 0, this.width, this.height - BOTTOM_BAR_H, 0xA80A0910);
+
+        if (this.listeningForBind) {
+            int polled = BindManager.pollListeningKey();
+            if (polled == BindManager.POLL_CANCEL) {
+                this.listeningForBind = false;
+            } else if (polled == BindManager.POLL_CLEAR) {
+                BindManager.setBind(mod.id, BindManager.UNBOUND);
+                this.listeningForBind = false;
+            } else if (polled != BindManager.POLL_NONE) {
+                BindManager.setBind(mod.id, polled);
+                this.listeningForBind = false;
+            }
+        }
+
+        int modalW = Math.min(340, this.width - 24);
+        int rows = (mod.settings.size() + 1) / 2;
+        int modalH = Math.min(this.height - TOP_BAR_H - BOTTOM_BAR_H - 16, 62 + rows * 24 + (rows == 0 ? 12 : 16));
+        int mx0 = (this.width - modalW) / 2;
+        int my0 = (this.height - BOTTOM_BAR_H - modalH) / 2;
+
+        GuiDraw.fill(g, mx0, my0, mx0 + modalW, my0 + modalH, 0xF5171622);
+        GuiDraw.border(g, mx0, my0, mx0 + modalW, my0 + modalH, accent);
+
+        GuiDraw.fill(g, mx0 + 1, my0 + 1, mx0 + modalW - 1, my0 + 21, accent);
+        GuiDraw.text(g, this.font, mod.name, mx0 + 8, my0 + 7, 0xFF17131D);
+
+        String backTxt = "← Назад";
+        int bw = this.font.width(backTxt) + 10;
+        int bx = mx0 + modalW - bw - 4;
+        int by = my0 + 3;
+        boolean backHov = mx >= bx && mx < bx + bw && my >= by && my < by + 15;
+        GuiDraw.fill(g, bx, by, bx + bw, by + 15, backHov ? 0xFF2B2434 : 0xFF1D1A26);
+        GuiDraw.text(g, this.font, backTxt, bx + 5, by + 3, TEXT_MAIN);
+        if (backHov && lmbClick) {
+            this.listeningForBind = false;
+            this.openedModule = null;
+            this.draggingSlider = null;
+            if (this.searchBox != null) this.searchBox.visible = true;
             ModConfig.save();
-        }).bounds(x, y, w, 20).build();
-        btn.active = parentEnabled;
-        btn.setTooltip(Tooltip.create(Component.literal(desc)));
-        this.addRenderableWidget(btn);
+            return;
+        }
+
+        if (lmbClick && (mx < mx0 || mx > mx0 + modalW || my < my0 || my > my0 + modalH)) {
+            this.listeningForBind = false;
+            this.openedModule = null;
+            this.draggingSlider = null;
+            if (this.searchBox != null) this.searchBox.visible = true;
+            ModConfig.save();
+            return;
+        }
+
+        boolean blocked = mod.isBlocked();
+        boolean enabled = !blocked && mod.isEnabled();
+        int toggleY = my0 + 27;
+        int topGap = 6;
+        int halfW = (modalW - 16 - topGap) / 2;
+
+        int stX = mx0 + 8;
+        boolean togHov = mx >= stX && mx < stX + halfW && my >= toggleY && my < toggleY + 18;
+        GuiDraw.fill(g, stX, toggleY, stX + halfW, toggleY + 18,
+                enabled ? GuiDraw.withAlpha(accent, 0x45) : (togHov ? ROW_HOVER : ROW_BG));
+        GuiDraw.border(g, stX, toggleY, stX + halfW, toggleY + 18, enabled ? accent : BORDER_DARK);
+        String stLabel = "Модуль: " + (blocked ? "Заблокирован" : (enabled ? "ВКЛ" : "ВЫКЛ"));
+        GuiDraw.textCentered(g, this.font, stLabel, stX + halfW / 2, toggleY + 5,
+                blocked ? TEXT_BLOCKED : (enabled ? TEXT_MAIN : TEXT_MUTED));
+        if (togHov) {
+            this.hoveredDesc = mod.desc;
+            this.hoveredBlocked = blocked;
+            if (lmbClick && !blocked) {
+                this.listeningForBind = false;
+                mod.toggle();
+                ModConfig.save();
+            }
+        }
+
+        int bindX = stX + halfW + topGap;
+        int curBind = BindManager.getBind(mod.id);
+        boolean bindHov = mx >= bindX && mx < bindX + halfW && my >= toggleY && my < toggleY + 18;
+        boolean hasBind = curBind != BindManager.UNBOUND;
+        GuiDraw.fill(g, bindX, toggleY, bindX + halfW, toggleY + 18,
+                this.listeningForBind ? GuiDraw.withAlpha(accent, 0x6A)
+                        : (hasBind ? GuiDraw.withAlpha(accent, 0x32) : (bindHov ? ROW_HOVER : ROW_BG)));
+        GuiDraw.border(g, bindX, toggleY, bindX + halfW, toggleY + 18,
+                (this.listeningForBind || hasBind || bindHov) ? accent : BORDER_DARK);
+        String bindText = this.listeningForBind
+                ? "Нажмите клавишу..."
+                : ("Бинд: [" + BindManager.formatKey(curBind) + "]");
+        GuiDraw.textCentered(g, this.font, GuiDraw.trimToWidth(this.font, bindText, halfW - 8),
+                bindX + halfW / 2, toggleY + 5, this.listeningForBind || hasBind ? TEXT_MAIN : TEXT_MUTED);
+        if (bindHov) {
+            this.hoveredDesc = "ЛКМ — назначить клавишу или боковую кнопку мыши (MB4/MB5) • ПКМ / Del / Backspace — снять бинд";
+            this.hoveredBlocked = false;
+            if (lmbClick) {
+                this.listeningForBind = !this.listeningForBind;
+                if (this.listeningForBind) {
+                    BindManager.beginListening();
+                }
+            } else if (frameRmbClick) {
+                this.listeningForBind = false;
+                BindManager.setBind(mod.id, BindManager.UNBOUND);
+            }
+        }
+
+        // Сетка настроек в 2 столбца
+        int gridY = my0 + 52;
+        int gap = 6;
+        int cellW = (modalW - 16 - gap) / 2;
+
+        for (int i = 0; i < mod.settings.size(); i++) {
+            SettingEntry s = mod.settings.get(i);
+            int colIdx = i % 2;
+            int rowIdx = i / 2;
+            int sx = mx0 + 8 + colIdx * (cellW + gap);
+            int sy = gridY + rowIdx * 24;
+            if (sy + 20 > my0 + modalH - 6) break;
+
+            boolean hov = mx >= sx && mx < sx + cellW && my >= sy && my < sy + 20;
+            if (hov) {
+                this.hoveredDesc = s.desc;
+                this.hoveredBlocked = s.isBlocked();
+            }
+
+            if (s.kind == SettingKind.TOGGLE) {
+                boolean val = s.boolGetter.getAsBoolean();
+                GuiDraw.fill(g, sx, sy, sx + cellW, sy + 20,
+                        val ? GuiDraw.withAlpha(accent, 0x3D) : (hov ? ROW_HOVER : ROW_BG));
+                GuiDraw.border(g, sx, sy, sx + cellW, sy + 20, val ? accent : BORDER_DARK);
+                if (val) GuiDraw.fill(g, sx + 1, sy + 1, sx + 4, sy + 19, accent);
+                String txt = GuiDraw.trimToWidth(this.font, s.label + ": " + (val ? "ВКЛ" : "ВЫКЛ"), cellW - 12);
+                GuiDraw.text(g, this.font, txt, sx + 7, sy + 6, val ? TEXT_MAIN : TEXT_MUTED);
+                if (hov && lmbClick && !s.isBlocked()) {
+                    s.action.run();
+                    ModConfig.save();
+                }
+            } else if (s.kind == SettingKind.CYCLE) {
+                GuiDraw.fill(g, sx, sy, sx + cellW, sy + 20, hov ? ROW_HOVER : ROW_BG);
+                GuiDraw.border(g, sx, sy, sx + cellW, sy + 20, hov ? accent : BORDER_DARK);
+                String txt = GuiDraw.trimToWidth(this.font, s.cycleText.get(), cellW - 10);
+                GuiDraw.text(g, this.font, txt, sx + 6, sy + 6, TEXT_MAIN);
+                if (hov && lmbClick && !s.isBlocked()) {
+                    s.action.run();
+                    ModConfig.save();
+                }
+            } else if (s.kind == SettingKind.SLIDER) {
+                int min = s.min;
+                int max = s.maxSupplier != null ? s.maxSupplier.getAsInt() : s.max;
+                int cur = ModConfig.clamp(s.intGetter.getAsInt(), min, max);
+                double norm = (max > min) ? (double) (cur - min) / (double) (max - min) : 0.0;
+
+                if (hov && lmbClick && !s.isBlocked()) {
+                    this.draggingSlider = s;
+                }
+                if (this.draggingSlider == s && lmb && !s.isBlocked()) {
+                    double frac = Math.max(0.0, Math.min(1.0, (double) (mx - sx) / (double) cellW));
+                    int nv = min + (int) Math.round(frac * (max - min));
+                    s.intSetter.accept(ModConfig.clamp(nv, min, max));
+                    cur = ModConfig.clamp(s.intGetter.getAsInt(), min, max);
+                    norm = (max > min) ? (double) (cur - min) / (double) (max - min) : 0.0;
+                }
+
+                GuiDraw.fill(g, sx, sy, sx + cellW, sy + 20, ROW_BG);
+                int fillW = (int) Math.round((cellW - 2) * norm);
+                if (fillW > 0) {
+                    GuiDraw.fill(g, sx + 1, sy + 1, sx + 1 + fillW, sy + 19,
+                            GuiDraw.withAlpha(accent, hov || draggingSlider == s ? 0x6E : 0x4E));
+                }
+                GuiDraw.border(g, sx, sy, sx + cellW, sy + 20, (hov || draggingSlider == s) ? accent : BORDER_DARK);
+                String txt = GuiDraw.trimToWidth(this.font, s.formatter.apply(cur), cellW - 10);
+                GuiDraw.text(g, this.font, txt, sx + 6, sy + 6, s.isBlocked() ? TEXT_BLOCKED : TEXT_MAIN);
+            }
+        }
+    }
+
+    // =========================================================================
+    // Каталог всех 7 категорий, модулей и их настроек
+    // =========================================================================
+
+    private void buildCatalog() {
+        columns.clear();
+        columns.add(buildCombatCategory());
+        columns.add(buildElytraCategory());
+        columns.add(buildMovementCategory());
+        columns.add(buildFluidCategory());
+        columns.add(buildDefenseCategory());
+        columns.add(buildVisualCategory());
+        columns.add(buildOtherCategory());
     }
 
     private static boolean isRiskyBlocked() {
         return ModConfig.antiMovedWronglyEnabled || ModConfig.grimAcModeEnabled;
     }
 
-    private void addToggleWithChild(
-            int x, int y, int w, String label, String desc, boolean risky,
-            BooleanSupplier getter, Runnable toggle, AbstractWidget child
-    ) {
-        boolean grimOnlyBlocked = ModConfig.grimAcModeEnabled && isGrimExtraBlocked(label);
-        boolean blocked = (risky && isRiskyBlocked()) || grimOnlyBlocked;
-        Button btn = Button.builder(formatToggle(label, getter.getAsBoolean()), b -> {
-            toggle.run();
-            boolean now = getter.getAsBoolean();
-            b.setMessage(formatToggle(label, now));
-            if (child != null) {
-                child.active = now;
-            }
-            ModConfig.save();
-        }).bounds(x, y, w, 20).build();
-        btn.active = !blocked;
-        btn.setTooltip(buildTooltip(desc, blocked));
-        this.addRenderableWidget(btn);
+    private CategoryCol buildCombatCategory() {
+        CategoryCol c = new CategoryCol("Бой");
+
+        ModuleEntry aura = c.add("killaura", "KillAura", "Автоатака с RotationManager, MoveFix, GCD и проверкой стен (клавиша или .aura).",
+                () -> false, () -> ModConfig.auraEnabled, () -> { ModConfig.auraEnabled = !ModConfig.auraEnabled; if (!ModConfig.auraEnabled) KillAura.reset(); });
+        aura.slider("Дистанция", 10, 60, () -> ModConfig.auraRangeTenths, v -> ModConfig.auraRangeTenths = v,
+                v -> String.format("Дист.: %.1f бл.", v / 10.0), "Дальность атаки (под GrimAC авто-лимит 3.0 бл.).");
+        aura.slider("Заряд удара", 0, 100, () -> ModConfig.auraDelayPercent, v -> ModConfig.auraDelayPercent = v,
+                v -> "Заряд: " + v + "%", "Минимальный заряд атаки перед ударом (рекомендуется 92%).");
+        String[] targetNames = {"Игроки+Мобы", "Игроки", "Мобы", "Все"};
+        aura.cycle(() -> "Цели: " + targetNames[ModConfig.clamp(ModConfig.auraTargetMode, 0, 3)],
+                () -> ModConfig.auraTargetMode = (ModConfig.auraTargetMode + 1) % 4, "Кого атакует KillAura.");
+        String[] sortNames = {"Ближайший", "Мин. ХП", "По прицелу"};
+        aura.cycle(() -> "Сорт.: " + sortNames[ModConfig.clamp(ModConfig.auraSortMode, 0, 2)],
+                () -> ModConfig.auraSortMode = (ModConfig.auraSortMode + 1) % 3, "Приоритет выбора цели.");
+        String[] rotNames = {"Silent", "Hold", "Выкл"};
+        aura.cycle(() -> "Поворот: " + rotNames[ModConfig.clamp(ModConfig.auraRotateMode, 0, 2)],
+                () -> ModConfig.auraRotateMode = (ModConfig.auraRotateMode + 1) % 3, "Режим серверных поворотов.");
+        String[] swapNames = {"Выкл", "С оружием", "Обычный", "Silent"};
+        aura.cycle(() -> "Оружие: " + swapNames[ModConfig.clamp(ModConfig.auraSwapMode, 0, 3)],
+                () -> ModConfig.auraSwapMode = (ModConfig.auraSwapMode + 1) % 4, "Автовыбор оружия из хотбара.");
+        String[] sprintNames = {"Выкл", "W-tap"};
+        aura.cycle(() -> "Стоп спринт: " + sprintNames[ModConfig.clamp(ModConfig.auraSprintMode, 0, 1)],
+                () -> ModConfig.auraSprintMode = (ModConfig.auraSprintMode + 1) % 2, "Мягкий сброс спринта через SprintController.");
+        aura.toggle("Сквозь стены", () -> ModConfig.auraThroughWalls, () -> ModConfig.auraThroughWalls = !ModConfig.auraThroughWalls,
+                "Разрешить атаку сквозь блоки (для GrimAC держите ВЫКЛ).");
+        aura.toggle("StanceAbuse", () -> ModConfig.auraStanceAbuse, () -> ModConfig.auraStanceAbuse = !ModConfig.auraStanceAbuse,
+                "Проверять альтернативные высоты глаз для лучшего доставания.");
+        aura.toggle("Multitask", () -> ModConfig.auraMultitask, () -> ModConfig.auraMultitask = !ModConfig.auraMultitask,
+                "Разрешить бить во время использования предмета в левой руке.");
+        aura.toggle("Взмах", () -> ModConfig.auraSwing, () -> ModConfig.auraSwing = !ModConfig.auraSwing,
+                "Отправлять анимацию взмаха рукой.");
+
+        ModuleEntry ca = c.add("crystalaura", "CrystalAura", "Гибридная кристаллаура (Nami + Shoreline + BepHax): точный урон, StrictDirection и NoSelfPop (кл. / .ca).",
+                () -> false, () -> ModConfig.crystalAuraEnabled, () -> { ModConfig.crystalAuraEnabled = !ModConfig.crystalAuraEnabled; if (!ModConfig.crystalAuraEnabled) CrystalAura.reset(); });
+        ca.toggle("Ставить", () -> ModConfig.crystalDoPlace, () -> ModConfig.crystalDoPlace = !ModConfig.crystalDoPlace, "Автоматически ставить кристаллы.");
+        ca.toggle("Взрывать", () -> ModConfig.crystalDoBreak, () -> ModConfig.crystalDoBreak = !ModConfig.crystalDoBreak, "Автоматически взрывать кристаллы.");
+        ca.slider("Дальн. станд.", 20, 60, () -> ModConfig.crystalPlaceRangeTenths, v -> ModConfig.crystalPlaceRangeTenths = v,
+                v -> String.format("Ставить: %.1f бл.", v / 10.0), "Дальность установки кристаллов (в GrimAC до 4.45 бл.).");
+        ca.slider("Дальн. взрыва", 20, 60, () -> ModConfig.crystalBreakRangeTenths, v -> ModConfig.crystalBreakRangeTenths = v,
+                v -> String.format("Взрыв: %.1f бл.", v / 10.0), "Дальность атаки кристалла (в GrimAC до 3.0 бл.).");
+        ca.slider("Мин. урон", 1, 36, () -> ModConfig.crystalMinDmg, v -> ModConfig.crystalMinDmg = v,
+                v -> "Мин. урон: " + v, "Минимальный урон по врагу.");
+        ca.slider("Макс. себе", 1, 36, () -> ModConfig.crystalMaxSelfDmg, v -> ModConfig.crystalMaxSelfDmg = v,
+                v -> "Макс. себе: " + v, "Максимальный допустимый урон по себе.");
+        ca.toggle("NoSelfPop", () -> ModConfig.crystalNoSelfPop, () -> ModConfig.crystalNoSelfPop = !ModConfig.crystalNoSelfPop,
+                "Защита от самоподрыва / слива тотема.");
+        ca.toggle("FacePlace", () -> ModConfig.crystalFacePlace, () -> ModConfig.crystalFacePlace = !ModConfig.crystalFacePlace,
+                "Снижать порог урона до 2.0, когда у врага мало ХП.");
+        ca.slider("FacePlace ХП", 2, 20, () -> ModConfig.crystalFacePlaceHp, v -> ModConfig.crystalFacePlaceHp = v,
+                v -> "FP ХП: <=" + v, "Здоровье цели для включения FacePlace.");
+        ca.slider("Задерж. уст.", 0, 10, () -> ModConfig.crystalPlaceDelay, v -> ModConfig.crystalPlaceDelay = v,
+                v -> "КД уст.: " + v + "т", "Пауза в тиках между установками.");
+        ca.slider("Задерж. взр.", 0, 10, () -> ModConfig.crystalBreakDelay, v -> ModConfig.crystalBreakDelay = v,
+                v -> "КД взр.: " + v + "т", "Пауза в тиках между взрывами.");
+        ca.slider("Inhibit", 1, 15, () -> ModConfig.crystalInhibitTicks, v -> ModConfig.crystalInhibitTicks = v,
+                v -> "Inhibit: " + v + "т", "Не бить один и тот же кристалл повторно N тиков.");
+        ca.toggle("Повороты", () -> ModConfig.crystalRotate, () -> ModConfig.crystalRotate = !ModConfig.crystalRotate, "Серверные повороты через RotationManager.");
+        ca.toggle("StrictDir", () -> ModConfig.crystalStrictDirection, () -> ModConfig.crystalStrictDirection = !ModConfig.crystalStrictDirection, "Выбор видимой грани под GrimAC.");
+        ca.toggle("AutoSwap", () -> ModConfig.crystalAutoSwap, () -> ModConfig.crystalAutoSwap = !ModConfig.crystalAutoSwap, "Скрытый свап на кристалл из хотбара.");
+        ca.toggle("AntiWeak", () -> ModConfig.crystalAntiWeak, () -> ModConfig.crystalAntiWeak = !ModConfig.crystalAntiWeak, "Свап на оружие при эффекте Слабости.");
+
+        ModuleEntry sur = c.add("surround", "Surround", "Обстройка ног обсидианом / энд-сундуками с автоцентром и поворотами (кл. / .surround).",
+                () -> false, () -> ModConfig.surroundEnabled, Surround::toggle);
+        sur.toggle("Автоцентр", () -> ModConfig.surroundAutoCenter, () -> ModConfig.surroundAutoCenter = !ModConfig.surroundAutoCenter,
+                "Центрироваться в середине блока при включении.");
+        sur.toggle("Выкл. прыжок", () -> ModConfig.surroundAutoDisableJump, () -> ModConfig.surroundAutoDisableJump = !ModConfig.surroundAutoDisableJump,
+                "Автоматически выключаться при прыжке вверх.");
+        sur.toggle("Повороты", () -> ModConfig.surroundRotate, () -> ModConfig.surroundRotate = !ModConfig.surroundRotate,
+                "Поворачивать серверный взгляд на ставимый блок.");
+
+        ModuleEntry bt = c.add("backtrack", "Backtrack", "Задерживает входящие пакеты позиции цели в бою (LiquidBounce) для стабильных комбо под GrimAC.",
+                () -> false, () -> ModConfig.backtrackEnabled, () -> {
+                    ModConfig.backtrackEnabled = !ModConfig.backtrackEnabled;
+                    if (!ModConfig.backtrackEnabled) Backtrack.reset(true);
+                });
+        bt.slider("Задержка мс", 20, 350, () -> ModConfig.backtrackDelayMs, v -> ModConfig.backtrackDelayMs = v,
+                v -> "Задерж.: " + v + " мс", "Время удержания пакетов цели (рекомендуется 100–150 мс).");
+        bt.slider("Дистанция", 20, 60, () -> ModConfig.backtrackRangeTenths, v -> ModConfig.backtrackRangeTenths = v,
+                v -> String.format("Дист.: %.1f бл.", v / 10.0), "Максимальная дальность удержания цели.");
+        bt.toggle("Только в бою", () -> ModConfig.backtrackAttackOnly, () -> ModConfig.backtrackAttackOnly = !ModConfig.backtrackAttackOnly,
+                "ВКЛ — включается после удара по цели; ВЫКЛ — срабатывает по дистанции.");
+
+        c.add("criticals", "Пакет-криты", "Критические удары 1.5x с места без прыжка.", () -> ModConfig.grimAcModeEnabled,
+                () -> ModConfig.packetCriticalsEnabled, () -> ModConfig.packetCriticalsEnabled = !ModConfig.packetCriticalsEnabled);
+        c.add("superkb", "Супер-откид", "Усиленный откид с каждого удара (в GrimAC — легитный W-tap через SprintController).", () -> false,
+                () -> ModConfig.superKnockbackEnabled, () -> ModConfig.superKnockbackEnabled = !ModConfig.superKnockbackEnabled);
+
+        ModuleEntry mace = c.add("macesmash", "Удар булавой", "Пакетный скачок вверх для мощного удара булавой с земли.", ConfigScreen::isRiskyBlocked,
+                () -> ModConfig.maceSmashEnabled, () -> ModConfig.maceSmashEnabled = !ModConfig.maceSmashEnabled);
+        mace.slider("Высота", 5, 19, () -> ModConfig.maceSmashHeight, v -> ModConfig.maceSmashHeight = v,
+                v -> "Высота: " + v + " бл.", "Высота виртуального падения булавой.");
+
+        ModuleEntry tpHit = c.add("tphit", "TP-Hit", "Удар по врагам и клик по рычагам/дверям до 16 блоков за 1 тик.", ConfigScreen::isRiskyBlocked,
+                () -> ModConfig.tpHitEnabled, () -> ModConfig.tpHitEnabled = !ModConfig.tpHitEnabled);
+        tpHit.slider("Дальность", 5, 16, () -> ModConfig.tpHitRange, v -> ModConfig.tpHitRange = v,
+                v -> "Дальность: " + v + " бл.", "Максимальная дистанция TP-Hit.");
+
+        ModuleEntry bomb = c.add("bowbomb", "Bow/Pearl Bomb", "Пакетный рывок при выстреле из лука/трезубца или броске жемчуга.", ConfigScreen::isRiskyBlocked,
+                () -> ModConfig.bowPearlBombEnabled, () -> ModConfig.bowPearlBombEnabled = !ModConfig.bowPearlBombEnabled);
+        bomb.slider("Сила", 1, 10, () -> ModConfig.bowPearlBombPower, v -> ModConfig.bowPearlBombPower = v,
+                v -> "Сила: " + v + "/10", "Мощность импульса стрелы / жемчуга.");
+
+        c.add("shieldbreaker", "Ломатель щитов", "Скрыто подставляет топор против врага со щитом.", () -> false,
+                () -> ModConfig.shieldBreakerEnabled, () -> ModConfig.shieldBreakerEnabled = !ModConfig.shieldBreakerEnabled);
+        c.add("breachswap", "Свап на удар", "Скрыто подставляет булаву с Пробиванием или меч с Огнём.", () -> false,
+                () -> ModConfig.breachSwapEnabled, () -> ModConfig.breachSwapEnabled = !ModConfig.breachSwapEnabled);
+        c.add("autolooting", "Авто-добыча", "Скрыто подставляет меч с Добычей при добивании мобов.", () -> false,
+                () -> ModConfig.autoLootingEnabled, () -> ModConfig.autoLootingEnabled = !ModConfig.autoLootingEnabled);
+        c.add("blink", "Блинк (Blink)", "Замораживает пакеты движения до выключения (.blink).", ConfigScreen::isRiskyBlocked,
+                () -> BlinkState.active, () -> BlinkState.toggle(Minecraft.getInstance().player));
+        c.add("hitboxdesync", "HitboxDesync", "Одноразовое смещение хитбокса на угол блока (.desync).", () -> false,
+                () -> false, () -> NamiModules.performHitboxDesync(Minecraft.getInstance().player));
+        return c;
     }
 
-    private static boolean isGrimExtraBlocked(String label) {
-        return label.equals("Элитры-прыжки")
-                || label.equals("Анти-удар стен")
-                || label.equals("Ракеты")
-                || label.equals("Нет голода")
-                || label.equals("Нет коллизии")
-                || label.equals("Без ур. падения")
-                || label.equals("Нет скольжения")
-                || label.equals("Пакет-криты");
+    private CategoryCol buildElytraCategory() {
+        CategoryCol c = new CategoryCol("Элитры");
+        c.add("elytrarecast", "ElytraRecast", "Grim-совместимое авто-перераскрытие элитр при удержании пробела (с паузой после setback).",
+                () -> false, () -> ModConfig.elytraRecastEnabled, () -> ModConfig.elytraRecastEnabled = !ModConfig.elytraRecastEnabled);
+        c.add("autodeploy", "Автораскрытие", "Раскрывает элитры в последний момент перед землёй.", () -> false,
+                () -> ModConfig.autoDeployEnabled, () -> ModConfig.autoDeployEnabled = !ModConfig.autoDeployEnabled);
+        c.add("autoelytraswap", "Авто-броня", "Надевает элитры в прыжке и возвращает нагрудник при приземлении.", () -> false,
+                () -> ModConfig.autoElytraSwapEnabled, () -> ModConfig.autoElytraSwapEnabled = !ModConfig.autoElytraSwapEnabled);
+        c.add("autoboost", "Авто-ракета", "Запускает фейерверк из руки при падении скорости.", () -> false,
+                () -> ModConfig.autoBoostEnabled, () -> ModConfig.autoBoostEnabled = !ModConfig.autoBoostEnabled);
+        c.add("pitch40", "Pitch40", "Бесконечный полёт без ракет (+38° / -42°). Зажмите Shift для снижения.", () -> false,
+                () -> ModConfig.elytraPitchEnabled, () -> ModConfig.elytraPitchEnabled = !ModConfig.elytraPitchEnabled);
+
+        ModuleEntry plock = c.add("pitchlock", "Фикс угла", "Фиксирует вертикальный угол камеры в полёте.", () -> false,
+                () -> ModConfig.pitchLockEnabled, () -> ModConfig.pitchLockEnabled = !ModConfig.pitchLockEnabled);
+        plock.slider("Угол", -45, 45, () -> ModConfig.pitchLockAngle, v -> ModConfig.pitchLockAngle = v,
+                v -> "Угол: " + v + "°", "Фиксированный угол наклона камеры.");
+
+        ModuleEntry fw = c.add("fireworkspeed", "Ракеты", "Своя скорость фейерверков (5–100 бл/с или без лимита).", () -> ModConfig.grimAcModeEnabled,
+                () -> ModConfig.uncapFireworkSpeed, () -> ModConfig.uncapFireworkSpeed = !ModConfig.uncapFireworkSpeed);
+        fw.sliderDynamic("Скорость", ModConfig.MIN_FIREWORK_BPS,
+                () -> ModConfig.antiMovedWronglyEnabled ? ModConfig.SAFE_MAX_FIREWORK_BPS : ModConfig.MAX_FIREWORK_BPS,
+                () -> ModConfig.maxFireworkSpeedBps <= 0 ? ModConfig.MAX_FIREWORK_BPS : ModConfig.maxFireworkSpeedBps,
+                v -> ModConfig.maxFireworkSpeedBps = v,
+                v -> "Скорость: " + v + " бл/с", "Целевая скорость полёта на фейерверке.");
+
+        c.add("nokinetic", "Анти-удар стен", "Гасит скорость перед столкновением со стеной.", () -> ModConfig.grimAcModeEnabled,
+                () -> ModConfig.noKineticDamageEnabled, () -> ModConfig.noKineticDamageEnabled = !ModConfig.noKineticDamageEnabled);
+        c.add("elytrabounce", "Элитры-прыжки", "Разгон на элитрах под скрытым углом по удержанию пробела.", () -> ModConfig.grimAcModeEnabled,
+                () -> ModConfig.elytraBounceEnabled, () -> ModConfig.elytraBounceEnabled = !ModConfig.elytraBounceEnabled);
+
+        ModuleEntry lava = c.add("lavaspoof", "Взлёт в лаве", "Пакетный VClip-взлёт из глубины лавы.", ConfigScreen::isRiskyBlocked,
+                () -> ModConfig.lavaSpoofEnabled, () -> ModConfig.lavaSpoofEnabled = !ModConfig.lavaSpoofEnabled);
+        lava.cycle(() -> "Задержка: " + ModConfig.holdTicks + "т", ModConfig::cycleHoldTicks,
+                "Время удержания позиции в воздухе при спуфе.");
+
+        c.add("surfacetakeoff", "С воды/лавы", "Взлёт с поверхности воды/лавы по ПКМ фейерверком.", ConfigScreen::isRiskyBlocked,
+                () -> ModConfig.surfaceTakeoffEnabled, () -> ModConfig.surfaceTakeoffEnabled = !ModConfig.surfaceTakeoffEnabled);
+        c.add("groundtakeoff", "С земли (2xПрыж)", "Взлёт с места по двойному пробелу.", ConfigScreen::isRiskyBlocked,
+                () -> ModConfig.groundTakeoffEnabled, () -> ModConfig.groundTakeoffEnabled = !ModConfig.groundTakeoffEnabled);
+        c.add("airbrake", "Тормоз (Shift)", "Плавное зависание в воздухе при зажатии Shift.", ConfigScreen::isRiskyBlocked,
+                () -> ModConfig.airBrakeEnabled, () -> ModConfig.airBrakeEnabled = !ModConfig.airBrakeEnabled);
+
+        ModuleEntry ctrl = c.add("elytracontrol", "Контроль полёта", "Свободный полёт WASD + Пробел/Shift без ракет.", ConfigScreen::isRiskyBlocked,
+                () -> ModConfig.elytraControlEnabled, () -> ModConfig.elytraControlEnabled = !ModConfig.elytraControlEnabled);
+        ctrl.slider("Скорость", 10, 60, () -> ModConfig.elytraControlSpeedBps, v -> ModConfig.elytraControlSpeedBps = v,
+                v -> "Полёт: " + v + " бл/с", "Скорость свободного полёта.");
+        return c;
     }
 
-    private static Tooltip buildTooltip(String desc, boolean blocked) {
-        String reason = ModConfig.grimAcModeEnabled
-                ? "\n\n§cЗаблокировано режимом GrimAC."
-                : "\n\n§cЗаблокировано режимом «Без moved wrongly».";
-        return Tooltip.create(Component.literal(blocked ? desc + reason : desc));
+    private CategoryCol buildMovementCategory() {
+        CategoryCol c = new CategoryCol("Движ.");
+        c.add("alwayssprint", "Всегда спринт", "Умный автоспринт через SprintController (дружит с KillAura и GrimAC).", () -> false,
+                () -> ModConfig.alwaysSprintEnabled, () -> ModConfig.alwaysSprintEnabled = !ModConfig.alwaysSprintEnabled);
+        c.add("nojumpdelay", "Прыжок без кд", "Убирает паузу между прыжками при удержании пробела.", () -> false,
+                () -> ModConfig.noJumpDelayEnabled, () -> ModConfig.noJumpDelayEnabled = !ModConfig.noJumpDelayEnabled);
+        c.add("safewalk", "SafeWalk", "Не даёт упасть с края блока (в GrimAC — легитный авто-Shift).", () -> false,
+                () -> ModConfig.safeWalkEnabled, () -> ModConfig.safeWalkEnabled = !ModConfig.safeWalkEnabled);
+        c.add("grimscaffold", "GrimScaffold", "Подставка блоков под ноги с поворотами RotationManager и реальным sequence.", () -> false,
+                () -> ModConfig.grimScaffoldEnabled, () -> ModConfig.grimScaffoldEnabled = !ModConfig.grimScaffoldEnabled);
+        c.add("grimairplace", "GrimAirPlace", "Установка блоков в воздухе по ПКМ на серверах GrimAC.", () -> false,
+                () -> ModConfig.grimAirPlaceEnabled, () -> ModConfig.grimAirPlaceEnabled = !ModConfig.grimAirPlaceEnabled);
+
+        ModuleEntry gc = c.add("grimcollide", "GrimCollide", "Grim-2.3.73 Speed (LiquidBounce): ускорение при сближении с хитбоксами игроков и мобов.", () -> false,
+                () -> ModConfig.grimCollideSpeedEnabled, () -> ModConfig.grimCollideSpeedEnabled = !ModConfig.grimCollideSpeedEnabled);
+        gc.slider("Ускорение", 1, 8, () -> ModConfig.grimCollideBoostHundredths, v -> ModConfig.grimCollideBoostHundredths = v,
+                v -> String.format("Буст: 0.0%d", v), "Сила толчка за каждую сущность (до 0.08 бл/тик).");
+        gc.slider("Радиус бокса", 2, 15, () -> ModConfig.grimCollideBoxTenths, v -> ModConfig.grimCollideBoxTenths = v,
+                v -> String.format("Бокс: %.1f бл.", v / 10.0), "Расширение проверки коллизии (0.5 для Grim 2.3.73).");
+
+        c.add("snaptap", "SnapTap (SOCD)", "При одновременном нажатии A+D или W+S приоритет у последней клавиши (мгновенный стрейф, 100% легит).", () -> false,
+                () -> ModConfig.snapTapEnabled, () -> {
+                    ModConfig.snapTapEnabled = !ModConfig.snapTapEnabled;
+                    if (!ModConfig.snapTapEnabled) SnapTap.reset();
+                });
+        c.add("parkour", "Паркур", "Автопрыжок на самом краю блока.", () -> false,
+                () -> ModConfig.parkourEnabled, () -> ModConfig.parkourEnabled = !ModConfig.parkourEnabled);
+        c.add("guimove", "Gui Move", "Ходьба и прыжки в открытом инвентаре (автопауза при вводе текста и перетаскивании в GrimAC).", () -> false,
+                () -> ModConfig.guiMoveEnabled, () -> ModConfig.guiMoveEnabled = !ModConfig.guiMoveEnabled);
+
+        ModuleEntry step = c.add("step", "Авто-шаг (Step)", "Плавный заход на блоки без прыжка.", ConfigScreen::isRiskyBlocked,
+                () -> ModConfig.stepEnabled, () -> ModConfig.stepEnabled = !ModConfig.stepEnabled);
+        step.slider("Высота шага", 10, 20, () -> ModConfig.stepHeightTenths, v -> ModConfig.stepHeightTenths = v,
+                v -> String.format("Шаг: %.1f бл.", v / 10.0), "Высота автоматического шага.");
+
+        ModuleEntry hj = c.add("highjump", "Высокий прыжок", "Увеличивает высоту обычного прыжка.", ConfigScreen::isRiskyBlocked,
+                () -> ModConfig.highJumpEnabled, () -> ModConfig.highJumpEnabled = !ModConfig.highJumpEnabled);
+        hj.slider("Множитель", 100, 250, () -> ModConfig.highJumpPercent, v -> ModConfig.highJumpPercent = v,
+                v -> String.format("Прыжок: %.2fx", v / 100.0), "Высота прыжка.");
+
+        c.add("fastsneak", "Быстр. присед", "Движение на Shift со скоростью ходьбы.", ConfigScreen::isRiskyBlocked,
+                () -> ModConfig.fastSneakEnabled, () -> ModConfig.fastSneakEnabled = !ModConfig.fastSneakEnabled);
+        c.add("fastclimb", "Быстр. лестницы", "Ускоренный подъём и зависание на лестницах.", ConfigScreen::isRiskyBlocked,
+                () -> ModConfig.fastClimbEnabled, () -> ModConfig.fastClimbEnabled = !ModConfig.fastClimbEnabled);
+        c.add("airstrafe", "Контр. воздуха", "Мгновенный разворот и остановка в прыжке (AirStrafe).", ConfigScreen::isRiskyBlocked,
+                () -> ModConfig.airStrafeEnabled, () -> ModConfig.airStrafeEnabled = !ModConfig.airStrafeEnabled);
+        c.add("spider", "Паук (стены)", "Подъём по вертикальным стенам.", ConfigScreen::isRiskyBlocked,
+                () -> ModConfig.spiderEnabled, () -> ModConfig.spiderEnabled = !ModConfig.spiderEnabled);
+        c.add("reversestep", "Быстр. спуск", "Притягивание к земле при сходе со ступенек.", ConfigScreen::isRiskyBlocked,
+                () -> ModConfig.reverseStepEnabled, () -> ModConfig.reverseStepEnabled = !ModConfig.reverseStepEnabled);
+        c.add("airfreeze", "Air Freeze", "Зависание в воздухе заморозкой пакетов (.freeze).", ConfigScreen::isRiskyBlocked,
+                () -> AirFreezeState.active, () -> AirFreezeState.toggle(Minecraft.getInstance().player));
+        return c;
     }
 
-    private static Component formatToggle(String label, boolean enabled) {
-        return Component.literal(label + ": " + (enabled ? "§aВКЛ" : "§7ВЫКЛ"));
+    private CategoryCol buildFluidCategory() {
+        CategoryCol c = new CategoryCol("Вода");
+        c.add("fastswim", "Быстр. плавание", "Автоматически включает позу быстрого плавания в воде.", () -> false,
+                () -> ModConfig.autoFastSwimEnabled, () -> ModConfig.autoFastSwimEnabled = !ModConfig.autoFastSwimEnabled);
+        c.add("fastsink", "Быстр. погруж.", "Быстрое погружение в воде и лаве на Shift.", ConfigScreen::isRiskyBlocked,
+                () -> ModConfig.fastSinkEnabled, () -> ModConfig.fastSinkEnabled = !ModConfig.fastSinkEnabled);
+        c.add("jesus", "Ходьба по воде", "Ходьба по поверхности воды и лавы (Shift — нырнуть).", ConfigScreen::isRiskyBlocked,
+                () -> ModConfig.jesusEnabled, () -> ModConfig.jesusEnabled = !ModConfig.jesusEnabled);
+        c.add("nofluidpush", "Нет течения", "Отключает снос потоками воды и лавы.", ConfigScreen::isRiskyBlocked,
+                () -> ModConfig.noFluidPushEnabled, () -> ModConfig.noFluidPushEnabled = !ModConfig.noFluidPushEnabled);
+
+        ModuleEntry fs = c.add("fluidspeed", "Скор. жидкостей", "Ускоряет плавание в воде и лаве.", ConfigScreen::isRiskyBlocked,
+                () -> ModConfig.fluidSpeedEnabled, () -> ModConfig.fluidSpeedEnabled = !ModConfig.fluidSpeedEnabled);
+        fs.slider("Множитель", 100, 300, () -> ModConfig.fluidSpeedPercent, v -> ModConfig.fluidSpeedPercent = v,
+                v -> String.format("Скорость: %.1fx", v / 100.0), "Множитель скорости в жидкостях.");
+
+        c.add("waterdip", "Тягун на суше", "Water-Dip Riptide: пакетный нырок в ближайшую воду при отпускании трезубца.", ConfigScreen::isRiskyBlocked,
+                () -> ModConfig.waterDipRiptideEnabled, () -> ModConfig.waterDipRiptideEnabled = !ModConfig.waterDipRiptideEnabled);
+        return c;
     }
 
-    @Override
-    public void onClose() {
-        ModConfig.save();
-        if (this.minecraft != null) {
-            this.minecraft.gui.setScreen(this.parent);
+    private CategoryCol buildDefenseCategory() {
+        CategoryCol c = new CategoryCol("Защита");
+
+        ModuleEntry totem = c.add("autototem", "AutoTotem", "Автоподстановка тотема в левую руку (GrimAC-безопасный F-свап и 1-кликовый SWAP).", () -> false,
+                () -> ModConfig.autoTotemEnabled, () -> ModConfig.autoTotemEnabled = !ModConfig.autoTotemEnabled);
+        totem.slider("Порог ХП", 4, 20, () -> ModConfig.autoTotemHealth, v -> ModConfig.autoTotemHealth = v,
+                v -> "Тотем ХП: <=" + v, "Ставить тотем при здоровье не выше порога.");
+
+        ModuleEntry eat = c.add("autoeat", "AutoEat", "Автоматически ест лучшую еду из хотбара, ставя KillAura и CrystalAura на паузу.", () -> false,
+                () -> ModConfig.autoEatEnabled, () -> { ModConfig.autoEatEnabled = !ModConfig.autoEatEnabled; if (!ModConfig.autoEatEnabled) AutoEat.reset(); });
+        eat.slider("Голод", 2, 19, () -> ModConfig.autoEatHunger, v -> ModConfig.autoEatHunger = v,
+                v -> "Голод: <=" + v, "Порог сытости для авто-еды.");
+        eat.slider("Здоровье", 2, 19, () -> ModConfig.autoEatHealth, v -> ModConfig.autoEatHealth = v,
+                v -> "ХП: <=" + v, "Порог ХП (предпочитает золотые яблоки).");
+
+        ModuleEntry log = c.add("autolog", "AutoLog", "Мгновенный выход с сервера при низком ХП.", () -> false,
+                () -> ModConfig.autoLogEnabled, () -> ModConfig.autoLogEnabled = !ModConfig.autoLogEnabled);
+        log.slider("Выход ХП", 2, 18, () -> ModConfig.autoLogHealth, v -> ModConfig.autoLogHealth = v,
+                v -> "Выход: <=" + v + " ХП", "Порог здоровья для отключения.");
+
+        ModuleEntry vel = c.add("velocity", "Анти-откид.", "Уменьшает откидывание. В режиме GrimAC поддерживает Grim 2.3.71 (LiquidBounce) и GRIM_SKIP (BepHax).", () -> false,
+                () -> ModConfig.antiVelocityEnabled, () -> ModConfig.antiVelocityEnabled = !ModConfig.antiVelocityEnabled);
+        String[] velModes = {"Grim 2.3.71", "GRIM_SKIP"};
+        vel.cycle(() -> "Grim: " + velModes[ModConfig.clamp(ModConfig.grimVelocityMode, 0, 1)],
+                () -> ModConfig.grimVelocityMode = (ModConfig.grimVelocityMode + 1) % 2,
+                "Режим обхода GrimAC: Grim 2.3.71 (задержка + блок-апдейт) или GRIM_SKIP.");
+        vel.slider("Процент", 0, 100, () -> ModConfig.velocityPercent, v -> ModConfig.velocityPercent = v,
+                v -> "Откид: " + v + "%", "Процент оставляемого откидывания (вне GrimAC).");
+
+        ModuleEntry ns = c.add("noslow", "NoSlow", "Убирает замедление при еде и в паутине. В режиме GrimAC: Grim 2.3.71 (UseItem) или DutyCycle + Web Bypass.", () -> false,
+                () -> ModConfig.noSlowEnabled, () -> ModConfig.noSlowEnabled = !ModConfig.noSlowEnabled);
+        String[] nsModes = {"Grim 2.3.71", "DutyCycle"};
+        ns.cycle(() -> "Grim: " + nsModes[ModConfig.clamp(ModConfig.grimNoSlowMode, 0, 1)],
+                () -> ModConfig.grimNoSlowMode = (ModConfig.grimNoSlowMode + 1) % 2,
+                "Режим NoSlow в GrimAC: Grim 2.3.71 (UseItem с sequence) или DutyCycle.");
+        c.add("norotate", "NoRotate", "Запрещает серверу дёргать камеру при телепортах и откатах.", () -> false,
+                () -> ModConfig.noRotateEnabled, () -> ModConfig.noRotateEnabled = !ModConfig.noRotateEnabled);
+        c.add("visualrange", "Радар игроков", "VisualRangeNotifier: оповещает в чат и звуком о появлении игроков рядом.", () -> false,
+                () -> ModConfig.visualRangeNotifierEnabled, () -> ModConfig.visualRangeNotifierEnabled = !ModConfig.visualRangeNotifierEnabled);
+        c.add("friendprotect", "Защита друзей", "Запрещает бить друзей (" + ModConfig.getFriends().size() + " в списке .friend).", () -> false,
+                () -> ModConfig.friendProtectEnabled, () -> ModConfig.friendProtectEnabled = !ModConfig.friendProtectEnabled);
+        c.add("antiafk", "Анти-АФК", "Лёгкий поворот и прыжок раз в минуту против кика за АФК.", () -> false,
+                () -> ModConfig.antiAfkEnabled, () -> ModConfig.antiAfkEnabled = !ModConfig.antiAfkEnabled);
+        c.add("nohunger", "Нет голода", "Снижает трату сытости на бегу.", () -> ModConfig.grimAcModeEnabled,
+                () -> ModConfig.noHungerEnabled, () -> ModConfig.noHungerEnabled = !ModConfig.noHungerEnabled);
+        c.add("nocollision", "Нет коллизии", "Отключает выталкивание игроками и мобами.", () -> ModConfig.grimAcModeEnabled,
+                () -> ModConfig.noCollisionEnabled, () -> ModConfig.noCollisionEnabled = !ModConfig.noCollisionEnabled);
+        c.add("nofall", "Без ур. падения", "Отменяет урон от падения. В режиме GrimAC использует обход Grim 2.3.71 (StatusOnly + прыжок).", () -> false,
+                () -> ModConfig.noFallEnabled, () -> ModConfig.noFallEnabled = !ModConfig.noFallEnabled);
+        c.add("noslip", "Нет скольжения", "Убирает скольжение на льду.", () -> ModConfig.grimAcModeEnabled,
+                () -> ModConfig.noSlipEnabled, () -> ModConfig.noSlipEnabled = !ModConfig.noSlipEnabled);
+        return c;
+    }
+
+    private CategoryCol buildVisualCategory() {
+        CategoryCol c = new CategoryCol("Визуал");
+
+        ModuleEntry cam = c.add("freecam3p", "3-е лицо (своб.)", "Свободная камера в 3-м лице с плавным поворотом тела.", () -> false,
+                () -> ModConfig.freeThirdPersonEnabled, () -> {
+                    ModConfig.freeThirdPersonEnabled = !ModConfig.freeThirdPersonEnabled;
+                    if (!ModConfig.freeThirdPersonEnabled) FreeCameraState.reset();
+                });
+        cam.slider("Порог угла", 15, 180, () -> ModConfig.freeCamFollowAngle, v -> ModConfig.freeCamFollowAngle = v,
+                v -> v >= 180 ? "Поворот: 360° (выкл)" : "Поворот: >" + v + "°", "Угол следования головы/тела за камерой.");
+
+        c.add("skipfrontf5", "Без 2-го F5", "Убирает вид спереди из переключения F5.", () -> false,
+                () -> ModConfig.skipFrontThirdPersonEnabled, () -> ModConfig.skipFrontThirdPersonEnabled = !ModConfig.skipFrontThirdPersonEnabled);
+
+        ModuleEntry names = c.add("nametags", "Имена игроков", "Крупные ники игроков на любом расстоянии и сквозь стены.", () -> false,
+                () -> ModConfig.playerNamesEnabled, () -> ModConfig.playerNamesEnabled = !ModConfig.playerNamesEnabled);
+        names.slider("Масштаб", 50, 200, () -> ModConfig.playerNameScalePercent, v -> ModConfig.playerNameScalePercent = v,
+                v -> "Размер: " + v + "%", "Масштаб ников игроков.");
+        names.toggle("ХП в никах", () -> ModConfig.playerNamesHealthEnabled, () -> ModConfig.playerNamesHealthEnabled = !ModConfig.playerNamesHealthEnabled,
+                "Показывать здоровье и золотые сердца.");
+        names.toggle("Дистанция", () -> ModConfig.playerNamesDistEnabled, () -> ModConfig.playerNamesDistEnabled = !ModConfig.playerNamesDistEnabled,
+                "Показывать расстояние в блоках.");
+
+        ModuleEntry glow = c.add("playerglow", "Подсветка игр.", "Спектральный контур игроков (друзья — бирюзовые).", () -> false,
+                () -> ModConfig.playerGlowEnabled, () -> ModConfig.playerGlowEnabled = !ModConfig.playerGlowEnabled);
+        glow.cycle(() -> "Цвет: " + ModConfig.getGlowColorName(), ModConfig::cycleGlowColor, "Цвет спектрального контура.");
+
+        ModuleEntry tr = c.add("tracers", "Трейсеры игр.", "Линии от центра экрана ко всем игрокам сквозь стены.", () -> false,
+                () -> ModConfig.playerTracersEnabled, () -> ModConfig.playerTracersEnabled = !ModConfig.playerTracersEnabled);
+        tr.cycle(() -> "Линия: " + ModConfig.getTracerColorName(), ModConfig::cycleTracerColor, "Цвет линий трейсеров.");
+
+        ModuleEntry hud = c.add("hud", "Инфо-HUD", "Панель скорости, координат, прочности брони, FPS/пинга и зелий.", () -> false,
+                () -> ModConfig.hudEnabled, () -> ModConfig.hudEnabled = !ModConfig.hudEnabled);
+        hud.toggle("Скор./Угол", () -> ModConfig.hudSpeedEnabled, () -> ModConfig.hudSpeedEnabled = !ModConfig.hudSpeedEnabled, "Скорость в бл/с и угол камеры.");
+        hud.toggle("Координаты", () -> ModConfig.hudCoordsEnabled, () -> ModConfig.hudCoordsEnabled = !ModConfig.hudCoordsEnabled, "XYZ и пересчёт Незер ↔ Обычный мир.");
+        hud.toggle("Броня/Элитры", () -> ModConfig.hudArmorEnabled, () -> ModConfig.hudArmorEnabled = !ModConfig.hudArmorEnabled, "Прочность брони и элитр.");
+        hud.toggle("FPS и Пинг", () -> ModConfig.hudFpsPingEnabled, () -> ModConfig.hudFpsPingEnabled = !ModConfig.hudFpsPingEnabled, "Отображение FPS и пинга.");
+        hud.toggle("Зелья", () -> ModConfig.hudPotionsEnabled, () -> ModConfig.hudPotionsEnabled = !ModConfig.hudPotionsEnabled, "Активные эффекты с таймерами.");
+        return c;
+    }
+
+    private CategoryCol buildOtherCategory() {
+        CategoryCol c = new CategoryCol("Прочее");
+
+        ModuleEntry sm = c.add("speedmine", "SpeedMine", "Пакетно доламывает блоки раньше срока (отлично работает в паре с GhostBlockFixer).", () -> false,
+                () -> ModConfig.speedMineEnabled, () -> ModConfig.speedMineEnabled = !ModConfig.speedMineEnabled);
+        sm.slider("Долом %", 70, 100, () -> ModConfig.speedMinePercent, v -> ModConfig.speedMinePercent = v,
+                v -> "Долом: " + v + "%", "Процент прогресса для пакетного завершения.");
+
+        ModuleEntry gbf = c.add("ghostblockfixer", "GhostBlockFixer", "Автоматически убирает фантомные блоки после SpeedMine и рассинхронов GrimAC.", () -> false,
+                () -> ModConfig.ghostBlockFixerEnabled, () -> { ModConfig.ghostBlockFixerEnabled = !ModConfig.ghostBlockFixerEnabled; if (!ModConfig.ghostBlockFixerEnabled) GhostBlockFixer.reset(); });
+        gbf.slider("Задержка мс", 20, 250, () -> ModConfig.ghostFixDelayMs, v -> ModConfig.ghostFixDelayMs = v,
+                v -> "Пауза: " + v + " мс", "Интервал отправки ABORT_DESTROY_BLOCK.");
+
+        c.add("fastplace", "FastPlace", "Убирает задержку при удержании ПКМ.", () -> false,
+                () -> ModConfig.fastPlaceEnabled, () -> ModConfig.fastPlaceEnabled = !ModConfig.fastPlaceEnabled);
+        c.add("nobreakdelay", "NoBreakDelay", "Убирает ванильную паузу между ломанием соседних блоков.", () -> false,
+                () -> ModConfig.noBreakDelayEnabled, () -> ModConfig.noBreakDelayEnabled = !ModConfig.noBreakDelayEnabled);
+
+        ModuleEntry mce = c.add("middleclick", "Средн. клик", "Мгновенное действие по нажатию колёсика мыши (ракета/жемчуг/тотем/фаза).", () -> false,
+                () -> ModConfig.middleClickExtraEnabled, () -> ModConfig.middleClickExtraEnabled = !ModConfig.middleClickExtraEnabled);
+        mce.cycle(() -> "МКМ: " + ModConfig.getMiddleClickModeName(), ModConfig::cycleMiddleClickMode, "Действие на среднюю кнопку мыши.");
+
+        c.add("xcarry", "XCarry (4 слота)", "Сохраняет предметы в сетке крафта 2×2 после закрытия инвентаря.", () -> false,
+                () -> ModConfig.xCarryEnabled, () -> ModConfig.xCarryEnabled = !ModConfig.xCarryEnabled);
+        c.add("bedrockbreaker", "Ломатель бедрока", "Ломает бедрок под прицелом по кнопке или команде .bb.", () -> false,
+                () -> ModConfig.bedrockBreakerEnabled, () -> ModConfig.bedrockBreakerEnabled = !ModConfig.bedrockBreakerEnabled);
+        c.add("pearlphase", "Авто-фаза (кл.)", "Фаза сквозь стену эндер-жемчугом по кнопке или .phase.", () -> false,
+                () -> ModConfig.pearlPhaseEnabled, () -> ModConfig.pearlPhaseEnabled = !ModConfig.pearlPhaseEnabled);
+        c.add("globalevents", "Радар событий", "Координаты Визера, Дракона, портала в Энд и молний в чат.", () -> false,
+                () -> ModConfig.globalEventsEnabled, () -> ModConfig.globalEventsEnabled = !ModConfig.globalEventsEnabled);
+        c.add("portalgui", "GUI в портале", "Открытие инвентаря и чата внутри портала Незера.", () -> false,
+                () -> ModConfig.portalGuiEnabled, () -> ModConfig.portalGuiEnabled = !ModConfig.portalGuiEnabled);
+        c.add("horsejump", "Прыжок лошади", "Всегда заряжает прыжок лошади на 100%.", () -> false,
+                () -> ModConfig.maxHorseJumpEnabled, () -> ModConfig.maxHorseJumpEnabled = !ModConfig.maxHorseJumpEnabled);
+
+        ModuleEntry es = c.add("entityspeed", "Скор. транспорта", "Ускорение лодок, лошадей и страйдеров.", ConfigScreen::isRiskyBlocked,
+                () -> ModConfig.entitySpeedEnabled, () -> ModConfig.entitySpeedEnabled = !ModConfig.entitySpeedEnabled);
+        es.slider("Множитель", 100, 400, () -> ModConfig.entitySpeedPercent, v -> ModConfig.entitySpeedPercent = v,
+                v -> String.format("Трансп.: %.1fx", v / 100.0), "Скорость транспорта.");
+
+        c.add("entitystep", "Шаг транспорта", "Плавный заезд лодок и лошадей на 1 блок.", ConfigScreen::isRiskyBlocked,
+                () -> ModConfig.entityStepEnabled, () -> ModConfig.entityStepEnabled = !ModConfig.entityStepEnabled);
+        c.add("boatfly", "Полёт на лодке", "Свободный полёт на лодке (Пробел / Shift).", ConfigScreen::isRiskyBlocked,
+                () -> ModConfig.boatFlyEnabled, () -> ModConfig.boatFlyEnabled = !ModConfig.boatFlyEnabled);
+        return c;
+    }
+
+    // =========================================================================
+    // Модели категорий, модулей и настроек
+    // =========================================================================
+
+    private enum SettingKind { TOGGLE, CYCLE, SLIDER }
+
+    private static final class CategoryCol {
+        final String title;
+        final List<ModuleEntry> modules = new ArrayList<>();
+        int scroll = 0;
+
+        CategoryCol(String title) {
+            this.title = title;
+        }
+
+        ModuleEntry add(String id, String name, String desc, BooleanSupplier blocked, BooleanSupplier getter, Runnable toggle) {
+            ModuleEntry e = new ModuleEntry(id, name, desc, blocked, getter, toggle);
+            modules.add(e);
+            return e;
         }
     }
 
-    private static final class IntSlider extends AbstractSliderButton {
-        private final int min;
-        private final int max;
-        private final IntSupplier getter;
-        private final IntConsumer setter;
-        private final IntFunction<String> formatter;
+    private static final class ModuleEntry {
+        final String id;
+        final String name;
+        final String desc;
+        final BooleanSupplier blocked;
+        final BooleanSupplier getter;
+        final Runnable toggleAction;
+        final List<SettingEntry> settings = new ArrayList<>();
 
-        IntSlider(
-                int x, int y, int w, int h, int min, int max,
-                IntSupplier getter, IntConsumer setter, IntFunction<String> formatter,
-                String desc, boolean blocked
-        ) {
-            super(x, y, w, h, Component.empty(), (double) (ModConfig.clamp(getter.getAsInt(), min, max) - min) / (double) (max - min));
-            this.min = min;
-            this.max = max;
+        ModuleEntry(String id, String name, String desc, BooleanSupplier blocked, BooleanSupplier getter, Runnable toggleAction) {
+            this.id = id;
+            this.name = name;
+            this.desc = desc;
+            this.blocked = blocked;
             this.getter = getter;
-            this.setter = setter;
-            this.formatter = formatter;
-            this.setTooltip(buildTooltip(desc, blocked));
-            this.updateMessage();
+            this.toggleAction = toggleAction;
         }
 
-        @Override
-        protected void updateMessage() {
-            this.setMessage(Component.literal(this.formatter.apply(this.getter.getAsInt())));
+        boolean isBlocked() { return blocked.getAsBoolean(); }
+        boolean isEnabled() { return getter.getAsBoolean(); }
+        void toggle() { toggleAction.run(); }
+
+        void toggle(String label, BooleanSupplier get, Runnable act, String desc) {
+            settings.add(SettingEntry.ofToggle(label, get, act, desc));
         }
 
-        @Override
-        protected void applyValue() {
-            int val = this.min + (int) Math.round(this.value * (this.max - this.min));
-            this.setter.accept(ModConfig.clamp(val, this.min, this.max));
+        void cycle(Supplier<String> text, Runnable act, String desc) {
+            settings.add(SettingEntry.ofCycle(text, act, desc));
+        }
+
+        void slider(String label, int min, int max, IntSupplier get, IntConsumer set, IntFunction<String> fmt, String desc) {
+            settings.add(SettingEntry.ofSlider(label, min, max, null, get, set, fmt, desc));
+        }
+
+        void sliderDynamic(String label, int min, IntSupplier maxSup, IntSupplier get, IntConsumer set, IntFunction<String> fmt, String desc) {
+            settings.add(SettingEntry.ofSlider(label, min, 100, maxSup, get, set, fmt, desc));
         }
     }
 
-    private static final class FireworkSpeedSlider extends AbstractSliderButton {
-        private static final int MIN = ModConfig.MIN_FIREWORK_BPS;
-        private static final int FULL_MAX = ModConfig.MAX_FIREWORK_BPS;
-        private static final int SAFE_MAX = ModConfig.SAFE_MAX_FIREWORK_BPS;
+    private static final class SettingEntry {
+        final SettingKind kind;
+        final String label;
+        final String desc;
+        BooleanSupplier boolGetter;
+        Runnable action;
+        Supplier<String> cycleText;
+        int min;
+        int max;
+        IntSupplier maxSupplier;
+        IntSupplier intGetter;
+        IntConsumer intSetter;
+        IntFunction<String> formatter;
 
-        private final boolean safeLimited;
-
-        FireworkSpeedSlider(int x, int y, int w, int h) {
-            super(x, y, w, h, Component.empty(), speedToSlider(ModConfig.maxFireworkSpeedBps, ModConfig.antiMovedWronglyEnabled || ModConfig.grimAcModeEnabled));
-            this.safeLimited = ModConfig.antiMovedWronglyEnabled || ModConfig.grimAcModeEnabled;
-            String tip;
-            if (ModConfig.grimAcModeEnabled) {
-                tip = "Заблокировано режимом GrimAC.";
-            } else if (this.safeLimited) {
-                tip = "Целевая скорость ракет (5–33 бл/с). Выше 33 бл/с заблокировано режимом «Без moved wrongly».";
-            } else {
-                tip = "Целевая скорость ракет: 5–100 бл/с или Без лимита. Ниже 33 бл/с удобно для точной стройки.";
-            }
-            this.setTooltip(Tooltip.create(Component.literal(tip)));
-            this.updateMessage();
+        private SettingEntry(SettingKind kind, String label, String desc) {
+            this.kind = kind;
+            this.label = label;
+            this.desc = desc;
         }
 
-        @Override
-        protected void updateMessage() {
-            int bps = ModConfig.maxFireworkSpeedBps;
-            String label;
-            if (!this.safeLimited && bps <= 0) {
-                label = "Скорость: Без лимита";
-            } else if (bps == 33) {
-                label = "Скорость: 33 бл/с (станд.)";
-            } else {
-                label = "Скорость: " + bps + " бл/с";
-            }
-            this.setMessage(Component.literal(label));
+        boolean isBlocked() { return false; }
+
+        static SettingEntry ofToggle(String label, BooleanSupplier get, Runnable act, String desc) {
+            SettingEntry s = new SettingEntry(SettingKind.TOGGLE, label, desc);
+            s.boolGetter = get;
+            s.action = act;
+            return s;
         }
 
-        @Override
-        protected void applyValue() {
-            ModConfig.maxFireworkSpeedBps = sliderToSpeed(this.value, this.safeLimited);
+        static SettingEntry ofCycle(Supplier<String> text, Runnable act, String desc) {
+            SettingEntry s = new SettingEntry(SettingKind.CYCLE, "", desc);
+            s.cycleText = text;
+            s.action = act;
+            return s;
         }
 
-        private static double speedToSlider(int bps, boolean safe) {
-            if (safe) {
-                int clamped = bps <= 0 ? SAFE_MAX : ModConfig.clamp(bps, MIN, SAFE_MAX);
-                return (double) (clamped - MIN) / (double) (SAFE_MAX - MIN);
-            }
-            if (bps <= 0) return 1.0;
-            int clamped = ModConfig.clamp(bps, MIN, FULL_MAX);
-            return (double) (clamped - MIN) / (double) (FULL_MAX - MIN + 1);
-        }
-
-        private static int sliderToSpeed(double sliderValue, boolean safe) {
-            if (safe) {
-                int val = MIN + (int) Math.round(sliderValue * (SAFE_MAX - MIN));
-                return ModConfig.clamp(val, MIN, SAFE_MAX);
-            }
-            int raw = MIN + (int) Math.round(sliderValue * (FULL_MAX - MIN + 1));
-            return raw > FULL_MAX ? 0 : Math.max(MIN, raw);
+        static SettingEntry ofSlider(
+                String label, int min, int max, IntSupplier maxSup,
+                IntSupplier get, IntConsumer set, IntFunction<String> fmt, String desc
+        ) {
+            SettingEntry s = new SettingEntry(SettingKind.SLIDER, label, desc);
+            s.min = min;
+            s.max = max;
+            s.maxSupplier = maxSup;
+            s.intGetter = get;
+            s.intSetter = set;
+            s.formatter = fmt;
+            return s;
         }
     }
 }
