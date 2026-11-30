@@ -10,7 +10,9 @@ import net.minecraft.network.HashedStack;
 import net.minecraft.network.protocol.game.ServerboundContainerClickPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.item.ItemStack;
 import org.lavaelytraunfix.LavaSpoofState;
 import org.lavaelytraunfix.ModConfig;
 
@@ -94,6 +96,11 @@ public final class InventoryActionManager {
             } finally {
                 LavaSpoofState.sendingInternalPacket = false;
             }
+            // Локально зеркалим свап, чтобы при высоком пинге (>100мс) AutoTotem не отправил F-свап повторно
+            ItemStack hbStack = player.getInventory().getItem(hotbarSlot);
+            ItemStack offStack = player.getOffhandItem();
+            player.getInventory().setItem(hotbarSlot, offStack);
+            player.setItemSlot(EquipmentSlot.OFFHAND, hbStack);
             recordAction(PRIO_TOTEM);
             return true;
         } finally {
