@@ -11,6 +11,8 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 
+import org.lavaelytraunfix.core.TickManager;
+
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
@@ -128,7 +130,7 @@ public final class HudRenderer {
     }
 
     public static void render(Object graphics) {
-        if (!ModConfig.hudEnabled && !BlinkState.active && !AirFreezeState.active && !BedrockBreaker.isActive()) {
+        if (!ModConfig.hudEnabled && !BlinkState.active && !AirFreezeState.active && !BedrockBreaker.isActive() && !AutoXP.isActiveNow()) {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
@@ -189,6 +191,9 @@ public final class HudRenderer {
         if (BedrockBreaker.isActive()) {
             lines.add("§6§l[BEDROCK] §fЛомаем бедрок...");
         }
+        if (AutoXP.isActiveNow()) {
+            lines.add("§a§l[AUTO-XP] §fПочинка брони...");
+        }
         if (BlinkState.active) {
             double dist = player.position().distanceTo(BlinkState.startPos);
             lines.add(String.format(
@@ -227,16 +232,19 @@ public final class HudRenderer {
             }
         }
 
-        // 3. FPS и Пинг
+        // 3. FPS, Пинг и TPS сервера
         if (ModConfig.hudFpsPingEnabled) {
             int fps = NameTagState.currentFps;
             String fpsCol = fps >= 60 ? "§a" : (fps >= 30 ? "§e" : "§c");
+            float tps = TickManager.getTps();
+            String tpsCol = tps >= 18.0F ? "§a" : (tps >= 14.0F ? "§e" : "§c");
+            String tpsStr = String.format(Locale.US, " §7| TPS: %s%.1f", tpsCol, tps);
             int ping = getPlayerPing(player);
             if (ping >= 0) {
                 String pingCol = ping < 80 ? "§a" : (ping < 180 ? "§e" : "§c");
-                lines.add("§7FPS: " + fpsCol + fps + " §7| Пинг: " + pingCol + ping + " мс");
+                lines.add("§7FPS: " + fpsCol + fps + " §7| " + pingCol + ping + " мс" + tpsStr);
             } else {
-                lines.add("§7FPS: " + fpsCol + fps);
+                lines.add("§7FPS: " + fpsCol + fps + tpsStr);
             }
         }
 

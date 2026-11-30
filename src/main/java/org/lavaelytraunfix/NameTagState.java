@@ -12,13 +12,15 @@ public final class NameTagState {
         public final float maxHealth;
         public final float absorption;
         public final boolean isFriend;
+        public final int totemPops;
 
-        public PlayerTagInfo(double distance, float health, float maxHealth, float absorption, boolean isFriend) {
+        public PlayerTagInfo(double distance, float health, float maxHealth, float absorption, boolean isFriend, int totemPops) {
             this.distance = distance;
             this.health = health;
             this.maxHealth = maxHealth;
             this.absorption = absorption;
             this.isFriend = isFriend;
+            this.totemPops = totemPops;
         }
     }
 

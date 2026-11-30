@@ -23,6 +23,7 @@ import org.lavaelytraunfix.core.RotationManager;
 import org.lavaelytraunfix.core.SetbackTracker;
 import org.lavaelytraunfix.core.SlotManager;
 import org.lavaelytraunfix.core.SprintController;
+import org.lavaelytraunfix.core.TickManager;
 
 public final class KillAura {
     public static final String ROT_OWNER = "KillAura";
@@ -66,7 +67,7 @@ public final class KillAura {
             RotationManager.clearOwner(ROT_OWNER);
             return;
         }
-        if (BedrockBreaker.isActive() || CrystalAura.isActiveThisTick()) {
+        if (BedrockBreaker.isActive() || AutoXP.isActiveNow() || CrystalAura.isActiveThisTick()) {
             currentTarget = null;
             return;
         }
@@ -101,7 +102,8 @@ public final class KillAura {
 
         boolean skipCooldown = target instanceof ShulkerBullet;
         float requiredCharge = ModConfig.clamp(ModConfig.auraDelayPercent, 0, 100) / 100.0F;
-        float currentCharge = player.getAttackStrengthScale(0.5F);
+        float chargeBase = ModConfig.auraTpsSync ? (0.5F - (20.0F - TickManager.getTps()) * 0.5F) : 0.5F;
+        float currentCharge = player.getAttackStrengthScale(chargeBase);
 
         Vec3 eyePos = getBestEyePos(player, target);
         Vec3 aimPoint = RotationManager.clampPointToBox(eyePos, target.getBoundingBox());

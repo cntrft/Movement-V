@@ -1025,6 +1025,8 @@ public class ConfigScreen extends Screen {
                 "Разрешить бить во время использования предмета в левой руке.");
         aura.toggle("Взмах", () -> ModConfig.auraSwing, () -> ModConfig.auraSwing = !ModConfig.auraSwing,
                 "Отправлять анимацию взмаха рукой.");
+        aura.toggle("TPS-синк", () -> ModConfig.auraTpsSync, () -> ModConfig.auraTpsSync = !ModConfig.auraTpsSync,
+                "Синхронизировать заряд удара с реальным TPS сервера (TickManager).");
 
         ModuleEntry ca = c.add("crystalaura", "CrystalAura", "Гибридная кристаллаура (Nami + Shoreline + BepHax): точный урон, StrictDirection и NoSelfPop (кл. / .ca).",
                 () -> false, () -> ModConfig.crystalAuraEnabled, () -> { ModConfig.crystalAuraEnabled = !ModConfig.crystalAuraEnabled; if (!ModConfig.crystalAuraEnabled) CrystalAura.reset(); });
@@ -1117,6 +1119,13 @@ public class ConfigScreen extends Screen {
                 () -> ModConfig.autoDeployEnabled, () -> ModConfig.autoDeployEnabled = !ModConfig.autoDeployEnabled);
         c.add("autoelytraswap", "Авто-броня", "Надевает элитры в прыжке и возвращает нагрудник при приземлении.", () -> false,
                 () -> ModConfig.autoElytraSwapEnabled, () -> ModConfig.autoElytraSwapEnabled = !ModConfig.autoElytraSwapEnabled);
+        ModuleEntry er = c.add("elytrareplace", "Замена элитр", "Автоматически меняет изношенные элитры на целые из инвентаря прямо в полёте.", () -> false,
+                () -> ModConfig.elytraReplaceEnabled, () -> {
+                    ModConfig.elytraReplaceEnabled = !ModConfig.elytraReplaceEnabled;
+                    if (!ModConfig.elytraReplaceEnabled) ElytraReplace.reset();
+                });
+        er.slider("Порог прочн.", 2, 100, () -> ModConfig.elytraReplaceDurability, v -> ModConfig.elytraReplaceDurability = v,
+                v -> "Ост.: <=" + v, "Остаток прочности элитр, при котором они заменяются на новые.");
         c.add("autoboost", "Авто-ракета", "Запускает фейерверк из руки при падении скорости.", () -> false,
                 () -> ModConfig.autoBoostEnabled, () -> ModConfig.autoBoostEnabled = !ModConfig.autoBoostEnabled);
         c.add("pitch40", "Pitch40", "Бесконечный полёт без ракет (+38° / -42°). Зажмите Shift для снижения.", () -> false,
@@ -1224,24 +1233,71 @@ public class ConfigScreen extends Screen {
     private CategoryCol buildDefenseCategory() {
         CategoryCol c = new CategoryCol("Защита");
 
-        ModuleEntry totem = c.add("autototem", "AutoTotem", "Автоподстановка тотема в левую руку (GrimAC-безопасный F-свап и 1-кликовый SWAP).", () -> false,
+        ModuleEntry totem = c.add("autototem", "AutoTotem", "AutoTotem v2: Lethal Crystal/Fall, TotemMaceDive, Mainhand Totem и Offhand Gapple/Crystal.", () -> false,
                 () -> ModConfig.autoTotemEnabled, () -> ModConfig.autoTotemEnabled = !ModConfig.autoTotemEnabled);
         totem.slider("Порог ХП", 4, 20, () -> ModConfig.autoTotemHealth, v -> ModConfig.autoTotemHealth = v,
                 v -> "Тотем ХП: <=" + v, "Ставить тотем при здоровье не выше порога.");
+        String[] offModes = {"Тотем", "Гэппл (ПКМ)", "Гэппл", "Кристалл"};
+        totem.cycle(() -> "Левая: " + offModes[ModConfig.clamp(ModConfig.autoTotemOffhandMode, 0, 3)],
+                () -> ModConfig.autoTotemOffhandMode = (ModConfig.autoTotemOffhandMode + 1) % 4,
+                "Предмет в левой руке при безопасном ХП (при угрозе мгновенно ставится тотем).");
+        totem.toggle("Lethal Check", () -> ModConfig.autoTotemLethal, () -> ModConfig.autoTotemLethal = !ModConfig.autoTotemLethal,
+                "Мгновенно ставить тотем при смертельном кристалле рядом или опасном падении.");
+        totem.toggle("MaceDive", () -> ModConfig.autoTotemMaceDive, () -> ModConfig.autoTotemMaceDive = !ModConfig.autoTotemMaceDive,
+                "Ставить тотем, если сверху на вас пикирует враг с булавой (LiquidBounce).");
+        totem.toggle("Mainhand", () -> ModConfig.autoTotemMainhand, () -> ModConfig.autoTotemMainhand = !ModConfig.autoTotemMainhand,
+                "Аварийно переключить хотбар на тотем в основной руке, если оффхэнд пуст.");
+        totem.toggle("Crapple", () -> ModConfig.autoTotemCrapple, () -> ModConfig.autoTotemCrapple = !ModConfig.autoTotemCrapple,
+                "Использовать обычное золотое яблоко при активном поглощении вместо чаренного.");
         totem.toggle("Grim-свап", () -> ModConfig.autoTotemStrict, () -> ModConfig.autoTotemStrict = !ModConfig.autoTotemStrict,
                 "Использовать F-свап из хотбара и 1-кликовый SWAP с паузой спринта (для GrimAC).");
 
-        ModuleEntry eat = c.add("autoeat", "AutoEat", "Автоматически ест лучшую еду из хотбара, ставя KillAura и CrystalAura на паузу.", () -> false,
+        ModuleEntry armor = c.add("autoarmor", "AutoArmor", "Автоподбор лучшей брони по чарам/прочности + BlastProt штаны + SaveArmor.", () -> false,
+                () -> ModConfig.autoArmorEnabled, () -> {
+                    ModConfig.autoArmorEnabled = !ModConfig.autoArmorEnabled;
+                    if (!ModConfig.autoArmorEnabled) AutoArmor.reset();
+                });
+        String[] armorPrios = {"Защита", "Взрывоуст."};
+        armor.cycle(() -> "Приор.: " + armorPrios[ModConfig.clamp(ModConfig.autoArmorPriorityMode, 0, 1)],
+                () -> ModConfig.autoArmorPriorityMode = (ModConfig.autoArmorPriorityMode + 1) % 2,
+                "Приоритетное зачарование брони.");
+        armor.toggle("Штаны Взрыв.", () -> ModConfig.autoArmorBlastLeggings, () -> ModConfig.autoArmorBlastLeggings = !ModConfig.autoArmorBlastLeggings,
+                "Предпочитать Взрывоустойчивость на поножах (стандарт для кристального PvP).");
+        armor.toggle("ElytraPrio", () -> ModConfig.autoArmorElytraPriority, () -> ModConfig.autoArmorElytraPriority = !ModConfig.autoArmorElytraPriority,
+                "Не снимать надетые элитры ради нагрудника.");
+        armor.toggle("SaveArmor", () -> ModConfig.autoArmorSaveArmor, () -> ModConfig.autoArmorSaveArmor = !ModConfig.autoArmorSaveArmor,
+                "Снимать/менять броню до поломки, чтобы не потерять незерит.");
+        armor.slider("Мин. прочн.", 0, 50, () -> ModConfig.autoArmorMinDurability, v -> ModConfig.autoArmorMinDurability = v,
+                v -> "Прочн.: " + v + "%", "Порог прочности (%) для замены или снятия брони (SaveArmor).");
+        armor.toggle("Без прокл.", () -> ModConfig.autoArmorNoBinding, () -> ModConfig.autoArmorNoBinding = !ModConfig.autoArmorNoBinding,
+                "Игнорировать броню с Проклятием несъёмности.");
+        armor.slider("Задержка", 1, 20, () -> ModConfig.autoArmorDelayTicks, v -> ModConfig.autoArmorDelayTicks = v,
+                v -> "Пауза: " + v + "т", "Пауза в тиках между заменами слотов брони.");
+
+        ModuleEntry pop = c.add("totempop", "Учёт тотемов", "Считает срабатывания тотемов у игроков (оповещения в чат + счётчик [-N] в никах).", () -> false,
+                () -> ModConfig.totemPopTrackerEnabled, () -> ModConfig.totemPopTrackerEnabled = !ModConfig.totemPopTrackerEnabled);
+        pop.toggle("Писать в чат", () -> ModConfig.totemPopChatNotify, () -> ModConfig.totemPopChatNotify = !ModConfig.totemPopChatNotify,
+                "Выводить в чат каждый слитый тотем и смерть игрока.");
+
+        ModuleEntry eat = c.add("autoeat", "AutoEat", "Автоматически ест лучшую еду (сначала оффхэнд, затем хотбар), ставя ауры на паузу.", () -> false,
                 () -> ModConfig.autoEatEnabled, () -> { ModConfig.autoEatEnabled = !ModConfig.autoEatEnabled; if (!ModConfig.autoEatEnabled) AutoEat.reset(); });
         eat.slider("Голод", 2, 19, () -> ModConfig.autoEatHunger, v -> ModConfig.autoEatHunger = v,
                 v -> "Голод: <=" + v, "Порог сытости для авто-еды.");
         eat.slider("Здоровье", 2, 19, () -> ModConfig.autoEatHealth, v -> ModConfig.autoEatHealth = v,
                 v -> "ХП: <=" + v, "Порог ХП (предпочитает золотые яблоки).");
 
-        ModuleEntry log = c.add("autolog", "AutoLog", "Мгновенный выход с сервера при низком ХП.", () -> false,
+        ModuleEntry log = c.add("autolog", "AutoLog", "AutoLog v2 (Lambda): выход по ХП, окончанию тотемов, врагу рядом или битой броне.", () -> false,
                 () -> ModConfig.autoLogEnabled, () -> ModConfig.autoLogEnabled = !ModConfig.autoLogEnabled);
         log.slider("Выход ХП", 2, 18, () -> ModConfig.autoLogHealth, v -> ModConfig.autoLogHealth = v,
                 v -> "Выход: <=" + v + " ХП", "Порог здоровья для отключения.");
+        log.toggle("0 тотемов", () -> ModConfig.autoLogNoTotems, () -> ModConfig.autoLogNoTotems = !ModConfig.autoLogNoTotems,
+                "Выйти, если в сессии были тотемы и они полностью закончились.");
+        log.toggle("Враг рядом", () -> ModConfig.autoLogOnEnemy, () -> ModConfig.autoLogOnEnemy = !ModConfig.autoLogOnEnemy,
+                "Выйти при приближении игрока не из списка друзей.");
+        log.slider("Радиус врага", 8, 96, () -> ModConfig.autoLogEnemyRange, v -> ModConfig.autoLogEnemyRange = v,
+                v -> "Дист.: " + v + "м", "Дистанция срабатывания триггера «Враг рядом».");
+        log.toggle("Битая броня", () -> ModConfig.autoLogLowArmor, () -> ModConfig.autoLogLowArmor = !ModConfig.autoLogLowArmor,
+                "Выйти, если любой элемент брони упал ниже 10% прочности.");
 
         ModuleEntry vel = c.add("velocity", "Анти-откид.", "Уменьшает или отменяет откидывание (Обычный %, Grim 2.3.71 или GRIM_SKIP).", () -> false,
                 () -> ModConfig.antiVelocityEnabled, () -> ModConfig.antiVelocityEnabled = !ModConfig.antiVelocityEnabled);
@@ -1301,6 +1357,8 @@ public class ConfigScreen extends Screen {
                 "Показывать здоровье и золотые сердца.");
         names.toggle("Дистанция", () -> ModConfig.playerNamesDistEnabled, () -> ModConfig.playerNamesDistEnabled = !ModConfig.playerNamesDistEnabled,
                 "Показывать расстояние в блоках.");
+        names.toggle("Тотемы [-N]", () -> ModConfig.playerNamesPopsEnabled, () -> ModConfig.playerNamesPopsEnabled = !ModConfig.playerNamesPopsEnabled,
+                "Показывать счётчик слитых тотемов игрока в нике.");
 
         ModuleEntry glow = c.add("playerglow", "Подсветка игр.", "Спектральный контур игроков (друзья — бирюзовые).", () -> false,
                 () -> ModConfig.playerGlowEnabled, () -> ModConfig.playerGlowEnabled = !ModConfig.playerGlowEnabled);
@@ -1315,7 +1373,7 @@ public class ConfigScreen extends Screen {
         hud.toggle("Скор./Угол", () -> ModConfig.hudSpeedEnabled, () -> ModConfig.hudSpeedEnabled = !ModConfig.hudSpeedEnabled, "Скорость в бл/с и угол камеры.");
         hud.toggle("Координаты", () -> ModConfig.hudCoordsEnabled, () -> ModConfig.hudCoordsEnabled = !ModConfig.hudCoordsEnabled, "XYZ и пересчёт Незер ↔ Обычный мир.");
         hud.toggle("Броня/Элитры", () -> ModConfig.hudArmorEnabled, () -> ModConfig.hudArmorEnabled = !ModConfig.hudArmorEnabled, "Прочность брони и элитр.");
-        hud.toggle("FPS и Пинг", () -> ModConfig.hudFpsPingEnabled, () -> ModConfig.hudFpsPingEnabled = !ModConfig.hudFpsPingEnabled, "Отображение FPS и пинга.");
+        hud.toggle("FPS/Пинг/TPS", () -> ModConfig.hudFpsPingEnabled, () -> ModConfig.hudFpsPingEnabled = !ModConfig.hudFpsPingEnabled, "Отображение FPS, пинга и реального TPS сервера.");
         hud.toggle("Зелья", () -> ModConfig.hudPotionsEnabled, () -> ModConfig.hudPotionsEnabled = !ModConfig.hudPotionsEnabled, "Активные эффекты с таймерами.");
         return c;
     }
@@ -1332,6 +1390,51 @@ public class ConfigScreen extends Screen {
                 () -> ModConfig.ghostBlockFixerEnabled, () -> { ModConfig.ghostBlockFixerEnabled = !ModConfig.ghostBlockFixerEnabled; if (!ModConfig.ghostBlockFixerEnabled) GhostBlockFixer.reset(); });
         gbf.slider("Задержка мс", 20, 250, () -> ModConfig.ghostFixDelayMs, v -> ModConfig.ghostFixDelayMs = v,
                 v -> "Пауза: " + v + " мс", "Интервал отправки ABORT_DESTROY_BLOCK.");
+
+        ModuleEntry xp = c.add("autoxp", "AutoXP", "Быстрая починка брони пузырьками опыта под ноги (.xp) с автовыключением на 100%.", () -> false,
+                () -> ModConfig.autoXpEnabled, AutoXP::toggle);
+        xp.slider("Бутылок/тик", 1, 4, () -> ModConfig.autoXpBottlesPerTick, v -> ModConfig.autoXpBottlesPerTick = v,
+                v -> "Шт./тик: " + v, "Сколько пузырьков опыта бросать за тик.");
+        xp.slider("Задержка", 0, 5, () -> ModConfig.autoXpDelayTicks, v -> ModConfig.autoXpDelayTicks = v,
+                v -> "Пауза: " + v + "т", "Пауза в тиках между бросками.");
+        xp.toggle("Выкл на 100%", () -> ModConfig.autoXpDurabilityCheck, () -> ModConfig.autoXpDurabilityCheck = !ModConfig.autoXpDurabilityCheck,
+                "Автоматически выключаться, когда вся броня с Починкой цела.");
+        xp.toggle("Поворот вниз", () -> ModConfig.autoXpRotate, () -> ModConfig.autoXpRotate = !ModConfig.autoXpRotate,
+                "Скрытно смотреть вниз (90°) через RotationManager.");
+        xp.toggle("Multitask", () -> ModConfig.autoXpMultitask, () -> ModConfig.autoXpMultitask = !ModConfig.autoXpMultitask,
+                "Разрешить бросать опыт во время использования предмета.");
+        xp.toggle("Взмах", () -> ModConfig.autoXpSwing, () -> ModConfig.autoXpSwing = !ModConfig.autoXpSwing,
+                "Отправлять анимацию взмаха рукой.");
+
+        ModuleEntry rep = c.add("replenish", "Replenish", "Автопополнение хотбара из инвентаря при расходе стака ниже порога %.", () -> false,
+                () -> ModConfig.replenishEnabled, () -> {
+                    ModConfig.replenishEnabled = !ModConfig.replenishEnabled;
+                    if (!ModConfig.replenishEnabled) Replenish.reset();
+                });
+        rep.slider("Порог %", 5, 80, () -> ModConfig.replenishPercent, v -> ModConfig.replenishPercent = v,
+                v -> "Порог: <=" + v + "%", "Процент остатка стака для пополнения.");
+        rep.slider("Задержка", 1, 10, () -> ModConfig.replenishDelayTicks, v -> ModConfig.replenishDelayTicks = v,
+                v -> "Пауза: " + v + "т", "Пауза в тиках между пополнениями.");
+        rep.toggle("AllowResistant", () -> ModConfig.replenishAllowResistant, () -> ModConfig.replenishAllowResistant = !ModConfig.replenishAllowResistant,
+                "Заменять обсидиан плачущим обсидианом или энд-сундуками, если он кончился.");
+
+        ModuleEntry at = c.add("autotool", "AutoTool", "Мгновенно выбирает лучший инструмент в хотбаре под ломаемый блок (и меч для паутины).", () -> false,
+                () -> ModConfig.autoToolEnabled, () -> {
+                    ModConfig.autoToolEnabled = !ModConfig.autoToolEnabled;
+                    if (!ModConfig.autoToolEnabled) ToolHelper.reset();
+                });
+        at.toggle("Возврат слота", () -> ModConfig.autoToolSwitchBack, () -> ModConfig.autoToolSwitchBack = !ModConfig.autoToolSwitchBack,
+                "Возвращать предыдущий слот после окончания копания.");
+
+        ModuleEntry ts = c.add("toolsaver", "ToolSaver", "Защищает дорогие инструменты и оружие от поломки в ноль, уводя слот.", () -> false,
+                () -> ModConfig.toolSaverEnabled, () -> ModConfig.toolSaverEnabled = !ModConfig.toolSaverEnabled);
+        ts.slider("Порог %", 1, 30, () -> ModConfig.toolSaverPercent, v -> ModConfig.toolSaverPercent = v,
+                v -> "Защита: <=" + v + "%", "Минимальный остаток прочности, при котором срабатывает защита.");
+
+        ModuleEntry res = c.add("invresync", "InvResync", "Периодическая пересинхронизация слотов инвентаря с сервером (Lambda / .resync).", () -> false,
+                () -> ModConfig.invResyncEnabled, () -> ModConfig.invResyncEnabled = !ModConfig.invResyncEnabled);
+        res.slider("Интервал", 40, 600, () -> ModConfig.invResyncDelayTicks, v -> ModConfig.invResyncDelayTicks = v,
+                v -> "Каждые " + (v / 20) + "с", "Период автоматического ресинка инвентаря.");
 
         c.add("fastplace", "FastPlace", "Убирает задержку при удержании ПКМ.", () -> false,
                 () -> ModConfig.fastPlaceEnabled, () -> ModConfig.fastPlaceEnabled = !ModConfig.fastPlaceEnabled);

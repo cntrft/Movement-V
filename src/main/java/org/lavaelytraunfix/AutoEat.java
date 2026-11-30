@@ -9,6 +9,7 @@ import org.lavaelytraunfix.core.SlotManager;
 
 public final class AutoEat {
     private static boolean eating = false;
+    private static boolean eatingOffhand = false;
     private static int prevSlot = -1;
     private static int eatingTicks = 0;
 
@@ -26,6 +27,7 @@ public final class AutoEat {
             }
         }
         eating = false;
+        eatingOffhand = false;
         prevSlot = -1;
         eatingTicks = 0;
     }
@@ -53,11 +55,19 @@ public final class AutoEat {
             if (!lowHp && !lowFood) {
                 return;
             }
-            int foodSlot = findBestFoodSlot(player, lowHp, food);
-            if (foodSlot == -1) {
+            // Сначала проверяем оффхэнд (отличная связка с AutoTotem Offhand Gapple — не дёргаем хотбар)
+            ItemStack off = player.getOffhandItem();
+            if (canEatNow(off, food) && (!lowHp || isAlwaysEdible(off))) {
+                eating = true;
+                eatingOffhand = true;
+                prevSlot = -1;
+                eatingTicks = 0;
+                mc.options.keyUse.setDown(true);
                 return;
             }
-            if (SlotManager.isLocked()) {
+
+            int foodSlot = findBestFoodSlot(player, lowHp, food);
+            if (foodSlot == -1 || SlotManager.isLocked()) {
                 return;
             }
             prevSlot = player.getInventory().getSelectedSlot();
@@ -65,11 +75,12 @@ public final class AutoEat {
                 SlotManager.selectNormal(player, "AutoEat", foodSlot);
             }
             eating = true;
+            eatingOffhand = false;
             eatingTicks = 0;
             mc.options.keyUse.setDown(true);
         } else {
             eatingTicks++;
-            ItemStack cur = player.getMainHandItem();
+            ItemStack cur = eatingOffhand ? player.getOffhandItem() : player.getMainHandItem();
             boolean edibleNow = canEatNow(cur, food);
             boolean alwaysEdible = isAlwaysEdible(cur);
 
@@ -91,6 +102,7 @@ public final class AutoEat {
     private static void stopEating(LocalPlayer player, Minecraft mc) {
         if (!eating) return;
         eating = false;
+        eatingOffhand = false;
         eatingTicks = 0;
         if (mc != null && mc.options != null) {
             mc.options.keyUse.setDown(false);

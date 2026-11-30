@@ -5,7 +5,10 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.Vec3;
 import org.lavaelytraunfix.core.BindManager;
+import org.lavaelytraunfix.core.InventoryActionManager;
 import org.lavaelytraunfix.core.ProfileManager;
+import org.lavaelytraunfix.core.TickManager;
+import org.lavaelytraunfix.core.TotemPopManager;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -99,6 +102,44 @@ public final class ChatCommands {
                 return true;
             }
 
+            case ".xp", ".autoxp", ".mend" -> {
+                AutoXP.toggle();
+                return true;
+            }
+
+            case ".resync" -> {
+                if (InventoryActionManager.resyncInventory(player)) {
+                    feedback("Запрос пересинхронизации инвентаря отправлен.");
+                } else {
+                    feedback("§cНе удалось выполнить ресинк инвентаря.");
+                }
+                return true;
+            }
+
+            case ".tps" -> {
+                float tps = TickManager.getTps();
+                String col = tps >= 18.0F ? "§a" : (tps >= 14.0F ? "§e" : "§c");
+                feedback(String.format(Locale.US, "TPS сервера: %s%.2f §7(%s)", col, tps, TickManager.hasData() ? "данные получены" : "ожидание пакетов"));
+                return true;
+            }
+
+            case ".pops" -> {
+                var snap = TotemPopManager.snapshotPops();
+                if (snap.isEmpty()) {
+                    feedback("Пока никто рядом не сливал тотемы.");
+                } else {
+                    StringBuilder sb = new StringBuilder("Слитые тотемы: ");
+                    int idx = 0;
+                    for (var e : snap.entrySet()) {
+                        if (idx++ > 0) sb.append("§7, ");
+                        sb.append("§f").append(TotemPopManager.getTrackedName(e.getKey()))
+                                .append(" §6[-").append(e.getValue()).append("]");
+                    }
+                    feedback(sb.toString());
+                }
+                return true;
+            }
+
             case ".backtrack", ".bt" -> {
                 ModConfig.backtrackEnabled = !ModConfig.backtrackEnabled;
                 if (!ModConfig.backtrackEnabled) Backtrack.reset(true);
@@ -164,7 +205,8 @@ public final class ChatCommands {
                 feedback("§e.aura §7— вкл/выкл KillAura");
                 feedback("§e.ca §7— вкл/выкл CrystalAura");
                 feedback("§e.surround §7— вкл/выкл Surround (обстройка ног)");
-                feedback("§e.bt §7— вкл/выкл Backtrack  |  §e.snaptap §7— вкл/выкл SnapTap");
+                feedback("§e.bt §7— вкл/выкл Backtrack  |  §e.snaptap §7— вкл/выкл SnapTap  |  §e.xp §7— AutoXP");
+                feedback("§e.resync §7— ресинк инвентаря  |  §e.tps §7— TPS сервера  |  §e.pops §7— счётчик тотемов");
                 feedback("§e.profile <save | load | del | list> [имя] §7— пользовательские профили");
                 feedback("§e.bind <модуль> <клавиша | none> §7— назначить/снять бинд (список: §e.binds§7)");
                 feedback("§e.phase §7— авто-фаза эндер-жемчугом сквозь стену");

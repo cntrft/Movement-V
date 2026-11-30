@@ -96,7 +96,7 @@ public final class CrystalAura {
         if (!SetbackTracker.hasPassed(220L)) {
             return;
         }
-        if (BedrockBreaker.isActive() || AutoEat.isEatingNow() || (!ModConfig.crystalMultitask && player.isUsingItem())) {
+        if (BedrockBreaker.isActive() || AutoXP.isActiveNow() || AutoEat.isEatingNow() || (!ModConfig.crystalMultitask && player.isUsingItem())) {
             RotationManager.clearOwner(ROT_OWNER);
             return;
         }

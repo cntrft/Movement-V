@@ -2,6 +2,7 @@ package org.lavaelytraunfix;
 
 import net.fabricmc.loader.api.FabricLoader;
 import org.lavaelytraunfix.core.BindManager;
+import org.lavaelytraunfix.core.InventoryActionManager;
 import org.lavaelytraunfix.core.PostRotationExecutor;
 import org.lavaelytraunfix.core.RotationManager;
 import org.lavaelytraunfix.core.SetbackTracker;
@@ -106,6 +107,8 @@ public final class ModConfig {
     public static boolean elytraPitchEnabled = false;
     public static boolean noKineticDamageEnabled = false;
     public static boolean autoElytraSwapEnabled = false;
+    public static boolean elytraReplaceEnabled = false;
+    public static int elytraReplaceDurability = 15;
     public static boolean uncapFireworkSpeed = false;
     public static int maxFireworkSpeedBps = 50;
 
@@ -152,8 +155,30 @@ public final class ModConfig {
     public static boolean autoTotemEnabled = false;
     public static int autoTotemHealth = 12;
     public static boolean autoTotemStrict = true;
+    public static boolean autoTotemLethal = true;
+    public static boolean autoTotemMaceDive = true;
+    public static boolean autoTotemMainhand = false;
+    public static int autoTotemOffhandMode = 0; // 0=Тотем, 1=Гэппл(ПКМ), 2=Гэппл, 3=Кристалл
+    public static boolean autoTotemCrapple = true;
+
+    public static boolean autoArmorEnabled = false;
+    public static int autoArmorPriorityMode = 0; // 0=Защита, 1=Взрывоуст.
+    public static boolean autoArmorBlastLeggings = true;
+    public static boolean autoArmorElytraPriority = true;
+    public static boolean autoArmorNoBinding = true;
+    public static boolean autoArmorSaveArmor = true;
+    public static int autoArmorMinDurability = 10;
+    public static int autoArmorDelayTicks = 2;
+
+    public static boolean totemPopTrackerEnabled = true;
+    public static boolean totemPopChatNotify = true;
+
     public static boolean autoLogEnabled = false;
     public static int autoLogHealth = 8;
+    public static boolean autoLogNoTotems = false;
+    public static boolean autoLogOnEnemy = false;
+    public static int autoLogEnemyRange = 24;
+    public static boolean autoLogLowArmor = false;
     public static boolean noRotateEnabled = false;
     public static boolean autoEatEnabled = false;
     public static int autoEatHunger = 14;
@@ -187,6 +212,7 @@ public final class ModConfig {
     public static boolean auraMultitask = true;
     public static boolean auraSwing = true;
     public static boolean auraThroughWalls = false;
+    public static boolean auraTpsSync = true;
 
     // === CrystalAura (Hybrid Nami + Shoreline + BepHax) ===
     public static boolean crystalAuraEnabled = false;
@@ -230,6 +256,7 @@ public final class ModConfig {
     public static int playerNameScalePercent = 100;
     public static boolean playerNamesHealthEnabled = true;
     public static boolean playerNamesDistEnabled = true;
+    public static boolean playerNamesPopsEnabled = true;
 
     public static boolean playerGlowEnabled = false;
     public static int playerGlowColorIndex = 0;
@@ -261,6 +288,26 @@ public final class ModConfig {
     public static boolean noBreakDelayEnabled = false;
     public static boolean ghostBlockFixerEnabled = false;
     public static int ghostFixDelayMs = 50;
+    public static boolean replenishEnabled = false;
+    public static int replenishPercent = 25;
+    public static int replenishDelayTicks = 2;
+    public static boolean replenishAllowResistant = false;
+
+    public static boolean autoXpEnabled = false;
+    public static int autoXpBottlesPerTick = 1;
+    public static int autoXpDelayTicks = 1;
+    public static boolean autoXpDurabilityCheck = true;
+    public static boolean autoXpRotate = true;
+    public static boolean autoXpMultitask = false;
+    public static boolean autoXpSwing = false;
+
+    public static boolean autoToolEnabled = false;
+    public static boolean autoToolSwitchBack = true;
+    public static boolean toolSaverEnabled = false;
+    public static int toolSaverPercent = 8;
+
+    public static boolean invResyncEnabled = false;
+    public static int invResyncDelayTicks = 120;
 
     static {
         load();
@@ -404,6 +451,7 @@ public final class ModConfig {
         elytraPitchEnabled = false;
         noKineticDamageEnabled = false;
         autoElytraSwapEnabled = false;
+        elytraReplaceEnabled = false;
         uncapFireworkSpeed = false;
 
         alwaysSprintEnabled = false;
@@ -436,6 +484,8 @@ public final class ModConfig {
         noSlowEnabled = false;
         noSlipEnabled = false;
         autoTotemEnabled = false;
+        autoArmorEnabled = false;
+        totemPopTrackerEnabled = false;
         autoLogEnabled = false;
         noRotateEnabled = false;
         autoEatEnabled = false;
@@ -475,12 +525,23 @@ public final class ModConfig {
         fastPlaceEnabled = false;
         noBreakDelayEnabled = false;
         ghostBlockFixerEnabled = false;
+        replenishEnabled = false;
+        autoXpEnabled = false;
+        autoToolEnabled = false;
+        toolSaverEnabled = false;
+        invResyncEnabled = false;
 
         FreeCameraState.reset();
         KillAura.reset();
         CrystalAura.reset();
         Surround.reset();
         AutoEat.reset();
+        AutoArmor.reset();
+        Replenish.reset();
+        AutoXP.reset();
+        ToolHelper.reset();
+        ElytraReplace.reset();
+        InventoryActionManager.reset();
         GhostBlockFixer.reset();
         GrimModules.reset();
         RotationManager.reset();
@@ -504,6 +565,7 @@ public final class ModConfig {
         if (elytraPitchEnabled) c++;
         if (noKineticDamageEnabled) c++;
         if (autoElytraSwapEnabled) c++;
+        if (elytraReplaceEnabled) c++;
         if (uncapFireworkSpeed) c++;
         if (alwaysSprintEnabled) c++;
         if (noJumpDelayEnabled) c++;
@@ -533,6 +595,8 @@ public final class ModConfig {
         if (noSlowEnabled) c++;
         if (noSlipEnabled) c++;
         if (autoTotemEnabled) c++;
+        if (autoArmorEnabled) c++;
+        if (totemPopTrackerEnabled) c++;
         if (autoLogEnabled) c++;
         if (noRotateEnabled) c++;
         if (autoEatEnabled) c++;
@@ -569,6 +633,11 @@ public final class ModConfig {
         if (fastPlaceEnabled) c++;
         if (noBreakDelayEnabled) c++;
         if (ghostBlockFixerEnabled) c++;
+        if (replenishEnabled) c++;
+        if (autoXpEnabled) c++;
+        if (autoToolEnabled) c++;
+        if (toolSaverEnabled) c++;
+        if (invResyncEnabled) c++;
         return c;
     }
 
@@ -589,6 +658,8 @@ public final class ModConfig {
         elytraPitchEnabled = getBool(p, "elytraPitchEnabled", false);
         noKineticDamageEnabled = getBool(p, "noKineticDamageEnabled", false);
         autoElytraSwapEnabled = getBool(p, "autoElytraSwapEnabled", false);
+        elytraReplaceEnabled = getBool(p, "elytraReplaceEnabled", false);
+        elytraReplaceDurability = clamp(getInt(p, "elytraReplaceDurability", 15), 2, 100);
         uncapFireworkSpeed = getBool(p, "uncapFireworkSpeed", false);
         int fw = getInt(p, "maxFireworkSpeedBps", 50);
         maxFireworkSpeedBps = fw <= 0 ? 0 : clamp(fw, MIN_FIREWORK_BPS, MAX_FIREWORK_BPS);
@@ -633,8 +704,30 @@ public final class ModConfig {
         autoTotemEnabled = getBool(p, "autoTotemEnabled", false);
         autoTotemHealth = clamp(getInt(p, "autoTotemHealth", 12), 4, 20);
         autoTotemStrict = getBool(p, "autoTotemStrict", true);
+        autoTotemLethal = getBool(p, "autoTotemLethal", true);
+        autoTotemMaceDive = getBool(p, "autoTotemMaceDive", true);
+        autoTotemMainhand = getBool(p, "autoTotemMainhand", false);
+        autoTotemOffhandMode = clamp(getInt(p, "autoTotemOffhandMode", 0), 0, 3);
+        autoTotemCrapple = getBool(p, "autoTotemCrapple", true);
+
+        autoArmorEnabled = getBool(p, "autoArmorEnabled", false);
+        autoArmorPriorityMode = clamp(getInt(p, "autoArmorPriorityMode", 0), 0, 1);
+        autoArmorBlastLeggings = getBool(p, "autoArmorBlastLeggings", true);
+        autoArmorElytraPriority = getBool(p, "autoArmorElytraPriority", true);
+        autoArmorNoBinding = getBool(p, "autoArmorNoBinding", true);
+        autoArmorSaveArmor = getBool(p, "autoArmorSaveArmor", true);
+        autoArmorMinDurability = clamp(getInt(p, "autoArmorMinDurability", 10), 0, 50);
+        autoArmorDelayTicks = clamp(getInt(p, "autoArmorDelayTicks", 2), 1, 20);
+
+        totemPopTrackerEnabled = getBool(p, "totemPopTrackerEnabled", true);
+        totemPopChatNotify = getBool(p, "totemPopChatNotify", true);
+
         autoLogEnabled = getBool(p, "autoLogEnabled", false);
         autoLogHealth = clamp(getInt(p, "autoLogHealth", 8), 2, 18);
+        autoLogNoTotems = getBool(p, "autoLogNoTotems", false);
+        autoLogOnEnemy = getBool(p, "autoLogOnEnemy", false);
+        autoLogEnemyRange = clamp(getInt(p, "autoLogEnemyRange", 24), 8, 96);
+        autoLogLowArmor = getBool(p, "autoLogLowArmor", false);
         noRotateEnabled = getBool(p, "noRotateEnabled", false);
         autoEatEnabled = getBool(p, "autoEatEnabled", false);
         autoEatHunger = clamp(getInt(p, "autoEatHunger", 14), 2, 19);
@@ -666,6 +759,7 @@ public final class ModConfig {
         auraMultitask = getBool(p, "auraMultitask", true);
         auraSwing = getBool(p, "auraSwing", true);
         auraThroughWalls = getBool(p, "auraThroughWalls", false);
+        auraTpsSync = getBool(p, "auraTpsSync", true);
 
         crystalAuraEnabled = getBool(p, "crystalAuraEnabled", false);
         crystalDoPlace = getBool(p, "crystalDoPlace", true);
@@ -704,6 +798,7 @@ public final class ModConfig {
         playerNameScalePercent = clamp(getInt(p, "playerNameScalePercent", 100), 50, 200);
         playerNamesHealthEnabled = getBool(p, "playerNamesHealthEnabled", true);
         playerNamesDistEnabled = getBool(p, "playerNamesDistEnabled", true);
+        playerNamesPopsEnabled = getBool(p, "playerNamesPopsEnabled", true);
 
         playerGlowEnabled = getBool(p, "playerGlowEnabled", false);
         playerGlowColorIndex = clamp(getInt(p, "playerGlowColorIndex", 0), 0, GLOW_COLOR_VALUES.length - 1);
@@ -734,6 +829,26 @@ public final class ModConfig {
         noBreakDelayEnabled = getBool(p, "noBreakDelayEnabled", false);
         ghostBlockFixerEnabled = getBool(p, "ghostBlockFixerEnabled", false);
         ghostFixDelayMs = clamp(getInt(p, "ghostFixDelayMs", 50), 20, 250);
+        replenishEnabled = getBool(p, "replenishEnabled", false);
+        replenishPercent = clamp(getInt(p, "replenishPercent", 25), 5, 80);
+        replenishDelayTicks = clamp(getInt(p, "replenishDelayTicks", 2), 1, 10);
+        replenishAllowResistant = getBool(p, "replenishAllowResistant", false);
+
+        autoXpEnabled = getBool(p, "autoXpEnabled", false);
+        autoXpBottlesPerTick = clamp(getInt(p, "autoXpBottlesPerTick", 1), 1, 4);
+        autoXpDelayTicks = clamp(getInt(p, "autoXpDelayTicks", 1), 0, 5);
+        autoXpDurabilityCheck = getBool(p, "autoXpDurabilityCheck", true);
+        autoXpRotate = getBool(p, "autoXpRotate", true);
+        autoXpMultitask = getBool(p, "autoXpMultitask", false);
+        autoXpSwing = getBool(p, "autoXpSwing", false);
+
+        autoToolEnabled = getBool(p, "autoToolEnabled", false);
+        autoToolSwitchBack = getBool(p, "autoToolSwitchBack", true);
+        toolSaverEnabled = getBool(p, "toolSaverEnabled", false);
+        toolSaverPercent = clamp(getInt(p, "toolSaverPercent", 8), 1, 30);
+
+        invResyncEnabled = getBool(p, "invResyncEnabled", false);
+        invResyncDelayTicks = clamp(getInt(p, "invResyncDelayTicks", 120), 40, 600);
 
         if (antiMovedWronglyEnabled) enforceAntiMovedWrongly();
     }
@@ -755,6 +870,8 @@ public final class ModConfig {
         setBool(p, "elytraPitchEnabled", elytraPitchEnabled);
         setBool(p, "noKineticDamageEnabled", noKineticDamageEnabled);
         setBool(p, "autoElytraSwapEnabled", autoElytraSwapEnabled);
+        setBool(p, "elytraReplaceEnabled", elytraReplaceEnabled);
+        setInt(p, "elytraReplaceDurability", elytraReplaceDurability);
         setBool(p, "uncapFireworkSpeed", uncapFireworkSpeed);
         setInt(p, "maxFireworkSpeedBps", maxFireworkSpeedBps);
 
@@ -797,8 +914,30 @@ public final class ModConfig {
         setBool(p, "autoTotemEnabled", autoTotemEnabled);
         setInt(p, "autoTotemHealth", autoTotemHealth);
         setBool(p, "autoTotemStrict", autoTotemStrict);
+        setBool(p, "autoTotemLethal", autoTotemLethal);
+        setBool(p, "autoTotemMaceDive", autoTotemMaceDive);
+        setBool(p, "autoTotemMainhand", autoTotemMainhand);
+        setInt(p, "autoTotemOffhandMode", autoTotemOffhandMode);
+        setBool(p, "autoTotemCrapple", autoTotemCrapple);
+
+        setBool(p, "autoArmorEnabled", autoArmorEnabled);
+        setInt(p, "autoArmorPriorityMode", autoArmorPriorityMode);
+        setBool(p, "autoArmorBlastLeggings", autoArmorBlastLeggings);
+        setBool(p, "autoArmorElytraPriority", autoArmorElytraPriority);
+        setBool(p, "autoArmorNoBinding", autoArmorNoBinding);
+        setBool(p, "autoArmorSaveArmor", autoArmorSaveArmor);
+        setInt(p, "autoArmorMinDurability", autoArmorMinDurability);
+        setInt(p, "autoArmorDelayTicks", autoArmorDelayTicks);
+
+        setBool(p, "totemPopTrackerEnabled", totemPopTrackerEnabled);
+        setBool(p, "totemPopChatNotify", totemPopChatNotify);
+
         setBool(p, "autoLogEnabled", autoLogEnabled);
         setInt(p, "autoLogHealth", autoLogHealth);
+        setBool(p, "autoLogNoTotems", autoLogNoTotems);
+        setBool(p, "autoLogOnEnemy", autoLogOnEnemy);
+        setInt(p, "autoLogEnemyRange", autoLogEnemyRange);
+        setBool(p, "autoLogLowArmor", autoLogLowArmor);
         setBool(p, "noRotateEnabled", noRotateEnabled);
         setBool(p, "autoEatEnabled", autoEatEnabled);
         setInt(p, "autoEatHunger", autoEatHunger);
@@ -829,6 +968,7 @@ public final class ModConfig {
         setBool(p, "auraMultitask", auraMultitask);
         setBool(p, "auraSwing", auraSwing);
         setBool(p, "auraThroughWalls", auraThroughWalls);
+        setBool(p, "auraTpsSync", auraTpsSync);
 
         setBool(p, "crystalAuraEnabled", crystalAuraEnabled);
         setBool(p, "crystalDoPlace", crystalDoPlace);
@@ -867,6 +1007,7 @@ public final class ModConfig {
         setInt(p, "playerNameScalePercent", playerNameScalePercent);
         setBool(p, "playerNamesHealthEnabled", playerNamesHealthEnabled);
         setBool(p, "playerNamesDistEnabled", playerNamesDistEnabled);
+        setBool(p, "playerNamesPopsEnabled", playerNamesPopsEnabled);
 
         setBool(p, "playerGlowEnabled", playerGlowEnabled);
         setInt(p, "playerGlowColorIndex", playerGlowColorIndex);
@@ -897,6 +1038,26 @@ public final class ModConfig {
         setBool(p, "noBreakDelayEnabled", noBreakDelayEnabled);
         setBool(p, "ghostBlockFixerEnabled", ghostBlockFixerEnabled);
         setInt(p, "ghostFixDelayMs", ghostFixDelayMs);
+        setBool(p, "replenishEnabled", replenishEnabled);
+        setInt(p, "replenishPercent", replenishPercent);
+        setInt(p, "replenishDelayTicks", replenishDelayTicks);
+        setBool(p, "replenishAllowResistant", replenishAllowResistant);
+
+        setBool(p, "autoXpEnabled", autoXpEnabled);
+        setInt(p, "autoXpBottlesPerTick", autoXpBottlesPerTick);
+        setInt(p, "autoXpDelayTicks", autoXpDelayTicks);
+        setBool(p, "autoXpDurabilityCheck", autoXpDurabilityCheck);
+        setBool(p, "autoXpRotate", autoXpRotate);
+        setBool(p, "autoXpMultitask", autoXpMultitask);
+        setBool(p, "autoXpSwing", autoXpSwing);
+
+        setBool(p, "autoToolEnabled", autoToolEnabled);
+        setBool(p, "autoToolSwitchBack", autoToolSwitchBack);
+        setBool(p, "toolSaverEnabled", toolSaverEnabled);
+        setInt(p, "toolSaverPercent", toolSaverPercent);
+
+        setBool(p, "invResyncEnabled", invResyncEnabled);
+        setInt(p, "invResyncDelayTicks", invResyncDelayTicks);
 
     }
 
@@ -962,7 +1123,7 @@ public final class ModConfig {
         try {
             Files.createDirectories(CONFIG_PATH.getParent());
             try (OutputStream out = Files.newOutputStream(CONFIG_PATH)) {
-                p.store(out, "VVVariousTweaks 4.2.3 Config");
+                p.store(out, "VVVariousTweaks 4.3.0 Config");
             }
         } catch (IOException ignored) {
         }

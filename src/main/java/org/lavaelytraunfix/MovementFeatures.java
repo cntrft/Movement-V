@@ -39,6 +39,9 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.function.Predicate;
 import org.lavaelytraunfix.core.BindManager;
+import org.lavaelytraunfix.core.InventoryActionManager;
+import org.lavaelytraunfix.core.TickManager;
+import org.lavaelytraunfix.core.TotemPopManager;
 import org.lavaelytraunfix.core.PostRotationExecutor;
 import org.lavaelytraunfix.core.RotationManager;
 import org.lavaelytraunfix.core.SetbackTracker;
@@ -106,6 +109,14 @@ public final class MovementFeatures {
         SnapTap.reset();
         PostRotationExecutor.reset();
         SetbackTracker.reset();
+        InventoryActionManager.reset();
+        TickManager.reset();
+        TotemPopManager.reset();
+        AutoArmor.reset();
+        Replenish.reset();
+        AutoXP.reset();
+        ToolHelper.reset();
+        ElytraReplace.reset();
         GuiDraw.resetMouseState();
     }
 
@@ -512,9 +523,17 @@ public final class MovementFeatures {
         BindManager.tick(player, currentScreen != null);
 
         // Порядок синергии за тик:
-        // 1. Выживание и защита: AutoLog, AutoTotem, AutoEat, GhostBlockFixer
+        // 0. Единый арбитр инвентарных действий
+        InventoryActionManager.beginTick();
+        // 1. Выживание, броня и инвентарь: AutoLog v2, AutoTotem v2, ElytraReplace, AutoArmor, AutoEat, AutoXP, Replenish, ToolHelper, InvResync, GhostBlockFixer
         NamiModules.tick(player);
+        ElytraReplace.tick(player);
+        AutoArmor.tick(player);
         AutoEat.tick(player);
+        AutoXP.tick(player);
+        Replenish.tick(player);
+        ToolHelper.tick(player);
+        InventoryActionManager.tickResync(player);
         GhostBlockFixer.tick(player);
         // 2. Строительство и бой: Bedrock, Surround, CrystalAura, KillAura, GrimModules
         BedrockBreaker.tick(player);
