@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "lavaelytraunfix",
-  "version": "4.2.0",
+  "version": "4.2.1",
   "name": "VVVariousTweaks",
   "description": "Custom Profiles, Vanilla Sprint/Swim, Crisp ClickGUI + VVVariousTweaks 4.1: GrimAC 2.3.71-73 bypasses (Velocity/NoSlow/NoFall/GrimCollide), PostRotationExecutor, Backtrack, SnapTap, Synergy Core, KillAura, CrystalAura, Surround, Universal Binds and Pastel Pink ClickGUI for 26.3.",
   "environment": "client",
