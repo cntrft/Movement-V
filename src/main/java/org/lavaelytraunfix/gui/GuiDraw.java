@@ -11,13 +11,13 @@ import java.util.Locale;
 
 /**
  * Безопасный рендерер для ClickGUI под Minecraft 26.3 (GuiGraphicsExtractor + InputConstants/SDL3).
- * Не использует org.lwjgl.glfw, удалённый в 26.3.
+ * Поддерживает отрисовку текста с тенью и без тени.
  */
 public final class GuiDraw {
     private static boolean gfxInit = false;
     private static Method fillMethod = null;
     private static Method textMethod = null;
-    private static int textMode = 0;
+    private static int textMode = 0; // 1=(Font,String,i,i,i,b), 2=(Font,Comp,i,i,i,b), 3=(Font,String,i,i,i), 4=(Font,Comp,i,i,i)
 
     private static final boolean[] MOUSE_DOWN = new boolean[16];
 
@@ -99,11 +99,15 @@ public final class GuiDraw {
     }
 
     public static void text(Object g, Font font, String str, int x, int y, int argb) {
+        text(g, font, str, x, y, argb, true);
+    }
+
+    public static void text(Object g, Font font, String str, int x, int y, int argb, boolean shadow) {
         if (g == null || font == null || textMethod == null || str == null) return;
         try {
             switch (textMode) {
-                case 1 -> textMethod.invoke(g, font, str, x, y, argb, true);
-                case 2 -> textMethod.invoke(g, font, Component.literal(str), x, y, argb, true);
+                case 1 -> textMethod.invoke(g, font, str, x, y, argb, shadow);
+                case 2 -> textMethod.invoke(g, font, Component.literal(str), x, y, argb, shadow);
                 case 3 -> textMethod.invoke(g, font, str, x, y, argb);
                 case 4 -> textMethod.invoke(g, font, Component.literal(str), x, y, argb);
                 default -> {}
@@ -113,9 +117,13 @@ public final class GuiDraw {
     }
 
     public static void textCentered(Object g, Font font, String str, int centerX, int y, int argb) {
+        textCentered(g, font, str, centerX, y, argb, true);
+    }
+
+    public static void textCentered(Object g, Font font, String str, int centerX, int y, int argb, boolean shadow) {
         if (font == null || str == null) return;
         int w = font.width(str);
-        text(g, font, str, centerX - w / 2, y, argb);
+        text(g, font, str, centerX - w / 2, y, argb, shadow);
     }
 
     public static String trimToWidth(Font font, String text, int maxW) {
