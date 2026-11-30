@@ -118,7 +118,6 @@ public final class MovementFeatures {
 
     public static boolean isElytraBouncing(LocalPlayer player) {
         if (!ModConfig.elytraBounceEnabled
-                || ModConfig.grimAcModeEnabled
                 || LavaSpoofState.isActive()
                 || player == null
                 || !player.isAlive()
@@ -141,7 +140,6 @@ public final class MovementFeatures {
     public static boolean tryTpHitAttack(Minecraft mc) {
         if (!ModConfig.tpHitEnabled
                 || ModConfig.antiMovedWronglyEnabled
-                || ModConfig.grimAcModeEnabled
                 || LavaSpoofState.isActive()
                 || BlinkState.active
                 || tpHitCooldown > 0) {
@@ -248,7 +246,6 @@ public final class MovementFeatures {
     public static boolean tryTpHitInteract(Minecraft mc) {
         if (!ModConfig.tpHitEnabled
                 || ModConfig.antiMovedWronglyEnabled
-                || ModConfig.grimAcModeEnabled
                 || LavaSpoofState.isActive()
                 || BlinkState.active
                 || tpHitCooldown > 0) {
@@ -438,7 +435,7 @@ public final class MovementFeatures {
 
         // Легитный SafeWalk для GrimAC: зажимает настоящий Shift на самом краю блока
         if (ModConfig.safeWalkEnabled
-                && ModConfig.grimAcModeEnabled
+                && ModConfig.safeWalkLegitShift
                 && screen == null
                 && mc.options != null
                 && player.isAlive()
@@ -463,7 +460,7 @@ public final class MovementFeatures {
             grimSafeWalkSneaking = false;
         }
 
-        boolean grimDraggingItem = ModConfig.grimAcModeEnabled
+        boolean grimDraggingItem = ModConfig.moveFixEnabled
                 && player.containerMenu != null
                 && !player.containerMenu.getCarried().isEmpty();
 
@@ -522,11 +519,7 @@ public final class MovementFeatures {
         if (MovementVClient.BLINK_KEY != null) {
             while (MovementVClient.BLINK_KEY.consumeClick()) {
                 if (currentScreen == null && player.isAlive()) {
-                    if (ModConfig.grimAcModeEnabled && !BlinkState.active) {
-                        ChatCommands.sendChat("§b[VVVariousTweaks] §cБлинк заблокирован режимом GrimAC.");
-                    } else {
-                        BlinkState.toggle(player);
-                    }
+                    BlinkState.toggle(player);
                 }
             }
         }
@@ -544,11 +537,7 @@ public final class MovementFeatures {
         if (MovementVClient.AIR_FREEZE_KEY != null) {
             while (MovementVClient.AIR_FREEZE_KEY.consumeClick()) {
                 if (currentScreen == null && player.isAlive()) {
-                    if (ModConfig.grimAcModeEnabled && !AirFreezeState.active) {
-                        ChatCommands.sendChat("§b[VVVariousTweaks] §cЗависание заблокировано режимом GrimAC.");
-                    } else {
-                        AirFreezeState.toggle(player);
-                    }
+                    AirFreezeState.toggle(player);
                 }
             }
         }
@@ -680,7 +669,7 @@ public final class MovementFeatures {
         boolean thrown;
         LavaSpoofState.skipPearlBomb = true;
         try {
-            if (!ModConfig.grimAcModeEnabled) {
+            if (!ModConfig.moveFixEnabled) {
                 LavaSpoofState.sendingInternalPacket = true;
                 try {
                     player.connection.send(new ServerboundMovePlayerPacket.Rot(
@@ -1052,7 +1041,7 @@ public final class MovementFeatures {
             hasElytra = LavaSpoofState.hasUsableElytra(player);
         }
 
-        if (ModConfig.groundTakeoffEnabled && !ModConfig.antiMovedWronglyEnabled && !ModConfig.grimAcModeEnabled
+        if (ModConfig.groundTakeoffEnabled && !ModConfig.antiMovedWronglyEnabled
                 && !screenOpen && hasElytra && midAirJumpPressed
                 && groundJumpWindowTicks > 0
                 && !player.isFallFlying() && !inFluid
@@ -1063,7 +1052,7 @@ public final class MovementFeatures {
             return;
         }
 
-        if (ModConfig.elytraBounceEnabled && !ModConfig.grimAcModeEnabled && !screenOpen && jumpDown && !inFluid) {
+        if (ModConfig.elytraBounceEnabled && !screenOpen && jumpDown && !inFluid) {
             if (!hasElytra && ModConfig.autoElytraSwapEnabled) {
                 equipElytraNow(player);
                 hasElytra = LavaSpoofState.hasUsableElytra(player);
@@ -1152,7 +1141,7 @@ public final class MovementFeatures {
             }
         }
 
-        if (ModConfig.noKineticDamageEnabled && !ModConfig.grimAcModeEnabled) {
+        if (ModConfig.noKineticDamageEnabled) {
             Vec3 dm = player.getDeltaMovement();
             double speedSq = dm.lengthSqr();
             if (speedSq > 0.36) {
@@ -1217,7 +1206,7 @@ public final class MovementFeatures {
         }
 
         sendStartGlide(player);
-        if (distToGround < 3.2 && !ModConfig.grimAcModeEnabled) {
+        if (distToGround < 3.2) {
             player.setDeltaMovement(dm.x, Math.max(dm.y, -0.22), dm.z);
         }
     }
@@ -1512,7 +1501,7 @@ public final class MovementFeatures {
     }
 
     public static void sendStartGlide(LocalPlayer player) {
-        if (!ModConfig.grimAcModeEnabled) {
+        if (!ModConfig.moveFixEnabled) {
             player.connection.send(new ServerboundMovePlayerPacket.Pos(
                     player.getX(), player.getY(), player.getZ(), false, false
             ));
@@ -1527,7 +1516,7 @@ public final class MovementFeatures {
 
     public static void triggerJump(LocalPlayer player, boolean allowHighJump) {
         double jumpY = 0.42;
-        if (allowHighJump && ModConfig.highJumpEnabled && !ModConfig.grimAcModeEnabled) {
+        if (allowHighJump && ModConfig.highJumpEnabled) {
             jumpY *= (ModConfig.highJumpPercent / 100.0);
         }
         Vec3 dm = player.getDeltaMovement();

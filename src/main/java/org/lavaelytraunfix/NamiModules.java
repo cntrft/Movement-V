@@ -74,7 +74,7 @@ public final class NamiModules {
         // 1. В режиме GrimAC: если тотем в хотбаре, используем легитный F-свап (работает даже на бегу)
         for (int hotbar = 0; hotbar < 9; hotbar++) {
             if (player.getInventory().getItem(hotbar).is(Items.TOTEM_OF_UNDYING)) {
-                if (ModConfig.grimAcModeEnabled && player.connection != null) {
+                if (ModConfig.autoTotemStrict && player.connection != null) {
                     if (SlotManager.acquireSilent(player, "AutoTotem", hotbar)) {
                         try {
                             LavaSpoofState.sendingInternalPacket = true;
@@ -104,7 +104,7 @@ public final class NamiModules {
         for (int i = 0; i < 36; i++) {
             if (player.getInventory().getItem(i).is(Items.TOTEM_OF_UNDYING)) {
                 int containerSlot = i < 9 ? 36 + i : i;
-                if (ModConfig.grimAcModeEnabled) {
+                if (ModConfig.autoTotemStrict) {
                     if (player.isSprinting()) {
                         SprintController.pauseSprint(2);
                         return;

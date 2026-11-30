@@ -57,7 +57,7 @@ public final class KillAura {
             return;
         }
 
-        if (ModConfig.grimAcModeEnabled && !SetbackTracker.hasPassed(220L)) {
+        if (!SetbackTracker.hasPassed(220L)) {
             currentTarget = null;
             return;
         }
@@ -90,9 +90,6 @@ public final class KillAura {
         }
 
         double range = ModConfig.clamp(ModConfig.auraRangeTenths, 10, 60) / 10.0;
-        if (ModConfig.grimAcModeEnabled && range > 3.05) {
-            range = 3.0;
-        }
 
         Entity target = findBestTarget(player, range);
         if (target == null) {
@@ -161,7 +158,7 @@ public final class KillAura {
     private static void executeAttack(LocalPlayer player, MultiPlayerGameMode gm, Entity target) {
         boolean stoppedSprint = false;
         if (ModConfig.auraSprintMode == 1) {
-            stoppedSprint = SprintController.requestAttackSprintStop(player, ModConfig.grimAcModeEnabled);
+            stoppedSprint = SprintController.requestAttackSprintStop(player, true);
         }
 
         boolean acquiredSilent = false;

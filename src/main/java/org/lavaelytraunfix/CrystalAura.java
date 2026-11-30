@@ -93,7 +93,7 @@ public final class CrystalAura {
             return;
         }
 
-        if (ModConfig.grimAcModeEnabled && !SetbackTracker.hasPassed(220L)) {
+        if (!SetbackTracker.hasPassed(220L)) {
             return;
         }
         if (AutoEat.isEatingNow() || (!ModConfig.crystalMultitask && player.isUsingItem())) {
@@ -112,16 +112,13 @@ public final class CrystalAura {
             didBreak = tryBreakBestCrystal(player, mc.gameMode, target);
         }
 
-        if (ModConfig.crystalDoPlace && placeDelayTicks <= 0 && (!didBreak || !ModConfig.grimAcModeEnabled)) {
+        if (ModConfig.crystalDoPlace && placeDelayTicks <= 0 && (!didBreak || !ModConfig.moveFixEnabled)) {
             tryPlaceBestCrystal(player, mc.gameMode, target);
         }
     }
 
     private static boolean tryBreakBestCrystal(LocalPlayer player, MultiPlayerGameMode gm, Player target) {
         double breakRange = ModConfig.clamp(ModConfig.crystalBreakRangeTenths, 20, 60) / 10.0;
-        if (ModConfig.grimAcModeEnabled && breakRange > 3.05) {
-            breakRange = 3.0;
-        }
 
         Vec3 eye = player.getEyePosition();
         AABB search = player.getBoundingBox().inflate(breakRange + 1.5);
@@ -231,9 +228,6 @@ public final class CrystalAura {
         }
 
         double placeRange = ModConfig.clamp(ModConfig.crystalPlaceRangeTenths, 20, 60) / 10.0;
-        if (ModConfig.grimAcModeEnabled && placeRange > 4.45) {
-            placeRange = 4.45;
-        }
 
         float minDmg = resolveMinDamage(target);
         float maxSelf = ModConfig.clamp(ModConfig.crystalMaxSelfDmg, 1, 36);
@@ -366,7 +360,7 @@ public final class CrystalAura {
     }
 
     private static Direction pickPlaceDirection(Vec3 eye, BlockPos bp) {
-        if (!ModConfig.crystalStrictDirection && !ModConfig.grimAcModeEnabled) {
+        if (!ModConfig.crystalStrictDirection) {
             return Direction.UP;
         }
         if (eye.y >= bp.getY() + 1.0) return Direction.UP;

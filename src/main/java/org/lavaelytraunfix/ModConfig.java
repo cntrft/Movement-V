@@ -87,7 +87,6 @@ public final class ModConfig {
     public static String activeProfileName = "";
 
     public static boolean antiMovedWronglyEnabled = false;
-    public static boolean grimAcModeEnabled = false;
     public static boolean moveFixEnabled = true;
 
     // === Список друзей ===
@@ -118,6 +117,7 @@ public final class ModConfig {
     public static boolean alwaysSprintEnabled = false;
     public static boolean noJumpDelayEnabled = false;
     public static boolean safeWalkEnabled = false;
+    public static boolean safeWalkLegitShift = false;
     public static boolean stepEnabled = false;
     public static int stepHeightTenths = 10;
     public static boolean fastClimbEnabled = false;
@@ -150,15 +150,17 @@ public final class ModConfig {
     public static boolean noHungerEnabled = false;
     public static boolean noCollisionEnabled = false;
     public static boolean noFallEnabled = false;
+    public static int noFallMode = 1; // 0=Пакетный, 1=Grim 2.3.71
     public static boolean antiVelocityEnabled = false;
     public static int velocityPercent = 0;
-    public static int grimVelocityMode = 0; // 0=Grim 2.3.71, 1=GRIM_SKIP
+    public static int velocityMode = 1; // 0=Обычный (%), 1=Grim 2.3.71, 2=GRIM_SKIP
     public static boolean noSlowEnabled = false;
-    public static int grimNoSlowMode = 0; // 0=Grim 2.3.71, 1=DutyCycle
+    public static int noSlowMode = 1; // 0=Обычный, 1=Grim 2.3.71, 2=DutyCycle
     public static boolean noSlipEnabled = false;
     public static boolean antiAfkEnabled = false;
     public static boolean autoTotemEnabled = false;
     public static int autoTotemHealth = 12;
+    public static boolean autoTotemStrict = true;
     public static boolean autoLogEnabled = false;
     public static int autoLogHealth = 8;
     public static boolean noRotateEnabled = false;
@@ -169,6 +171,7 @@ public final class ModConfig {
     // === Бой ===
     public static boolean packetCriticalsEnabled = false;
     public static boolean superKnockbackEnabled = false;
+    public static boolean superKbLegit = true;
     public static boolean maceSmashEnabled = false;
     public static int maceSmashHeight = 16;
     public static boolean tpHitEnabled = false;
@@ -384,7 +387,7 @@ public final class ModConfig {
         noFluidPushEnabled = false;
         waterDipRiptideEnabled = false;
 
-        if (!grimAcModeEnabled) {
+        if (noSlowMode == 0) {
             noSlowEnabled = false;
         }
 
@@ -400,19 +403,6 @@ public final class ModConfig {
         if (maxFireworkSpeedBps <= 0 || maxFireworkSpeedBps > SAFE_MAX_FIREWORK_BPS) {
             maxFireworkSpeedBps = SAFE_MAX_FIREWORK_BPS;
         }
-    }
-
-    public static void enforceGrimAc() {
-        enforceAntiMovedWrongly();
-        // ElytraRecast, GrimScaffold, GrimAirPlace, Grim NoSlow, Grim Velocity, KillAura, CrystalAura, Surround ОСТАЮТСЯ РАЗРЕШЕНЫ!
-        elytraBounceEnabled = false;
-        noKineticDamageEnabled = false;
-        uncapFireworkSpeed = false;
-
-        noHungerEnabled = false;
-        noCollisionEnabled = false;
-        noSlipEnabled = false;
-        packetCriticalsEnabled = false;
     }
 
     public static void disableAll() {
@@ -612,7 +602,6 @@ public final class ModConfig {
 
     public static void readFeatureSettings(Properties p) {
         antiMovedWronglyEnabled = getBool(p, "antiMovedWronglyEnabled", false);
-        grimAcModeEnabled = getBool(p, "grimAcModeEnabled", false);
         moveFixEnabled = getBool(p, "moveFixEnabled", true);
         friendProtectEnabled = getBool(p, "friendProtectEnabled", false);
 
@@ -639,6 +628,7 @@ public final class ModConfig {
         alwaysSprintEnabled = getBool(p, "alwaysSprintEnabled", false);
         noJumpDelayEnabled = getBool(p, "noJumpDelayEnabled", false);
         safeWalkEnabled = getBool(p, "safeWalkEnabled", false);
+        safeWalkLegitShift = getBool(p, "safeWalkLegitShift", false);
         stepEnabled = getBool(p, "stepEnabled", false);
         stepHeightTenths = clamp(getInt(p, "stepHeightTenths", 10), 10, 20);
         fastClimbEnabled = getBool(p, "fastClimbEnabled", false);
@@ -669,15 +659,17 @@ public final class ModConfig {
         noHungerEnabled = getBool(p, "noHungerEnabled", false);
         noCollisionEnabled = getBool(p, "noCollisionEnabled", false);
         noFallEnabled = getBool(p, "noFallEnabled", false);
+        noFallMode = clamp(getInt(p, "noFallMode", 1), 0, 1);
         antiVelocityEnabled = getBool(p, "antiVelocityEnabled", false);
         velocityPercent = clamp(getInt(p, "velocityPercent", 0), 0, 100);
-        grimVelocityMode = clamp(getInt(p, "grimVelocityMode", 0), 0, 1);
+        velocityMode = clamp(getInt(p, "velocityMode", 1), 0, 2);
         noSlowEnabled = getBool(p, "noSlowEnabled", false);
-        grimNoSlowMode = clamp(getInt(p, "grimNoSlowMode", 0), 0, 1);
+        noSlowMode = clamp(getInt(p, "noSlowMode", 1), 0, 2);
         noSlipEnabled = getBool(p, "noSlipEnabled", false);
         antiAfkEnabled = getBool(p, "antiAfkEnabled", false);
         autoTotemEnabled = getBool(p, "autoTotemEnabled", false);
         autoTotemHealth = clamp(getInt(p, "autoTotemHealth", 12), 4, 20);
+        autoTotemStrict = getBool(p, "autoTotemStrict", true);
         autoLogEnabled = getBool(p, "autoLogEnabled", false);
         autoLogHealth = clamp(getInt(p, "autoLogHealth", 8), 2, 18);
         noRotateEnabled = getBool(p, "noRotateEnabled", false);
@@ -687,6 +679,7 @@ public final class ModConfig {
 
         packetCriticalsEnabled = getBool(p, "packetCriticalsEnabled", false);
         superKnockbackEnabled = getBool(p, "superKnockbackEnabled", false);
+        superKbLegit = getBool(p, "superKbLegit", true);
         maceSmashEnabled = getBool(p, "maceSmashEnabled", false);
         maceSmashHeight = clamp(getInt(p, "maceSmashHeight", 16), 5, 19);
         tpHitEnabled = getBool(p, "tpHitEnabled", false);
@@ -782,12 +775,10 @@ public final class ModConfig {
         ghostFixDelayMs = clamp(getInt(p, "ghostFixDelayMs", 50), 20, 250);
 
         if (antiMovedWronglyEnabled) enforceAntiMovedWrongly();
-        if (grimAcModeEnabled) enforceGrimAc();
     }
 
     public static void writeFeatureSettings(Properties p) {
         setBool(p, "antiMovedWronglyEnabled", antiMovedWronglyEnabled);
-        setBool(p, "grimAcModeEnabled", grimAcModeEnabled);
         setBool(p, "moveFixEnabled", moveFixEnabled);
         setBool(p, "friendProtectEnabled", friendProtectEnabled);
 
@@ -813,6 +804,7 @@ public final class ModConfig {
         setBool(p, "alwaysSprintEnabled", alwaysSprintEnabled);
         setBool(p, "noJumpDelayEnabled", noJumpDelayEnabled);
         setBool(p, "safeWalkEnabled", safeWalkEnabled);
+        setBool(p, "safeWalkLegitShift", safeWalkLegitShift);
         setBool(p, "stepEnabled", stepEnabled);
         setInt(p, "stepHeightTenths", stepHeightTenths);
         setBool(p, "fastClimbEnabled", fastClimbEnabled);
@@ -842,15 +834,17 @@ public final class ModConfig {
         setBool(p, "noHungerEnabled", noHungerEnabled);
         setBool(p, "noCollisionEnabled", noCollisionEnabled);
         setBool(p, "noFallEnabled", noFallEnabled);
+        setInt(p, "noFallMode", noFallMode);
         setBool(p, "antiVelocityEnabled", antiVelocityEnabled);
         setInt(p, "velocityPercent", velocityPercent);
-        setInt(p, "grimVelocityMode", grimVelocityMode);
+        setInt(p, "velocityMode", velocityMode);
         setBool(p, "noSlowEnabled", noSlowEnabled);
-        setInt(p, "grimNoSlowMode", grimNoSlowMode);
+        setInt(p, "noSlowMode", noSlowMode);
         setBool(p, "noSlipEnabled", noSlipEnabled);
         setBool(p, "antiAfkEnabled", antiAfkEnabled);
         setBool(p, "autoTotemEnabled", autoTotemEnabled);
         setInt(p, "autoTotemHealth", autoTotemHealth);
+        setBool(p, "autoTotemStrict", autoTotemStrict);
         setBool(p, "autoLogEnabled", autoLogEnabled);
         setInt(p, "autoLogHealth", autoLogHealth);
         setBool(p, "noRotateEnabled", noRotateEnabled);
@@ -860,6 +854,7 @@ public final class ModConfig {
 
         setBool(p, "packetCriticalsEnabled", packetCriticalsEnabled);
         setBool(p, "superKnockbackEnabled", superKnockbackEnabled);
+        setBool(p, "superKbLegit", superKbLegit);
         setBool(p, "maceSmashEnabled", maceSmashEnabled);
         setInt(p, "maceSmashHeight", maceSmashHeight);
         setBool(p, "tpHitEnabled", tpHitEnabled);
@@ -1017,7 +1012,7 @@ public final class ModConfig {
         try {
             Files.createDirectories(CONFIG_PATH.getParent());
             try (OutputStream out = Files.newOutputStream(CONFIG_PATH)) {
-                p.store(out, "VVVariousTweaks 4.2.0 Config");
+                p.store(out, "VVVariousTweaks 4.2.1 Config");
             }
         } catch (IOException ignored) {
         }

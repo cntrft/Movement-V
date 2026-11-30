@@ -61,7 +61,7 @@ public final class Surround {
             return;
         }
 
-        if (ModConfig.grimAcModeEnabled && !SetbackTracker.hasPassed(200L)) {
+        if (!SetbackTracker.hasPassed(200L)) {
             return;
         }
 
@@ -83,7 +83,7 @@ public final class Surround {
             double cx = Math.floor(player.getX()) + 0.5;
             double cz = Math.floor(player.getZ()) + 0.5;
             if (Math.hypot(player.getX() - cx, player.getZ() - cz) > 0.08) {
-                if (ModConfig.grimAcModeEnabled) {
+                if (ModConfig.moveFixEnabled) {
                     Vec3 dir = new Vec3(cx - player.getX(), 0.0, cz - player.getZ());
                     double len = dir.length();
                     if (len > 0.01) {
@@ -108,7 +108,7 @@ public final class Surround {
 
         BlockPos feet = player.blockPosition();
         Direction[] cardinals = {Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST};
-        int maxPerTick = ModConfig.grimAcModeEnabled ? 1 : 3;
+        int maxPerTick = ModConfig.moveFixEnabled ? 1 : 3;
         int placed = 0;
 
         MultiPlayerGameMode gm = mc.gameMode;
@@ -133,12 +133,12 @@ public final class Surround {
                 continue;
             }
 
-            if (ModConfig.surroundRotate || ModConfig.grimAcModeEnabled) {
+            if (ModConfig.surroundRotate) {
                 Vec3 eye = player.getEyePosition();
                 float yaw = RotationManager.getYawTo(eye, hit.getLocation());
                 float pitch = RotationManager.getPitchTo(eye, hit.getLocation());
                 RotationManager.request(ROT_OWNER, RotationManager.PRIO_SURROUND, yaw, pitch, 2, false);
-                if (ModConfig.grimAcModeEnabled
+                if (ModConfig.moveFixEnabled
                         && !RotationManager.isServerAimedAtBox(eye, new AABB(hit.getBlockPos()), 4.8)) {
                     return;
                 }
@@ -156,7 +156,7 @@ public final class Surround {
         }
 
         if (placed > 0) {
-            placeDelay = ModConfig.grimAcModeEnabled ? 1 : 0;
+            placeDelay = ModConfig.moveFixEnabled ? 1 : 0;
         }
     }
 

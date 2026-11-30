@@ -22,7 +22,7 @@ import java.util.function.Supplier;
  * ClickGUI (Вариант 2 — стиль Meteor / BepHax, акцент по умолчанию: Пастельный розовый #F4A6C1):
  * - Перетаскиваемые и сворачиваемые колонки категорий (позиции сохраняются)
  * - ЛКМ по модулю — вкл/выкл; ПКМ (или иконка ⚙) — отдельное окно настроек по центру экрана
- * - Живой поиск сверху, панель режимов (GrimAC / Без MW / MoveFix / Профили / Цвет акцента)
+ * - Живой поиск сверху, панель режимов (Без MW / MoveFix / Профили / Цвет акцента)
  * - Нижняя строка описания и причины блокировки
  */
 public class ConfigScreen extends Screen {
@@ -211,13 +211,18 @@ public class ConfigScreen extends Screen {
         // Тёмный полупрозрачный фон
         GuiDraw.fill(g, 0, 0, this.width, this.height, BG_DIM);
 
-        boolean noModal = (this.openedModule == null && !this.profilesModalOpen);
+        boolean wasProfilesOpen = this.profilesModalOpen;
+        boolean wasModuleOpen = (this.openedModule != null);
+        boolean noModal = (!wasModuleOpen && !wasProfilesOpen);
 
         // Верхняя панель
         drawTopBar(g, mx, my, lmbClick && noModal, accent);
 
+        // Если клик по верхней панели только что открыл «Профили», не пропускаем его в колонки и в само окно в этот же кадр
+        boolean colsInteractive = noModal && !this.profilesModalOpen;
+
         // Колонки категорий
-        if (draggingColIdx != -1 && lmb && noModal) {
+        if (draggingColIdx != -1 && lmb && colsInteractive) {
             int nx = Math.max(2, Math.min(this.width - colW - 2, mx - dragOffX));
             int ny = Math.max(TOP_BAR_H + 2, Math.min(this.height - BOTTOM_BAR_H - COL_HEADER_H - 2, my - dragOffY));
             ModConfig.guiColX[draggingColIdx] = nx;
@@ -226,18 +231,18 @@ public class ConfigScreen extends Screen {
 
         for (int i = 0; i < columns.size(); i++) {
             drawCategoryColumn(g, i, columns.get(i), mx, my,
-                    noModal && lmbClick, noModal && rmbClick,
+                    colsInteractive && lmbClick, colsInteractive && rmbClick,
                     accent, accentTint, accentHover);
         }
 
         // Окно пользовательских профилей рисуем ДО ванильных виджетов, чтобы EditBox имени профиля был поверх него
         if (this.profilesModalOpen) {
-            drawProfilesModal(g, mx, my, lmbClick, accent);
+            drawProfilesModal(g, mx, my, wasProfilesOpen && lmbClick, accent);
         }
 
         this.frameLmb = lmb;
-        this.frameLmbClick = lmbClick;
-        this.frameRmbClick = rmbClick;
+        this.frameLmbClick = wasModuleOpen && lmbClick;
+        this.frameRmbClick = wasModuleOpen && rmbClick;
     }
 
     private boolean frameLmb = false;
@@ -261,7 +266,7 @@ public class ConfigScreen extends Screen {
         int footerColor = TEXT_MAIN;
         if (this.hoveredDesc != null) {
             if (this.hoveredBlocked) {
-                String reason = ModConfig.grimAcModeEnabled ? "[Блок: GrimAC] " : "[Блок: Без MW] ";
+                String reason = "[Блок: Без MW] ";
                 footerText = reason + this.hoveredDesc;
                 footerColor = 0xFFFF8A9B;
             } else {
@@ -292,21 +297,6 @@ public class ConfigScreen extends Screen {
         int y = 5;
         int h = 16;
 
-        // GrimAC
-        x = drawChip(g, x, y, h, "GrimAC", ModConfig.grimAcModeEnabled, accent, mx, my, click,
-                "Режим обхода GrimAC: активирует MoveFix, JumpFix, GCD, легитный SafeWalk/W-tap и безопасные модули.",
-                () -> {
-                    ModConfig.grimAcModeEnabled = !ModConfig.grimAcModeEnabled;
-                    if (ModConfig.grimAcModeEnabled) {
-                        if (BlinkState.active) BlinkState.flush(Minecraft.getInstance().player);
-                        AirFreezeState.disable();
-                        BedrockBreaker.reset();
-                        ModConfig.enforceGrimAc();
-                        LavaSpoofState.reset();
-                    }
-                    ModConfig.save();
-                });
-
         // Без MW
         x = drawChip(g, x, y, h, "Без MW", ModConfig.antiMovedWronglyEnabled, accent, mx, my, click,
                 "Отключает функции с риском «moved wrongly» и ограничивает ракеты до 33 бл/с.",
@@ -323,7 +313,7 @@ public class ConfigScreen extends Screen {
                 });
 
         // MoveFix
-        x = drawChip(g, x, y, h, "MoveFix", ModConfig.moveFixEnabled || ModConfig.grimAcModeEnabled, accent, mx, my, click,
+        x = drawChip(g, x, y, h, "MoveFix", ModConfig.moveFixEnabled, accent, mx, my, click,
                 "Коррекция движения и прыжка (StrafeFix + PlayerInput) при скрытых поворотах KillAura/CrystalAura.",
                 () -> {
                     ModConfig.moveFixEnabled = !ModConfig.moveFixEnabled;
@@ -520,7 +510,7 @@ public class ConfigScreen extends Screen {
                 if (rmbClick || (lmbClick && gearHov)) {
                     this.openedModule = mod;
                     this.listeningForBind = false;
-                    if (this.searchBox != null) this.searchBox.visible = false;
+                    syncEditBoxVisibility();
                 } else if (lmbClick && !blocked) {
                     mod.toggle();
                     ModConfig.save();
@@ -590,7 +580,7 @@ public class ConfigScreen extends Screen {
             this.listeningForBind = false;
             this.openedModule = null;
             this.draggingSlider = null;
-            if (this.searchBox != null) this.searchBox.visible = true;
+            syncEditBoxVisibility();
             ModConfig.save();
             return;
         }
@@ -599,7 +589,7 @@ public class ConfigScreen extends Screen {
             this.listeningForBind = false;
             this.openedModule = null;
             this.draggingSlider = null;
-            if (this.searchBox != null) this.searchBox.visible = true;
+            syncEditBoxVisibility();
             ModConfig.save();
             return;
         }
@@ -922,7 +912,7 @@ public class ConfigScreen extends Screen {
     }
 
     private static boolean isRiskyBlocked() {
-        return ModConfig.antiMovedWronglyEnabled || ModConfig.grimAcModeEnabled;
+        return ModConfig.antiMovedWronglyEnabled;
     }
 
     private CategoryCol buildCombatCategory() {
@@ -931,7 +921,7 @@ public class ConfigScreen extends Screen {
         ModuleEntry aura = c.add("killaura", "KillAura", "Автоатака с RotationManager, MoveFix, GCD и проверкой стен (клавиша или .aura).",
                 () -> false, () -> ModConfig.auraEnabled, () -> { ModConfig.auraEnabled = !ModConfig.auraEnabled; if (!ModConfig.auraEnabled) KillAura.reset(); });
         aura.slider("Дистанция", 10, 60, () -> ModConfig.auraRangeTenths, v -> ModConfig.auraRangeTenths = v,
-                v -> String.format("Дист.: %.1f бл.", v / 10.0), "Дальность атаки (под GrimAC авто-лимит 3.0 бл.).");
+                v -> String.format("Дист.: %.1f бл.", v / 10.0), "Дальность атаки (для GrimAC держите <= 3.0 бл.).");
         aura.slider("Заряд удара", 0, 100, () -> ModConfig.auraDelayPercent, v -> ModConfig.auraDelayPercent = v,
                 v -> "Заряд: " + v + "%", "Минимальный заряд атаки перед ударом (рекомендуется 92%).");
         String[] targetNames = {"Игроки+Мобы", "Игроки", "Мобы", "Все"};
@@ -963,9 +953,9 @@ public class ConfigScreen extends Screen {
         ca.toggle("Ставить", () -> ModConfig.crystalDoPlace, () -> ModConfig.crystalDoPlace = !ModConfig.crystalDoPlace, "Автоматически ставить кристаллы.");
         ca.toggle("Взрывать", () -> ModConfig.crystalDoBreak, () -> ModConfig.crystalDoBreak = !ModConfig.crystalDoBreak, "Автоматически взрывать кристаллы.");
         ca.slider("Дальн. станд.", 20, 60, () -> ModConfig.crystalPlaceRangeTenths, v -> ModConfig.crystalPlaceRangeTenths = v,
-                v -> String.format("Ставить: %.1f бл.", v / 10.0), "Дальность установки кристаллов (в GrimAC до 4.45 бл.).");
+                v -> String.format("Ставить: %.1f бл.", v / 10.0), "Дальность установки кристаллов (для GrimAC держите <= 4.4 бл.).");
         ca.slider("Дальн. взрыва", 20, 60, () -> ModConfig.crystalBreakRangeTenths, v -> ModConfig.crystalBreakRangeTenths = v,
-                v -> String.format("Взрыв: %.1f бл.", v / 10.0), "Дальность атаки кристалла (в GrimAC до 3.0 бл.).");
+                v -> String.format("Взрыв: %.1f бл.", v / 10.0), "Дальность атаки кристалла (для GrimAC держите <= 3.0 бл.).");
         ca.slider("Мин. урон", 1, 36, () -> ModConfig.crystalMinDmg, v -> ModConfig.crystalMinDmg = v,
                 v -> "Мин. урон: " + v, "Минимальный урон по врагу.");
         ca.slider("Макс. себе", 1, 36, () -> ModConfig.crystalMaxSelfDmg, v -> ModConfig.crystalMaxSelfDmg = v,
@@ -1008,10 +998,12 @@ public class ConfigScreen extends Screen {
         bt.toggle("Только в бою", () -> ModConfig.backtrackAttackOnly, () -> ModConfig.backtrackAttackOnly = !ModConfig.backtrackAttackOnly,
                 "ВКЛ — включается после удара по цели; ВЫКЛ — срабатывает по дистанции.");
 
-        c.add("criticals", "Пакет-криты", "Критические удары 1.5x с места без прыжка.", () -> ModConfig.grimAcModeEnabled,
+        c.add("criticals", "Пакет-криты", "Критические удары 1.5x с места без прыжка.", () -> false,
                 () -> ModConfig.packetCriticalsEnabled, () -> ModConfig.packetCriticalsEnabled = !ModConfig.packetCriticalsEnabled);
-        c.add("superkb", "Супер-откид", "Усиленный откид с каждого удара (в GrimAC — легитный W-tap через SprintController).", () -> false,
+        ModuleEntry skb = c.add("superkb", "Супер-откид", "Усиленный откид с каждого удара (поддерживает легитный W-tap для GrimAC и пакетный режим).", () -> false,
                 () -> ModConfig.superKnockbackEnabled, () -> ModConfig.superKnockbackEnabled = !ModConfig.superKnockbackEnabled);
+        skb.toggle("Легит W-tap", () -> ModConfig.superKbLegit, () -> ModConfig.superKbLegit = !ModConfig.superKbLegit,
+                "ВКЛ — легитная пауза спринта (для GrimAC); ВЫКЛ — пакетный STOP/START спринта.");
 
         ModuleEntry mace = c.add("macesmash", "Удар булавой", "Пакетный скачок вверх для мощного удара булавой с земли.", ConfigScreen::isRiskyBlocked,
                 () -> ModConfig.maceSmashEnabled, () -> ModConfig.maceSmashEnabled = !ModConfig.maceSmashEnabled);
@@ -1059,7 +1051,7 @@ public class ConfigScreen extends Screen {
         plock.slider("Угол", -45, 45, () -> ModConfig.pitchLockAngle, v -> ModConfig.pitchLockAngle = v,
                 v -> "Угол: " + v + "°", "Фиксированный угол наклона камеры.");
 
-        ModuleEntry fw = c.add("fireworkspeed", "Ракеты", "Своя скорость фейерверков (5–100 бл/с или без лимита).", () -> ModConfig.grimAcModeEnabled,
+        ModuleEntry fw = c.add("fireworkspeed", "Ракеты", "Своя скорость фейерверков (5–100 бл/с или без лимита).", () -> false,
                 () -> ModConfig.uncapFireworkSpeed, () -> ModConfig.uncapFireworkSpeed = !ModConfig.uncapFireworkSpeed);
         fw.sliderDynamic("Скорость", ModConfig.MIN_FIREWORK_BPS,
                 () -> ModConfig.antiMovedWronglyEnabled ? ModConfig.SAFE_MAX_FIREWORK_BPS : ModConfig.MAX_FIREWORK_BPS,
@@ -1067,9 +1059,9 @@ public class ConfigScreen extends Screen {
                 v -> ModConfig.maxFireworkSpeedBps = v,
                 v -> "Скорость: " + v + " бл/с", "Целевая скорость полёта на фейерверке.");
 
-        c.add("nokinetic", "Анти-удар стен", "Гасит скорость перед столкновением со стеной.", () -> ModConfig.grimAcModeEnabled,
+        c.add("nokinetic", "Анти-удар стен", "Гасит скорость перед столкновением со стеной.", () -> false,
                 () -> ModConfig.noKineticDamageEnabled, () -> ModConfig.noKineticDamageEnabled = !ModConfig.noKineticDamageEnabled);
-        c.add("elytrabounce", "Элитры-прыжки", "Разгон на элитрах под скрытым углом по удержанию пробела.", () -> ModConfig.grimAcModeEnabled,
+        c.add("elytrabounce", "Элитры-прыжки", "Разгон на элитрах под скрытым углом по удержанию пробела.", () -> false,
                 () -> ModConfig.elytraBounceEnabled, () -> ModConfig.elytraBounceEnabled = !ModConfig.elytraBounceEnabled);
 
         ModuleEntry lava = c.add("lavaspoof", "Взлёт в лаве", "Пакетный VClip-взлёт из глубины лавы.", ConfigScreen::isRiskyBlocked,
@@ -1097,8 +1089,10 @@ public class ConfigScreen extends Screen {
                 () -> ModConfig.alwaysSprintEnabled, () -> ModConfig.alwaysSprintEnabled = !ModConfig.alwaysSprintEnabled);
         c.add("nojumpdelay", "Прыжок без кд", "Убирает паузу между прыжками при удержании пробела.", () -> false,
                 () -> ModConfig.noJumpDelayEnabled, () -> ModConfig.noJumpDelayEnabled = !ModConfig.noJumpDelayEnabled);
-        c.add("safewalk", "SafeWalk", "Не даёт упасть с края блока (в GrimAC — легитный авто-Shift).", () -> false,
+        ModuleEntry sw = c.add("safewalk", "SafeWalk", "Не даёт упасть с края блока (обычный или легитный авто-Shift для GrimAC).", () -> false,
                 () -> ModConfig.safeWalkEnabled, () -> ModConfig.safeWalkEnabled = !ModConfig.safeWalkEnabled);
+        sw.toggle("Авто-Shift (Grim)", () -> ModConfig.safeWalkLegitShift, () -> ModConfig.safeWalkLegitShift = !ModConfig.safeWalkLegitShift,
+                "ВКЛ — зажимает настоящий Shift на краю блока (обход GrimAC); ВЫКЛ — классический SafeWalk.");
         c.add("grimscaffold", "GrimScaffold", "Подставка блоков под ноги с поворотами RotationManager и реальным sequence.", () -> false,
                 () -> ModConfig.grimScaffoldEnabled, () -> ModConfig.grimScaffoldEnabled = !ModConfig.grimScaffoldEnabled);
         c.add("grimairplace", "GrimAirPlace", "Установка блоков в воздухе по ПКМ на серверах GrimAC.", () -> false,
@@ -1174,6 +1168,8 @@ public class ConfigScreen extends Screen {
                 () -> ModConfig.autoTotemEnabled, () -> ModConfig.autoTotemEnabled = !ModConfig.autoTotemEnabled);
         totem.slider("Порог ХП", 4, 20, () -> ModConfig.autoTotemHealth, v -> ModConfig.autoTotemHealth = v,
                 v -> "Тотем ХП: <=" + v, "Ставить тотем при здоровье не выше порога.");
+        totem.toggle("Grim-свап", () -> ModConfig.autoTotemStrict, () -> ModConfig.autoTotemStrict = !ModConfig.autoTotemStrict,
+                "Использовать F-свап из хотбара и 1-кликовый SWAP с паузой спринта (для GrimAC).");
 
         ModuleEntry eat = c.add("autoeat", "AutoEat", "Автоматически ест лучшую еду из хотбара, ставя KillAura и CrystalAura на паузу.", () -> false,
                 () -> ModConfig.autoEatEnabled, () -> { ModConfig.autoEatEnabled = !ModConfig.autoEatEnabled; if (!ModConfig.autoEatEnabled) AutoEat.reset(); });
@@ -1187,21 +1183,21 @@ public class ConfigScreen extends Screen {
         log.slider("Выход ХП", 2, 18, () -> ModConfig.autoLogHealth, v -> ModConfig.autoLogHealth = v,
                 v -> "Выход: <=" + v + " ХП", "Порог здоровья для отключения.");
 
-        ModuleEntry vel = c.add("velocity", "Анти-откид.", "Уменьшает откидывание. В режиме GrimAC поддерживает Grim 2.3.71 (LiquidBounce) и GRIM_SKIP (BepHax).", () -> false,
+        ModuleEntry vel = c.add("velocity", "Анти-откид.", "Уменьшает или отменяет откидывание (Обычный %, Grim 2.3.71 или GRIM_SKIP).", () -> false,
                 () -> ModConfig.antiVelocityEnabled, () -> ModConfig.antiVelocityEnabled = !ModConfig.antiVelocityEnabled);
-        String[] velModes = {"Grim 2.3.71", "GRIM_SKIP"};
-        vel.cycle(() -> "Grim: " + velModes[ModConfig.clamp(ModConfig.grimVelocityMode, 0, 1)],
-                () -> ModConfig.grimVelocityMode = (ModConfig.grimVelocityMode + 1) % 2,
-                "Режим обхода GrimAC: Grim 2.3.71 (задержка + блок-апдейт) или GRIM_SKIP.");
+        String[] velModes = {"Обычный (%)", "Grim 2.3.71", "GRIM_SKIP"};
+        vel.cycle(() -> "Режим: " + velModes[ModConfig.clamp(ModConfig.velocityMode, 0, 2)],
+                () -> ModConfig.velocityMode = (ModConfig.velocityMode + 1) % 3,
+                "Обычный (%) — масштабирует откид; Grim 2.3.71 и GRIM_SKIP — обходы GrimAC.");
         vel.slider("Процент", 0, 100, () -> ModConfig.velocityPercent, v -> ModConfig.velocityPercent = v,
-                v -> "Откид: " + v + "%", "Процент оставляемого откидывания (вне GrimAC).");
+                v -> "Откид: " + v + "%", "Процент оставляемого откидывания (для режима «Обычный (%)»).");
 
-        ModuleEntry ns = c.add("noslow", "NoSlow", "Убирает замедление при еде и в паутине. В режиме GrimAC: Grim 2.3.71 (UseItem) или DutyCycle + Web Bypass.", () -> false,
+        ModuleEntry ns = c.add("noslow", "NoSlow", "Убирает замедление при еде и в паутине (Обычный, Grim 2.3.71 или DutyCycle).", () -> false,
                 () -> ModConfig.noSlowEnabled, () -> ModConfig.noSlowEnabled = !ModConfig.noSlowEnabled);
-        String[] nsModes = {"Grim 2.3.71", "DutyCycle"};
-        ns.cycle(() -> "Grim: " + nsModes[ModConfig.clamp(ModConfig.grimNoSlowMode, 0, 1)],
-                () -> ModConfig.grimNoSlowMode = (ModConfig.grimNoSlowMode + 1) % 2,
-                "Режим NoSlow в GrimAC: Grim 2.3.71 (UseItem с sequence) или DutyCycle.");
+        String[] nsModes = {"Обычный", "Grim 2.3.71", "DutyCycle"};
+        ns.cycle(() -> "Режим: " + nsModes[ModConfig.clamp(ModConfig.noSlowMode, 0, 2)],
+                () -> ModConfig.noSlowMode = (ModConfig.noSlowMode + 1) % 3,
+                "Обычный — полное снятие; Grim 2.3.71 и DutyCycle — обходы GrimAC + паутина.");
         c.add("norotate", "NoRotate", "Запрещает серверу дёргать камеру при телепортах и откатах.", () -> false,
                 () -> ModConfig.noRotateEnabled, () -> ModConfig.noRotateEnabled = !ModConfig.noRotateEnabled);
         c.add("visualrange", "Радар игроков", "VisualRangeNotifier: оповещает в чат и звуком о появлении игроков рядом.", () -> false,
@@ -1210,13 +1206,17 @@ public class ConfigScreen extends Screen {
                 () -> ModConfig.friendProtectEnabled, () -> ModConfig.friendProtectEnabled = !ModConfig.friendProtectEnabled);
         c.add("antiafk", "Анти-АФК", "Лёгкий поворот и прыжок раз в минуту против кика за АФК.", () -> false,
                 () -> ModConfig.antiAfkEnabled, () -> ModConfig.antiAfkEnabled = !ModConfig.antiAfkEnabled);
-        c.add("nohunger", "Нет голода", "Снижает трату сытости на бегу.", () -> ModConfig.grimAcModeEnabled,
+        c.add("nohunger", "Нет голода", "Снижает трату сытости на бегу.", () -> false,
                 () -> ModConfig.noHungerEnabled, () -> ModConfig.noHungerEnabled = !ModConfig.noHungerEnabled);
-        c.add("nocollision", "Нет коллизии", "Отключает выталкивание игроками и мобами.", () -> ModConfig.grimAcModeEnabled,
+        c.add("nocollision", "Нет коллизии", "Отключает выталкивание игроками и мобами.", () -> false,
                 () -> ModConfig.noCollisionEnabled, () -> ModConfig.noCollisionEnabled = !ModConfig.noCollisionEnabled);
-        c.add("nofall", "Без ур. падения", "Отменяет урон от падения. В режиме GrimAC использует обход Grim 2.3.71 (StatusOnly + прыжок).", () -> false,
+        ModuleEntry nf = c.add("nofall", "Без ур. падения", "Отменяет урон от падения (Пакетный или обход Grim 2.3.71).", () -> false,
                 () -> ModConfig.noFallEnabled, () -> ModConfig.noFallEnabled = !ModConfig.noFallEnabled);
-        c.add("noslip", "Нет скольжения", "Убирает скольжение на льду.", () -> ModConfig.grimAcModeEnabled,
+        String[] nfModes = {"Пакетный", "Grim 2.3.71"};
+        nf.cycle(() -> "Режим: " + nfModes[ModConfig.clamp(ModConfig.noFallMode, 0, 1)],
+                () -> ModConfig.noFallMode = (ModConfig.noFallMode + 1) % 2,
+                "Пакетный — подмена onGround; Grim 2.3.71 — StatusOnly + прыжок при приземлении.");
+        c.add("noslip", "Нет скольжения", "Убирает скольжение на льду.", () -> false,
                 () -> ModConfig.noSlipEnabled, () -> ModConfig.noSlipEnabled = !ModConfig.noSlipEnabled);
         return c;
     }

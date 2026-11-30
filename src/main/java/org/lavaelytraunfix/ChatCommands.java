@@ -57,22 +57,6 @@ public final class ChatCommands {
                 return true;
             }
 
-            case ".grim", ".grimac" -> {
-                ModConfig.grimAcModeEnabled = !ModConfig.grimAcModeEnabled;
-                if (ModConfig.grimAcModeEnabled) {
-                    if (BlinkState.active) {
-                        BlinkState.flush(player);
-                    }
-                    AirFreezeState.disable();
-                    BedrockBreaker.reset();
-                    ModConfig.enforceGrimAc();
-                    LavaSpoofState.reset();
-                }
-                ModConfig.save();
-                feedback("Режим GrimAC: " + (ModConfig.grimAcModeEnabled ? "§aВКЛ" : "§7ВЫКЛ"));
-                return true;
-            }
-
             case ".off" -> {
                 if (BlinkState.active) {
                     BlinkState.flush(player);
@@ -86,19 +70,11 @@ public final class ChatCommands {
             }
 
             case ".blink" -> {
-                if (ModConfig.grimAcModeEnabled && !BlinkState.active) {
-                    feedback("§cБлинк заблокирован режимом GrimAC.");
-                    return true;
-                }
                 BlinkState.toggle(player);
                 return true;
             }
 
             case ".freeze", ".airfreeze" -> {
-                if (ModConfig.grimAcModeEnabled && !AirFreezeState.active) {
-                    feedback("§cЗависание заблокировано режимом GrimAC.");
-                    return true;
-                }
                 AirFreezeState.toggle(player);
                 return true;
             }
@@ -186,7 +162,6 @@ public final class ChatCommands {
             case ".help" -> {
                 feedback("Команды VVVariousTweaks:");
                 feedback("§e.vt §7(или §e.mv§7) — открыть меню настроек");
-                feedback("§e.grim §7— вкл/выкл режим обхода GrimAC");
                 feedback("§e.safe §7— вкл/выкл режим «Без moved wrongly»");
                 feedback("§e.blink §7— вкл/выкл Блинк (заморозка пакетов)");
                 feedback("§e.freeze §7— зависание в воздухе (Air Freeze)");
@@ -209,10 +184,6 @@ public final class ChatCommands {
             }
 
             case ".speed" -> {
-                if (ModConfig.grimAcModeEnabled) {
-                    feedback("§cЗаблокировано режимом GrimAC.");
-                    return true;
-                }
                 if (parts.length < 2) {
                     feedback("Использование: .speed <5-100 | max>");
                     return true;
@@ -267,7 +238,7 @@ public final class ChatCommands {
             }
 
             case ".vclip" -> {
-                if (ModConfig.grimAcModeEnabled || ModConfig.antiMovedWronglyEnabled) {
+                if (ModConfig.antiMovedWronglyEnabled) {
                     feedback("§cЗаблокировано активным режимом защиты.");
                     return true;
                 }
@@ -302,7 +273,7 @@ public final class ChatCommands {
             }
 
             case ".hclip", ".dash" -> {
-                if (ModConfig.grimAcModeEnabled || ModConfig.antiMovedWronglyEnabled) {
+                if (ModConfig.antiMovedWronglyEnabled) {
                     feedback("§cЗаблокировано активным режимом защиты.");
                     return true;
                 }

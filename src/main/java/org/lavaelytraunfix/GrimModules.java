@@ -147,13 +147,13 @@ public final class GrimModules {
             return;
         }
 
-        if (!ModConfig.grimAcModeEnabled) {
+        if (ModConfig.noSlowMode == 0) {
             noSlowAllowThisTick = true;
             return;
         }
 
         if (player.isUsingItem() && !player.isFallFlying()) {
-            if (ModConfig.grimNoSlowMode == 0) {
+            if (ModConfig.noSlowMode == 1) {
                 // Grim 2.3.71 (LiquidBounce NoSlowSharedGrim2371):
                 // 2 тика без замедления с отправкой UseItemPacket(sequence), 1 тик с ванильным замедлением
                 noSlowAllowThisTick = noSlowDutyTick < 2;
@@ -211,9 +211,11 @@ public final class GrimModules {
     // === 2. Grim Velocity (Режим 0: Grim-2.3.71 из LiquidBounce | Режим 1: GRIM_SKIP из BepHax) ===
 
     public static boolean isVelocity2371Active() {
-        return ModConfig.antiVelocityEnabled
-                && ModConfig.grimAcModeEnabled
-                && ModConfig.grimVelocityMode == 0;
+        return ModConfig.antiVelocityEnabled && ModConfig.velocityMode == 1;
+    }
+
+    public static boolean isVelocityGrimSkipActive() {
+        return ModConfig.antiVelocityEnabled && ModConfig.velocityMode == 2;
     }
 
     public static boolean isVelocity2371OwningQueue() {
@@ -306,7 +308,7 @@ public final class GrimModules {
     }
 
     public static boolean canGrimSkipVelocity(LocalPlayer player) {
-        if (isVelocity2371Active()) {
+        if (!isVelocityGrimSkipActive()) {
             return false;
         }
         if (player == null || player.level() == null || !SetbackTracker.hasPassed(300L)) {
@@ -416,7 +418,7 @@ public final class GrimModules {
     // === 3. Grim NoFall 2.3.71 (LiquidBounce NoFallGrim2371MC19) ===
 
     private static void tickGrimNoFall(LocalPlayer player) {
-        if (!ModConfig.noFallEnabled || !ModConfig.grimAcModeEnabled
+        if (!ModConfig.noFallEnabled || ModConfig.noFallMode != 1
                 || player.isFallFlying() || player.isInWater() || player.isInLava()
                 || player.onClimbable() || player.isPassenger() || player.getAbilities().flying) {
             grimNoFallArmed = false;
@@ -433,7 +435,7 @@ public final class GrimModules {
      * В момент приземления под GrimAC отправляет StatusOnly(true) и запрашивает легитный микро-прыжок.
      */
     public static boolean handleGrimNoFallPreSendPosition(LocalPlayer player) {
-        if (!ModConfig.noFallEnabled || !ModConfig.grimAcModeEnabled || !grimNoFallArmed) {
+        if (!ModConfig.noFallEnabled || ModConfig.noFallMode != 1 || !grimNoFallArmed) {
             return false;
         }
         if (player == null || !player.onGround() || player.connection == null) {
@@ -602,7 +604,7 @@ public final class GrimModules {
             }
             return;
         }
-        if (ModConfig.grimAcModeEnabled && !SetbackTracker.hasPassed(220L)) {
+        if (!SetbackTracker.hasPassed(220L)) {
             return;
         }
 
@@ -633,7 +635,7 @@ public final class GrimModules {
         if (!granted) {
             return;
         }
-        if (ModConfig.grimAcModeEnabled && neighborHit != null
+        if (ModConfig.moveFixEnabled && neighborHit != null
                 && !RotationManager.isServerAimedAtBox(eye, new AABB(neighborHit.getBlockPos()), 4.8)) {
             return;
         }
