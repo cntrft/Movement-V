@@ -21,7 +21,12 @@ import org.lavaelytraunfix.KillAura;
 import org.lavaelytraunfix.LavaSpoofState;
 import org.lavaelytraunfix.ModConfig;
 import org.lavaelytraunfix.SnapTap;
+import org.lavaelytraunfix.AutoMine;
+import org.lavaelytraunfix.Blocker;
+import org.lavaelytraunfix.KeepSprint;
+import org.lavaelytraunfix.SpeedMine;
 import org.lavaelytraunfix.Surround;
+import org.lavaelytraunfix.TriggerBot;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -140,6 +145,12 @@ public final class ProfileManager {
         KillAura.reset();
         CrystalAura.reset();
         Surround.reset();
+        Blocker.reset();
+        SpeedMine.reset();
+        AutoMine.reset();
+        TriggerBot.reset();
+        KeepSprint.reset();
+        PacketRateLimiter.reset();
         AutoEat.reset();
         AutoArmor.reset();
         Replenish.reset();

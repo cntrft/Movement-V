@@ -11,19 +11,24 @@ import org.lavaelytraunfix.LavaSpoofState;
 import org.lavaelytraunfix.ModConfig;
 
 import java.util.Optional;
+import java.util.concurrent.ThreadLocalRandom;
 
 /**
- * Единый менеджер серверных ротаций:
- * - Приоритеты запросов (PearlPhase > Bedrock > Surround > CrystalAura > KillAura > GrimScaffold)
+ * Единый менеджер серверных ротаций (4.4.0):
+ * - Приоритеты запросов (PearlPhase > Bedrock > Blocker > Surround > CrystalAura > SpeedMine > KillAura > GrimScaffold)
  * - GCD-квантование по чувствительности мыши
+ * - Опциональная гуманизация (Nurik HumanAimSmoothing + RotationPatternAvoider):
+ *   нелинейная кривая ускорения/торможения и микро-сдвиг для обхода детекторов линейных поворотов
  * - MoveFix (moveRelative + travel + ServerboundPlayerInputPacket) и JumpFix (jumpFromGround)
  * - Контроль фактически отправленных на сервер углов (lastSentYaw / lastSentPitch)
  */
 public final class RotationManager {
     public static final int PRIO_PEARL_PHASE = 100;
     public static final int PRIO_BEDROCK = 90;
+    public static final int PRIO_BLOCKER = 82;
     public static final int PRIO_SURROUND = 80;
     public static final int PRIO_CRYSTAL = 70;
+    public static final int PRIO_MINE = 65;
     public static final int PRIO_AURA = 60;
     public static final int PRIO_SCAFFOLD = 50;
 
@@ -42,6 +47,10 @@ public final class RotationManager {
     private static float lastSentPitch = 0.0F;
     private static boolean hasSentRotation = false;
 
+    // Анти-паттерн трекер последних дельт
+    private static float prevDeltaYaw = 0.0F;
+    private static float prevDeltaPitch = 0.0F;
+
     private RotationManager() {}
 
     public static void reset() {
@@ -51,6 +60,8 @@ public final class RotationManager {
         requestInstant = false;
         rotating = false;
         hasSentRotation = false;
+        prevDeltaYaw = 0.0F;
+        prevDeltaPitch = 0.0F;
     }
 
     public static void clearOwner(String owner) {
@@ -95,14 +106,16 @@ public final class RotationManager {
             if (rotating) {
                 float yawDiff = Mth.wrapDegrees(player.getYRot() - currentYaw);
                 float pitchDiff = player.getXRot() - currentPitch;
-                float returnStep = ModConfig.moveFixEnabled ? 55.0F : 180.0F;
+                float returnStep = ModConfig.rotHumanizeEnabled
+                        ? Math.max(18.0F, ModConfig.clamp(ModConfig.rotSmoothSpeed, 15, 90) * 0.9F)
+                        : (ModConfig.moveFixEnabled ? 55.0F : 180.0F);
                 if (Math.abs(yawDiff) <= returnStep && Math.abs(pitchDiff) <= returnStep) {
                     rotating = false;
                     currentYaw = player.getYRot();
                     currentPitch = player.getXRot();
                 } else {
-                    float nextYaw = currentYaw + Mth.clamp(yawDiff, -returnStep, returnStep);
-                    float nextPitch = Mth.clamp(currentPitch + Mth.clamp(pitchDiff, -returnStep, returnStep), -90.0F, 90.0F);
+                    float nextYaw = currentYaw + computeStep(yawDiff, returnStep, false);
+                    float nextPitch = Mth.clamp(currentPitch + computeStep(pitchDiff, returnStep * 0.85F, false), -90.0F, 90.0F);
                     applyGcdAndStore(nextYaw, nextPitch);
                 }
             } else {
@@ -120,15 +133,59 @@ public final class RotationManager {
             currentPitch = lastSentPitch;
         }
 
-        float maxStep = requestInstant ? 180.0F : (ModConfig.moveFixEnabled ? 48.0F : 120.0F);
         float yawDiff = Mth.wrapDegrees(targetYaw - currentYaw);
         float pitchDiff = targetPitch - currentPitch;
 
-        float nextYaw = currentYaw + Mth.clamp(yawDiff, -maxStep, maxStep);
-        float nextPitch = Mth.clamp(currentPitch + Mth.clamp(pitchDiff, -maxStep, maxStep), -90.0F, 90.0F);
+        boolean useHumanize = ModConfig.rotHumanizeEnabled && !requestInstant;
+        float maxStep;
+        if (requestInstant) {
+            maxStep = 180.0F;
+        } else if (useHumanize) {
+            maxStep = ModConfig.clamp(ModConfig.rotSmoothSpeed, 15, 90);
+        } else {
+            maxStep = ModConfig.moveFixEnabled ? 48.0F : 120.0F;
+        }
+
+        float stepYaw = computeStep(yawDiff, maxStep, useHumanize);
+        float stepPitch = computeStep(pitchDiff, useHumanize ? maxStep * 0.80F : maxStep, useHumanize);
+
+        // Анти-паттерн: избегаем точного повторения одинаковой ненулевой дельты два тика подряд
+        if (useHumanize) {
+            float gcd = Math.max(0.05F, getMouseGcd());
+            if (Math.abs(stepYaw) > gcd && Math.abs(stepYaw - prevDeltaYaw) < gcd * 0.5F) {
+                stepYaw += (ThreadLocalRandom.current().nextBoolean() ? gcd : -gcd);
+            }
+            if (Math.abs(stepPitch) > gcd && Math.abs(stepPitch - prevDeltaPitch) < gcd * 0.5F) {
+                stepPitch += (ThreadLocalRandom.current().nextBoolean() ? gcd : -gcd);
+            }
+        }
+
+        float nextYaw = currentYaw + stepYaw;
+        float nextPitch = Mth.clamp(currentPitch + stepPitch, -90.0F, 90.0F);
 
         applyGcdAndStore(nextYaw, nextPitch);
+        prevDeltaYaw = currentYaw - lastSentYaw;
+        prevDeltaPitch = currentPitch - lastSentPitch;
         rotating = true;
+    }
+
+    private static float computeStep(float diff, float maxStep, boolean humanize) {
+        float abs = Math.abs(diff);
+        if (abs <= 1.0e-3F) {
+            return 0.0F;
+        }
+        if (!humanize) {
+            return Mth.clamp(diff, -maxStep, maxStep);
+        }
+        // Нелинейное сглаживание: быстрый старт на большой дистанции, плавное доведение возле цели
+        float norm = Mth.clamp(abs / Math.max(12.0F, maxStep), 0.0F, 1.0F);
+        float ease = 0.35F + 0.65F * (float) Math.sin(norm * (Math.PI * 0.5));
+        float jitter = 0.88F + ThreadLocalRandom.current().nextFloat() * 0.22F;
+        float allowed = Math.max(2.0F, maxStep * ease * jitter);
+        if (abs <= allowed) {
+            return diff;
+        }
+        return Math.signum(diff) * allowed;
     }
 
     private static void applyGcdAndStore(float desiredYaw, float desiredPitch) {

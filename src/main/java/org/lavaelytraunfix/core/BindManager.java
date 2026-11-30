@@ -21,7 +21,12 @@ import org.lavaelytraunfix.KillAura;
 import org.lavaelytraunfix.ModConfig;
 import org.lavaelytraunfix.MovementFeatures;
 import org.lavaelytraunfix.SnapTap;
+import org.lavaelytraunfix.AutoMine;
+import org.lavaelytraunfix.Blocker;
+import org.lavaelytraunfix.KeepSprint;
+import org.lavaelytraunfix.SpeedMine;
 import org.lavaelytraunfix.Surround;
+import org.lavaelytraunfix.TriggerBot;
 import org.lavaelytraunfix.gui.GuiDraw;
 
 import java.util.ArrayList;
@@ -272,6 +277,14 @@ public final class BindManager {
         reg("killaura", "KillAura", () -> false, () -> ModConfig.auraEnabled, KillAura::toggle, true, false);
         reg("crystalaura", "CrystalAura", () -> false, () -> ModConfig.crystalAuraEnabled, CrystalAura::toggle, true, false);
         reg("surround", "Surround", () -> false, () -> ModConfig.surroundEnabled, Surround::toggle, true, false);
+        reg("blocker", "Blocker", () -> false, () -> ModConfig.blockerEnabled, Blocker::toggle, true, false);
+        reg("triggerbot", "TriggerBot", () -> false, () -> ModConfig.triggerBotEnabled, TriggerBot::toggle, true, false);
+        reg("keepsprint", "KeepSprint", () -> false, () -> ModConfig.keepSprintEnabled, () -> {
+            ModConfig.keepSprintEnabled = !ModConfig.keepSprintEnabled;
+            if (!ModConfig.keepSprintEnabled) KeepSprint.reset();
+        }, false, false);
+        reg("nomisscooldown", "NoMissCooldown", () -> false, () -> ModConfig.noMissCooldownEnabled,
+                () -> ModConfig.noMissCooldownEnabled = !ModConfig.noMissCooldownEnabled, false, false);
         reg("backtrack", "Backtrack", () -> false, () -> ModConfig.backtrackEnabled, () -> {
             ModConfig.backtrackEnabled = !ModConfig.backtrackEnabled;
             if (!ModConfig.backtrackEnabled) Backtrack.reset(true);
@@ -392,6 +405,12 @@ public final class BindManager {
                 () -> ModConfig.noSlowEnabled = !ModConfig.noSlowEnabled, false, false);
         reg("norotate", "NoRotate", () -> false, () -> ModConfig.noRotateEnabled,
                 () -> ModConfig.noRotateEnabled = !ModConfig.noRotateEnabled, false, false);
+        reg("noserverslot", "NoServerSlot", () -> false, () -> ModConfig.noServerSlotEnabled,
+                () -> ModConfig.noServerSlotEnabled = !ModConfig.noServerSlotEnabled, false, false);
+        reg("packetlimiter", "PacketLimiter", () -> false, () -> ModConfig.packetLimiterEnabled, () -> {
+            ModConfig.packetLimiterEnabled = !ModConfig.packetLimiterEnabled;
+            if (!ModConfig.packetLimiterEnabled) PacketRateLimiter.reset();
+        }, false, false);
         reg("visualrange", "Радар игроков", () -> false, () -> ModConfig.visualRangeNotifierEnabled,
                 () -> ModConfig.visualRangeNotifierEnabled = !ModConfig.visualRangeNotifierEnabled, false, false);
         reg("friendprotect", "Защита друзей", () -> false, () -> ModConfig.friendProtectEnabled,
@@ -422,8 +441,11 @@ public final class BindManager {
                 () -> ModConfig.hudEnabled = !ModConfig.hudEnabled, false, false);
 
         // Прочее
-        reg("speedmine", "SpeedMine", () -> false, () -> ModConfig.speedMineEnabled,
-                () -> ModConfig.speedMineEnabled = !ModConfig.speedMineEnabled, false, false);
+        reg("speedmine", "SpeedMine", () -> false, () -> ModConfig.speedMineEnabled, () -> {
+            ModConfig.speedMineEnabled = !ModConfig.speedMineEnabled;
+            if (!ModConfig.speedMineEnabled) SpeedMine.reset();
+        }, false, false);
+        reg("automine", "AutoMine", () -> false, () -> ModConfig.autoMineEnabled, AutoMine::toggle, true, false);
         reg("ghostblockfixer", "GhostBlockFixer", () -> false, () -> ModConfig.ghostBlockFixerEnabled, () -> {
             ModConfig.ghostBlockFixerEnabled = !ModConfig.ghostBlockFixerEnabled;
             if (!ModConfig.ghostBlockFixerEnabled) GhostBlockFixer.reset();
