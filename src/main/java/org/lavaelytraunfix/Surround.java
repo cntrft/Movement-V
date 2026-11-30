@@ -162,7 +162,7 @@ public final class Surround {
 
     private static boolean hasBlockingEntity(Level level, BlockPos pos) {
         AABB box = new AABB(pos);
-        for (Entity e : level.getEntities(null, box, ent -> ent != null && ent.isAlive() && !ent.isSpectator())) {
+        for (Entity e : level.getEntities((Entity) null, box, ent -> ent != null && ent.isAlive() && !ent.isSpectator())) {
             String path = BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).getPath();
             if (!path.equals("item") && !path.equals("experience_orb") && !path.equals("arrow")) {
                 return true;

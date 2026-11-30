@@ -361,7 +361,7 @@ public final class CrystalAura {
                 above.getX(), above.getY(), above.getZ(),
                 above.getX() + 1.0, above.getY() + 2.0, above.getZ() + 1.0
         );
-        List<Entity> blocking = level.getEntities(null, crystalSpace, e -> e != null && e.isAlive());
+        List<Entity> blocking = level.getEntities((Entity) null, crystalSpace, e -> e != null && e.isAlive());
         return blocking.isEmpty();
     }
 
