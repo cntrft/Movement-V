@@ -22,7 +22,9 @@
     "MinecraftMixin",
     "ScreenMixin",
     "ConnectionMixin",
-    "KeyboardInputMixin"
+    "KeyboardInputMixin",
+    "MouseHandlerMixin",
+    "KeyboardHandlerMixin"
   ],
   "server": []
 }
