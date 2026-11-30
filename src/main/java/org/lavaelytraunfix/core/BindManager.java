@@ -421,11 +421,17 @@ public final class BindManager {
                 () -> ModConfig.middleClickExtraEnabled = !ModConfig.middleClickExtraEnabled, false, false);
         reg("xcarry", "XCarry", () -> false, () -> ModConfig.xCarryEnabled,
                 () -> ModConfig.xCarryEnabled = !ModConfig.xCarryEnabled, false, false);
-        reg("bedrockbreaker", "Ломатель бедрока", () -> false, () -> ModConfig.bedrockBreakerEnabled, () -> {
+        reg("bedrockbreaker", "Ломатель бедрока", () -> false, BedrockBreaker::isActive, () -> {
             LocalPlayer lp = Minecraft.getInstance().player;
-            if (lp != null) BedrockBreaker.tryStart(lp);
+            if (lp == null) return;
+            if (BedrockBreaker.isActive()) {
+                BedrockBreaker.reset();
+                ChatCommands.sendChat("§b[VVVariousTweaks] §7Ломатель бедрока остановлен.");
+            } else {
+                BedrockBreaker.tryStart(lp);
+            }
         }, true, true);
-        reg("pearlphase", "Авто-фаза", () -> false, () -> ModConfig.pearlPhaseEnabled, () -> {
+        reg("pearlphase", "Авто-фаза", () -> false, () -> false, () -> {
             LocalPlayer lp = Minecraft.getInstance().player;
             if (lp != null && !MovementFeatures.performPearlPhase(lp)) {
                 ChatCommands.sendChat("§b[VVVariousTweaks] §cНет эндер-жемчуга в инвентаре.");

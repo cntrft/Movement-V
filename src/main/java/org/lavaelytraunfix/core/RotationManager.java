@@ -6,6 +6,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Input;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import org.lavaelytraunfix.FreeCameraState;
 import org.lavaelytraunfix.LavaSpoofState;
 import org.lavaelytraunfix.ModConfig;
 
@@ -202,7 +203,8 @@ public final class RotationManager {
             return new int[]{0, 0};
         }
 
-        float deltaRad = (float) Math.toRadians(Mth.wrapDegrees(player.getYRot() - currentYaw));
+        float moveYaw = FreeCameraState.isCameraRelativeMove(player) ? FreeCameraState.camYaw : player.getYRot();
+        float deltaRad = (float) Math.toRadians(Mth.wrapDegrees(moveYaw - currentYaw));
         float cos = Mth.cos(deltaRad);
         float sin = Mth.sin(deltaRad);
 
@@ -229,7 +231,8 @@ public final class RotationManager {
             return original;
         }
 
-        float deltaRad = (float) Math.toRadians(Mth.wrapDegrees(player.getYRot() - currentYaw));
+        float moveYaw = FreeCameraState.isCameraRelativeMove(player) ? FreeCameraState.camYaw : player.getYRot();
+        float deltaRad = (float) Math.toRadians(Mth.wrapDegrees(moveYaw - currentYaw));
         float cos = Mth.cos(deltaRad);
         float sin = Mth.sin(deltaRad);
 

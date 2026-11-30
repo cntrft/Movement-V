@@ -20,12 +20,14 @@ public final class IncomingPacketQueue {
 
     private IncomingPacketQueue() {}
 
-    public static void enqueue(Packet<?> packet) {
-        if (packet == null) return;
+    public static boolean enqueue(Packet<?> packet) {
+        if (packet == null) return false;
         if (QUEUE.size() >= MAX_QUEUED) {
             flushAllOnMainThread();
+            return false;
         }
         QUEUE.add(new QueuedPacket(packet, System.currentTimeMillis()));
+        return true;
     }
 
     public static boolean isEmpty() {
