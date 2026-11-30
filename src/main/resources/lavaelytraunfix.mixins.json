@@ -24,7 +24,9 @@
     "ConnectionMixin",
     "KeyboardInputMixin",
     "MouseHandlerMixin",
-    "KeyboardHandlerMixin"
+    "KeyboardHandlerMixin",
+    "SlimeBlockMixin",
+    "PowderSnowBlockMixin"
   ],
   "server": []
 }
