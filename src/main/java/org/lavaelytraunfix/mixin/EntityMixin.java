@@ -140,17 +140,7 @@ public abstract class EntityMixin {
             }
         }
 
-        if (FreeCameraState.isCameraRelativeMove(player)
-                && (result.x * result.x + result.z * result.z >= 1.0e-6)) {
-            double rad = Math.toRadians(FreeCameraState.camYaw - player.getYRot());
-            double sin = Math.sin(rad);
-            double cos = Math.cos(rad);
-            double newX = result.x * cos - result.z * sin;
-            double newZ = result.z * cos + result.x * sin;
-            result = new Vec3(newX, result.y, newZ);
-        }
-
-        // MoveFix (StrafeFix): при активной серверной ротации приводим вектор к 8-направленному вводу в системе serverYaw
+        // MoveFix (StrafeFix) учитывает FreeCamera внутри computeAdjustedWasd, поэтому ветки взаимоисключающие
         if (RotationManager.isMoveFixActive(player)
                 && (result.x * result.x + result.z * result.z >= 1.0e-6)) {
             int[] wasd = RotationManager.computeAdjustedWasd(player);
@@ -160,6 +150,14 @@ public abstract class EntityMixin {
                 double mul = Math.min(1.0, scale) / norm;
                 result = new Vec3(wasd[0] * mul, result.y, wasd[1] * mul);
             }
+        } else if (FreeCameraState.isCameraRelativeMove(player)
+                && (result.x * result.x + result.z * result.z >= 1.0e-6)) {
+            double rad = Math.toRadians(FreeCameraState.camYaw - player.getYRot());
+            double sin = Math.sin(rad);
+            double cos = Math.cos(rad);
+            double newX = result.x * cos - result.z * sin;
+            double newZ = result.z * cos + result.x * sin;
+            result = new Vec3(newX, result.y, newZ);
         }
 
         return result;

@@ -8,20 +8,9 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import org.lavaelytraunfix.AutoEat;
-import org.lavaelytraunfix.Backtrack;
-import org.lavaelytraunfix.SnapTap;
 import org.lavaelytraunfix.core.PostRotationExecutor;
-import org.lavaelytraunfix.CrystalAura;
-import org.lavaelytraunfix.GhostBlockFixer;
 import org.lavaelytraunfix.GrimModules;
-import org.lavaelytraunfix.KillAura;
-import org.lavaelytraunfix.NamiModules;
-import org.lavaelytraunfix.Surround;
 import org.lavaelytraunfix.core.RotationManager;
-import org.lavaelytraunfix.core.SetbackTracker;
-import org.lavaelytraunfix.core.SlotManager;
-import org.lavaelytraunfix.core.SprintController;
 import org.lavaelytraunfix.LavaSpoofState;
 import org.lavaelytraunfix.ModConfig;
 import org.lavaelytraunfix.MovementFeatures;
@@ -64,20 +53,6 @@ public abstract class LocalPlayerMixin {
             org.lavaelytraunfix.BedrockBreaker.reset();
             org.lavaelytraunfix.NameTagState.PLAYER_TAGS.clear();
             MovementFeatures.resetCounters();
-            KillAura.reset();
-            CrystalAura.reset();
-            Surround.reset();
-            AutoEat.reset();
-            GhostBlockFixer.reset();
-            GrimModules.reset();
-            NamiModules.reset();
-            RotationManager.reset();
-            SprintController.reset();
-            SlotManager.reset();
-            Backtrack.reset(false);
-            SnapTap.reset();
-            PostRotationExecutor.reset();
-            SetbackTracker.reset();
         }
 
         // Air Freeze: удерживаем игрока в воздухе, но автоматически отключаем при телепорте (хорус / жемчуг)

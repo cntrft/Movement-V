@@ -68,6 +68,9 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
     private boolean mv$boostedKnockbackSprint = false;
 
     @Unique
+    private boolean mv$needLegitWTap = false;
+
+    @Unique
     private Vec3 mv$bowBombReturnPos = null;
 
     @Unique
@@ -119,6 +122,7 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
         this.mv$acquiredCombatSwap = false;
         this.mv$stoppedSprintForCrit = false;
         this.mv$boostedKnockbackSprint = false;
+        this.mv$needLegitWTap = false;
 
         if (ModConfig.friendProtectEnabled
                 && target instanceof Player targetPlayer
@@ -202,7 +206,8 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
                 && !LavaSpoofState.isActive()
                 && !localPlayer.isPassenger()) {
             if (ModConfig.superKbLegit) {
-                this.mv$boostedKnockbackSprint = SprintController.requestAttackSprintStop(localPlayer, true);
+                // Откладываем W-tap на TAIL после удара, чтобы не срезать спринт-откид текущего удара
+                this.mv$needLegitWTap = localPlayer.isSprinting();
             } else if (localPlayer.isSprinting()) {
                 this.mv$boostedKnockbackSprint = SprintController.requestAttackSprintStop(localPlayer, false);
                 if (this.mv$boostedKnockbackSprint) {
@@ -225,7 +230,13 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
             this.mv$acquiredCombatSwap = false;
             this.mv$stoppedSprintForCrit = false;
             this.mv$boostedKnockbackSprint = false;
+            this.mv$needLegitWTap = false;
             return;
+        }
+
+        if (this.mv$needLegitWTap) {
+            this.mv$needLegitWTap = false;
+            SprintController.requestAttackSprintStop(localPlayer, true);
         }
 
         if (this.mv$boostedKnockbackSprint) {

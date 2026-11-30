@@ -7,6 +7,7 @@ import net.minecraft.network.protocol.game.ClientboundBundlePacket;
 import net.minecraft.server.RunningOnDifferentThreadException;
 import org.lavaelytraunfix.Backtrack;
 import org.lavaelytraunfix.GrimModules;
+import org.lavaelytraunfix.ModConfig;
 import org.lavaelytraunfix.core.IncomingPacketQueue;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -24,6 +25,12 @@ public abstract class ConnectionMixin {
     @Inject(method = "genericsFtw", at = @At("HEAD"), cancellable = true, require = 0)
     private static void onReceivePacket(Packet<?> packet, PacketListener listener, CallbackInfo ci) {
         if (IncomingPacketQueue.replaying || packet == null) {
+            return;
+        }
+
+        if (!GrimModules.isVelocity2371Active()
+                && !ModConfig.backtrackEnabled
+                && IncomingPacketQueue.isEmpty()) {
             return;
         }
 
