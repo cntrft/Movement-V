@@ -27,7 +27,7 @@ public abstract class ScreenMixin {
         if ((Object) this instanceof ConfigScreen cs) {
             cs.renderClickGuiBase(graphics, mouseX, mouseY);
         } else {
-            UtilityModules.tickDisconnectedScreen(Minecraft.getInstance());
+            UtilityModules.onScreenTick(Minecraft.getInstance());
         }
     }
 
@@ -35,6 +35,8 @@ public abstract class ScreenMixin {
     private void onClickGuiRenderTail(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a, CallbackInfo ci) {
         if ((Object) this instanceof ConfigScreen cs) {
             cs.renderClickGuiOverlay(graphics, mouseX, mouseY);
+        } else {
+            UtilityModules.renderScreenOverlay(graphics, Minecraft.getInstance());
         }
     }
 
