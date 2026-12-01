@@ -3,7 +3,9 @@ package org.lavaelytraunfix.mixin;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import org.lavaelytraunfix.ConfigScreen;
+import net.minecraft.client.Minecraft;
 import org.lavaelytraunfix.ModConfig;
+import org.lavaelytraunfix.UtilityModules;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -24,6 +26,8 @@ public abstract class ScreenMixin {
     private void onClickGuiRenderHead(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a, CallbackInfo ci) {
         if ((Object) this instanceof ConfigScreen cs) {
             cs.renderClickGuiBase(graphics, mouseX, mouseY);
+        } else {
+            UtilityModules.tickDisconnectedScreen(Minecraft.getInstance());
         }
     }
 

@@ -1,10 +1,12 @@
 package org.lavaelytraunfix.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import net.minecraft.client.Camera;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import org.lavaelytraunfix.FreeCameraState;
 import org.lavaelytraunfix.NameTagState;
+import org.lavaelytraunfix.UtilityModules;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -39,5 +41,10 @@ public abstract class CameraMixin {
                     : FreeCameraState.camPitch;
         }
         return xRot;
+    }
+
+    @ModifyReturnValue(method = "calculateFov", at = @At("RETURN"), require = 0)
+    private float applyZoomFov(float original) {
+        return UtilityModules.applyZoomFov(original);
     }
 }

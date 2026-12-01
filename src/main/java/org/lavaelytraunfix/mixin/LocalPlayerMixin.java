@@ -14,11 +14,13 @@ import org.lavaelytraunfix.core.RotationManager;
 import org.lavaelytraunfix.LavaSpoofState;
 import org.lavaelytraunfix.ModConfig;
 import org.lavaelytraunfix.MovementFeatures;
+import org.lavaelytraunfix.UtilityModules;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.List;
 
@@ -30,6 +32,14 @@ public abstract class LocalPlayerMixin {
     @Unique
     private float mv$savedSendYaw = Float.NaN;
     
+    @Inject(method = "drop", at = @At("HEAD"), cancellable = true, require = 0)
+    private void preventLockedSlotDrop(boolean fullStack, CallbackInfoReturnable<Boolean> cir) {
+        LocalPlayer player = (LocalPlayer) (Object) this;
+        if (UtilityModules.isSlotLocked(player.getInventory().getSelectedSlot())) {
+            cir.setReturnValue(false);
+        }
+    }
+
     @Inject(method = "aiStep", at = @At("HEAD"))
     private void onAiStepHead(CallbackInfo ci) {
         MovementFeatures.onAiStepHead((LocalPlayer) (Object) this);

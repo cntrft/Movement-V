@@ -1,6 +1,9 @@
 package org.lavaelytraunfix.mixin;
 
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.handler.timeout.TimeoutException;
 import net.minecraft.network.Connection;
+import net.minecraft.network.SkipPacketEncoderException;
 import net.minecraft.network.PacketListener;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundBundlePacket;
@@ -11,6 +14,7 @@ import org.lavaelytraunfix.Backtrack;
 import org.lavaelytraunfix.GrimModules;
 import org.lavaelytraunfix.ModConfig;
 import org.lavaelytraunfix.RocketExtender;
+import org.lavaelytraunfix.UtilityModules;
 import org.lavaelytraunfix.core.IncomingPacketQueue;
 import org.lavaelytraunfix.core.TickManager;
 import org.lavaelytraunfix.core.TotemPopManager;
@@ -30,6 +34,11 @@ public abstract class ConnectionMixin {
     @Inject(method = "genericsFtw", at = @At("HEAD"), cancellable = true, require = 0)
     private static void onReceivePacket(Packet<?> packet, PacketListener listener, CallbackInfo ci) {
         if (IncomingPacketQueue.replaying || packet == null) {
+            return;
+        }
+
+        if (UtilityModules.onChorusIncoming(packet)) {
+            ci.cancel();
             return;
         }
 
@@ -81,6 +90,15 @@ public abstract class ConnectionMixin {
 
         // 2. Backtrack (если Velocity 2.3.71 не держит очередь)
         if (Backtrack.onIncomingPacket(packet)) {
+            ci.cancel();
+        }
+    }
+
+    @Inject(method = "exceptionCaught", at = @At("HEAD"), cancellable = true, require = 0)
+    private void preventPacketKick(ChannelHandlerContext ctx, Throwable cause, CallbackInfo ci) {
+        if (ModConfig.noPacketKickEnabled
+                && !(cause instanceof TimeoutException)
+                && !(cause instanceof SkipPacketEncoderException)) {
             ci.cancel();
         }
     }
