@@ -34,6 +34,7 @@ import org.lavaelytraunfix.RocketExtender;
 import org.lavaelytraunfix.SpearKill;
 import org.lavaelytraunfix.TacticalTrap;
 import org.lavaelytraunfix.TriggerBot;
+import org.lavaelytraunfix.UtilityModules;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -164,6 +165,7 @@ public final class ProfileManager {
         HoleSnap.reset();
         TacticalTrap.reset();
         AutoBowRelease.reset();
+        UtilityModules.reset();
         PacketRateLimiter.reset();
         AutoEat.reset();
         AutoArmor.reset();

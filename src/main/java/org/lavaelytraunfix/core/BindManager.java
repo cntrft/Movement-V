@@ -34,6 +34,7 @@ import org.lavaelytraunfix.RocketExtender;
 import org.lavaelytraunfix.SpearKill;
 import org.lavaelytraunfix.TacticalTrap;
 import org.lavaelytraunfix.TriggerBot;
+import org.lavaelytraunfix.UtilityModules;
 import org.lavaelytraunfix.gui.GuiDraw;
 
 import java.util.ArrayList;
@@ -469,6 +470,16 @@ public final class BindManager {
                 () -> ModConfig.playerTracersEnabled = !ModConfig.playerTracersEnabled, false, false);
         reg("hud", "Инфо-HUD", () -> false, () -> ModConfig.hudEnabled,
                 () -> ModConfig.hudEnabled = !ModConfig.hudEnabled, false, false);
+        reg("arraylist", "ArrayList", () -> false, () -> ModConfig.arrayListEnabled,
+                () -> ModConfig.arrayListEnabled = !ModConfig.arrayListEnabled, false, false);
+        reg("fullbright", "Fullbright", () -> false, () -> ModConfig.fullbrightEnabled,
+                () -> ModConfig.fullbrightEnabled = !ModConfig.fullbrightEnabled, false, false);
+        reg("zoom", "Zoom", () -> false, () -> ModConfig.zoomEnabled,
+                () -> ModConfig.zoomEnabled = !ModConfig.zoomEnabled, false, false);
+        reg("norender", "NoRender", () -> false, () -> ModConfig.noRenderEnabled,
+                () -> ModConfig.noRenderEnabled = !ModConfig.noRenderEnabled, false, false);
+        reg("bettertooltips", "BetterTooltips", () -> false, () -> ModConfig.betterTooltipsEnabled,
+                () -> ModConfig.betterTooltipsEnabled = !ModConfig.betterTooltipsEnabled, false, false);
 
         // Прочее
         reg("speedmine", "SpeedMine", () -> false, () -> ModConfig.speedMineEnabled, () -> {
@@ -493,6 +504,28 @@ public final class BindManager {
                 () -> ModConfig.toolSaverEnabled = !ModConfig.toolSaverEnabled, false, false);
         reg("invresync", "InvResync", () -> false, () -> ModConfig.invResyncEnabled,
                 () -> ModConfig.invResyncEnabled = !ModConfig.invResyncEnabled, false, false);
+        reg("clutch", "Clutch (MLG)", () -> false, () -> ModConfig.clutchEnabled,
+                () -> ModConfig.clutchEnabled = !ModConfig.clutchEnabled, false, false);
+        reg("choruscontrol", "ChorusControl", () -> false, () -> ModConfig.chorusControlEnabled, () -> {
+            ModConfig.chorusControlEnabled = !ModConfig.chorusControlEnabled;
+            if (!ModConfig.chorusControlEnabled) UtilityModules.releaseChorus(true);
+        }, false, false);
+        reg("avoid", "Avoid", () -> false, () -> ModConfig.avoidEnabled,
+                () -> ModConfig.avoidEnabled = !ModConfig.avoidEnabled, false, false);
+        reg("antilevitation", "AntiLevitation", () -> false, () -> ModConfig.antiLevitationEnabled,
+                () -> ModConfig.antiLevitationEnabled = !ModConfig.antiLevitationEnabled, false, false);
+        reg("nopacketkick", "NoPacketKick", () -> false, () -> ModConfig.noPacketKickEnabled,
+                () -> ModConfig.noPacketKickEnabled = !ModConfig.noPacketKickEnabled, false, false);
+        reg("autoreconnect", "AutoReconnect", () -> false, () -> ModConfig.autoReconnectEnabled,
+                () -> ModConfig.autoReconnectEnabled = !ModConfig.autoReconnectEnabled, false, false);
+        reg("autorespawn", "AutoRespawn", () -> false, () -> ModConfig.autoRespawnEnabled,
+                () -> ModConfig.autoRespawnEnabled = !ModConfig.autoRespawnEnabled, false, false);
+        reg("antiafk", "AntiAFK", () -> false, () -> ModConfig.antiAfkEnabled,
+                () -> ModConfig.antiAfkEnabled = !ModConfig.antiAfkEnabled, false, false);
+        reg("autowalk", "AutoWalk", () -> false, () -> ModConfig.autoWalkEnabled,
+                () -> ModConfig.autoWalkEnabled = !ModConfig.autoWalkEnabled, false, false);
+        reg("lockslots", "LockSlots", () -> false, () -> ModConfig.lockSlotsEnabled,
+                () -> ModConfig.lockSlotsEnabled = !ModConfig.lockSlotsEnabled, false, false);
         reg("fastplace", "FastPlace", () -> false, () -> ModConfig.fastPlaceEnabled,
                 () -> ModConfig.fastPlaceEnabled = !ModConfig.fastPlaceEnabled, false, false);
         reg("nobreakdelay", "NoBreakDelay", () -> false, () -> ModConfig.noBreakDelayEnabled,
