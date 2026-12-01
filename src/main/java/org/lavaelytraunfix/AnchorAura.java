@@ -262,9 +262,9 @@ public final class AnchorAura {
         };
 
         if (ModConfig.anchorRotate) {
-            Vec3 eye = player.getEyePosition();
-            float yaw = RotationManager.getYawTo(eye, hit.getLocation());
-            float pitch = RotationManager.getPitchTo(eye, hit.getLocation());
+            Vec3 predEye = RotationManager.predictSelfEyePos(player);
+            float yaw = RotationManager.getYawTo(predEye, hit.getLocation());
+            float pitch = RotationManager.getPitchTo(predEye, hit.getLocation());
             RotationManager.request(ROT_OWNER, RotationManager.PRIO_CRYSTAL - 1, yaw, pitch, 3, false, lp -> {
                 Vec3 postEye = lp.getEyePosition();
                 if (postEye.distanceTo(hit.getLocation()) > range + 0.08) return null;

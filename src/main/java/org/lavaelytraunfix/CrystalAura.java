@@ -364,15 +364,16 @@ public final class CrystalAura {
         Vec3 aim = pickCrystalAimPoint(player, eye, bestCrystal.getBoundingBox(), crystalBase, breakRange);
 
         if (ModConfig.crystalRotate) {
+            Vec3 predEye = RotationManager.predictSelfEyePos(player);
             float yaw;
             float pitch;
             if (!ModConfig.crystalSequential
-                    && RotationManager.isDeadzoneHolding(player, eye, bestCrystal.getBoundingBox(), breakRange, breakRange)) {
+                    && RotationManager.isDeadzoneHolding(player, predEye, bestCrystal.getBoundingBox(), breakRange, breakRange)) {
                 yaw = RotationManager.getLastSentYaw();
                 pitch = RotationManager.getLastSentPitch();
             } else {
-                yaw = RotationManager.getYawTo(eye, aim);
-                pitch = RotationManager.getPitchTo(eye, aim);
+                yaw = RotationManager.getYawTo(predEye, aim);
+                pitch = RotationManager.getPitchTo(predEye, aim);
             }
 
             final Entity crystal = bestCrystal;
@@ -558,8 +559,9 @@ public final class CrystalAura {
             final int pSlot = crystalSlot;
 
             if (sequentialBase == null) {
-                float yaw = RotationManager.getYawTo(eye, hitVec);
-                float pitch = RotationManager.getPitchTo(eye, hitVec);
+                Vec3 predEye = RotationManager.predictSelfEyePos(player);
+                float yaw = RotationManager.getYawTo(predEye, hitVec);
+                float pitch = RotationManager.getPitchTo(predEye, hitVec);
                 RotationManager.request(ROT_OWNER, RotationManager.PRIO_CRYSTAL, yaw, pitch, 4, false, lp -> {
                     Vec3 postEye = lp.getEyePosition();
                     if (postEye.distanceTo(pHit) > pRange + 0.08) return null;
@@ -683,10 +685,11 @@ public final class CrystalAura {
         };
 
         if (ModConfig.crystalRotate) {
+            Vec3 predEye = RotationManager.predictSelfEyePos(player);
             RotationManager.request(
                     ROT_OWNER, RotationManager.PRIO_CRYSTAL,
-                    RotationManager.getYawTo(eye, fHit.getLocation()),
-                    RotationManager.getPitchTo(eye, fHit.getLocation()),
+                    RotationManager.getYawTo(predEye, fHit.getLocation()),
+                    RotationManager.getPitchTo(predEye, fHit.getLocation()),
                     3, false,
                     lp -> {
                         Vec3 postEye = lp.getEyePosition();
