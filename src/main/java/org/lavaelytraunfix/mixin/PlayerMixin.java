@@ -7,6 +7,7 @@ import net.minecraft.world.entity.player.Player;
 import org.lavaelytraunfix.KeepSprint;
 import org.lavaelytraunfix.LavaSpoofState;
 import org.lavaelytraunfix.ModConfig;
+import org.lavaelytraunfix.core.RotationManager;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -50,6 +51,20 @@ public abstract class PlayerMixin {
         if (ModConfig.noFluidPushEnabled && (Object) this instanceof LocalPlayer) {
             cir.setReturnValue(false);
         }
+    }
+
+    // === Attack & Sweep Yaw Sync (26.3, схема Epsilon) ===
+
+    @ModifyExpressionValue(
+            method = {"causeExtraKnockback", "doSweepAttack"},
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/player/Player;getYRot()F"),
+            require = 0
+    )
+    private float syncAttackAndSweepYaw(float original) {
+        if ((Object) this instanceof LocalPlayer && RotationManager.isRotating()) {
+            return RotationManager.getCurrentYaw();
+        }
+        return original;
     }
 
     // === KeepSprint (LiquidBounce 26.3 MixinPlayer) ===

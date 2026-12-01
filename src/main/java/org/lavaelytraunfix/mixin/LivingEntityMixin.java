@@ -1,5 +1,8 @@
 package org.lavaelytraunfix.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
@@ -24,10 +27,6 @@ public abstract class LivingEntityMixin {
 
     @Unique
     private float mv$savedTravelPitch = Float.NaN;
-    @Unique
-    private float mv$savedTravelYaw = Float.NaN;
-    @Unique
-    private float mv$savedJumpYaw = Float.NaN;
     @Unique
     private boolean mv$prevFallFlying = false;
 
@@ -55,22 +54,32 @@ public abstract class LivingEntityMixin {
         this.mv$prevFallFlying = flying;
     }
 
-    @Inject(method = "jumpFromGround", at = @At("HEAD"))
-    private void beforeJumpMoveFix(CallbackInfo ci) {
-        if ((Object) this instanceof LocalPlayer player && RotationManager.isMoveFixActive(player)) {
-            this.mv$savedJumpYaw = player.getYRot();
-            player.setYRot(RotationManager.getCurrentYaw());
+    @WrapOperation(
+            method = "tickHeadTurn",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/LivingEntity;getYRot()F"),
+            require = 0
+    )
+    private float syncVisualHeadTurnYaw(LivingEntity entity, Operation<Float> original) {
+        if (entity instanceof LocalPlayer && RotationManager.shouldSyncVisualHead()) {
+            return RotationManager.getVisualYaw();
         }
+        return original.call(entity);
+    }
+
+    @ModifyExpressionValue(
+            method = "jumpFromGround",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/LivingEntity;getYRot()F"),
+            require = 0
+    )
+    private float applyJumpMoveFixYaw(float original) {
+        if ((Object) this instanceof LocalPlayer player && RotationManager.isMoveFixActive(player)) {
+            return RotationManager.getCurrentYaw();
+        }
+        return original;
     }
 
     @Inject(method = "jumpFromGround", at = @At("TAIL"))
     private void applyHighJump(CallbackInfo ci) {
-        if (!Float.isNaN(this.mv$savedJumpYaw)) {
-            if ((Object) this instanceof LocalPlayer player) {
-                player.setYRot(this.mv$savedJumpYaw);
-            }
-            this.mv$savedJumpYaw = Float.NaN;
-        }
         if ((Object) this instanceof LocalPlayer player
                 && ModConfig.highJumpEnabled
                 && !LavaSpoofState.isActive()
@@ -95,25 +104,16 @@ public abstract class LivingEntityMixin {
 
     @Inject(method = "travel", at = @At("HEAD"))
     private void beforeTravelBouncePitch(Vec3 travelVector, CallbackInfo ci) {
-        if ((Object) this instanceof LocalPlayer player) {
-            if (RotationManager.isMoveFixActive(player)) {
-                this.mv$savedTravelYaw = player.getYRot();
-                player.setYRot(RotationManager.getCurrentYaw());
-            } else if (MovementFeatures.isElytraBouncing(player)) {
-                this.mv$savedTravelPitch = player.getXRot();
-                player.setXRot(MovementFeatures.BOUNCE_OPTIMAL_PITCH);
-            }
+        if ((Object) this instanceof LocalPlayer player
+                && !RotationManager.isMoveFixActive(player)
+                && MovementFeatures.isElytraBouncing(player)) {
+            this.mv$savedTravelPitch = player.getXRot();
+            player.setXRot(MovementFeatures.BOUNCE_OPTIMAL_PITCH);
         }
     }
 
     @Inject(method = "travel", at = @At("RETURN"))
     private void afterTravelBouncePitch(Vec3 travelVector, CallbackInfo ci) {
-        if (!Float.isNaN(this.mv$savedTravelYaw)) {
-            if ((Object) this instanceof LocalPlayer player) {
-                player.setYRot(this.mv$savedTravelYaw);
-            }
-            this.mv$savedTravelYaw = Float.NaN;
-        }
         if (!Float.isNaN(this.mv$savedTravelPitch)) {
             if ((Object) this instanceof LocalPlayer player) {
                 player.setXRot(this.mv$savedTravelPitch);

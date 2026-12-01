@@ -1,16 +1,18 @@
 package org.lavaelytraunfix.mixin;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.WebBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
-import org.lavaelytraunfix.LavaSpoofState;
 import org.lavaelytraunfix.FreeCameraState;
 import org.lavaelytraunfix.GrimModules;
-import org.lavaelytraunfix.core.RotationManager;
+import org.lavaelytraunfix.LavaSpoofState;
 import org.lavaelytraunfix.ModConfig;
+import org.lavaelytraunfix.core.RotationManager;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -92,7 +94,7 @@ public abstract class EntityMixin {
         }
     }
 
-   @Inject(method = "getTeamColor", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "getTeamColor", at = @At("HEAD"), cancellable = true)
     private void applyCustomPlayerGlowColor(CallbackInfoReturnable<Integer> cir) {
         if (ModConfig.playerGlowEnabled
                 && (Object) this instanceof Player player
@@ -118,6 +120,18 @@ public abstract class EntityMixin {
         }
     }
 
+    @WrapOperation(
+            method = "moveRelative",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;getYRot()F"),
+            require = 0
+    )
+    private float redirectMoveRelativeYaw(Entity instance, Operation<Float> original) {
+        if (instance instanceof LocalPlayer player && RotationManager.isMoveFixActive(player)) {
+            return RotationManager.getCurrentYaw();
+        }
+        return original.call(instance);
+    }
+
     @ModifyVariable(method = "moveRelative", at = @At("HEAD"), argsOnly = true)
     private Vec3 modifyRelativeMovement(Vec3 relative) {
         if (!((Object) this instanceof LocalPlayer player)
@@ -140,17 +154,9 @@ public abstract class EntityMixin {
             }
         }
 
-        // MoveFix (StrafeFix) учитывает FreeCamera внутри computeAdjustedWasd, поэтому ветки взаимоисключающие
-        if (RotationManager.isMoveFixActive(player)
-                && (result.x * result.x + result.z * result.z >= 1.0e-6)) {
-            int[] wasd = RotationManager.computeAdjustedWasd(player);
-            if (wasd[0] != 0 || wasd[1] != 0) {
-                double scale = Math.hypot(result.x, result.z);
-                double norm = Math.hypot(wasd[0], wasd[1]);
-                double mul = Math.min(1.0, scale) / norm;
-                result = new Vec3(wasd[0] * mul, result.y, wasd[1] * mul);
-            }
-        } else if (FreeCameraState.isCameraRelativeMove(player)
+        // Если активен MoveFix, KeyboardInputMixin уже учёл направление FreeCamera
+        if (!RotationManager.isMoveFixActive(player)
+                && FreeCameraState.isCameraRelativeMove(player)
                 && (result.x * result.x + result.z * result.z >= 1.0e-6)) {
             double rad = Math.toRadians(FreeCameraState.camYaw - player.getYRot());
             double sin = Math.sin(rad);

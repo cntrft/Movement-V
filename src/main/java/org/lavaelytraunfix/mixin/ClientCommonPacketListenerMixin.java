@@ -7,8 +7,7 @@ import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
-import net.minecraft.network.protocol.game.ServerboundPlayerInputPacket;
-import net.minecraft.world.entity.player.Input;
+import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
 import org.lavaelytraunfix.core.PacketRateLimiter;
 import org.lavaelytraunfix.core.RotationManager;
 import org.lavaelytraunfix.AirFreezeState;
@@ -108,14 +107,15 @@ public abstract class ClientCommonPacketListenerMixin {
             }
         }
 
-        // 0. MoveFix для ServerboundPlayerInputPacket (критично для симуляции GrimAC в 1.21.2+ / 26.3)
-        if (packet instanceof ServerboundPlayerInputPacket inputPkt && RotationManager.isMoveFixActive(player)) {
-            Input orig = inputPkt.input();
-            Input fixed = RotationManager.rewritePlayerInputPacket(player, orig);
-            if (fixed != orig && !fixed.equals(orig)) {
+        // 0. Синхронизация углов в ServerboundUseItemPacket с RotationManager (GrimAC 26.3)
+        if (packet instanceof ServerboundUseItemPacket usePkt && RotationManager.isRotating()) {
+            float yaw = RotationManager.getCurrentYaw();
+            float pitch = RotationManager.getCurrentPitch();
+            if (!Float.isNaN(yaw) && !Float.isNaN(pitch)
+                    && (Math.abs(usePkt.yRot() - yaw) > 1.0e-3F || Math.abs(usePkt.xRot() - pitch) > 1.0e-3F)) {
                 LavaSpoofState.sendingInternalPacket = true;
                 try {
-                    this.send(new ServerboundPlayerInputPacket(fixed));
+                    this.send(new ServerboundUseItemPacket(usePkt.hand(), usePkt.sequence(), yaw, pitch));
                 } finally {
                     LavaSpoofState.sendingInternalPacket = false;
                 }
