@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "id": "lavaelytraunfix",
-  "version": "4.6.1",
+  "version": "4.7.0",
   "name": "VVVariousTweaks",
-  "description": "VVVariousTweaks 4.6.1: Bugfixes (BlockCollisionsMixin Avoid, thread-safe ChorusControl, Clutch water-pickup, BetterTooltips exact slots + Bundles + EnderChest click), Bind Hold Mode, KillAura Smart Crits, AnchorAura PostRotation, NoRender Totem/Blindness, Zoom SmoothCamera, ArrayList suffixes, RocketExtender & AutoReconnect timers for 26.3.",
+  "description": "VVVariousTweaks 4.7.0: Pre-tick RotationManager & native MoveFix (Silent/Strict + smart exceptions, Lead Aim, 6-point Raytrace, Aim-Lock Deadzone, F5 visual head sync, UseItem/Attack yaw sync), KillAura Multi-Target (1-5) + Neutral/Tamed/Named/Baby/Shield/FOV/WallRange/OnHit/Auto-Unblock, CrystalAura & AnchorAura Multi-Target + NoFriendPop + ArmorBreak + Sequential for 26.3.",
   "environment": "client",
   "entrypoints": {
     "client": [

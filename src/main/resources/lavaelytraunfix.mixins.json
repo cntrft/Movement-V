@@ -37,7 +37,8 @@
     "HudMixin",
     "GameRendererMixin",
     "BlockCollisionsMixin",
-    "MobEffectFogEnvironmentMixin"
+    "MobEffectFogEnvironmentMixin",
+    "LivingEntityRendererMixin"
   ],
   "server": []
 }
