@@ -26,6 +26,13 @@ import org.lavaelytraunfix.Blocker;
 import org.lavaelytraunfix.KeepSprint;
 import org.lavaelytraunfix.SpeedMine;
 import org.lavaelytraunfix.Surround;
+import org.lavaelytraunfix.AnchorAura;
+import org.lavaelytraunfix.AutoBowRelease;
+import org.lavaelytraunfix.AutoWindCharge;
+import org.lavaelytraunfix.HoleSnap;
+import org.lavaelytraunfix.RocketExtender;
+import org.lavaelytraunfix.SpearKill;
+import org.lavaelytraunfix.TacticalTrap;
 import org.lavaelytraunfix.TriggerBot;
 
 import java.io.IOException;
@@ -150,6 +157,13 @@ public final class ProfileManager {
         AutoMine.reset();
         TriggerBot.reset();
         KeepSprint.reset();
+        SpearKill.reset();
+        AutoWindCharge.reset();
+        RocketExtender.endExtension();
+        AnchorAura.reset();
+        HoleSnap.reset();
+        TacticalTrap.reset();
+        AutoBowRelease.reset();
         PacketRateLimiter.reset();
         AutoEat.reset();
         AutoArmor.reset();

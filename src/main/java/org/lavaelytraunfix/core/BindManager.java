@@ -26,6 +26,13 @@ import org.lavaelytraunfix.Blocker;
 import org.lavaelytraunfix.KeepSprint;
 import org.lavaelytraunfix.SpeedMine;
 import org.lavaelytraunfix.Surround;
+import org.lavaelytraunfix.AnchorAura;
+import org.lavaelytraunfix.AutoBowRelease;
+import org.lavaelytraunfix.AutoWindCharge;
+import org.lavaelytraunfix.HoleSnap;
+import org.lavaelytraunfix.RocketExtender;
+import org.lavaelytraunfix.SpearKill;
+import org.lavaelytraunfix.TacticalTrap;
 import org.lavaelytraunfix.TriggerBot;
 import org.lavaelytraunfix.gui.GuiDraw;
 
@@ -285,6 +292,24 @@ public final class BindManager {
         }, false, false);
         reg("nomisscooldown", "NoMissCooldown", () -> false, () -> ModConfig.noMissCooldownEnabled,
                 () -> ModConfig.noMissCooldownEnabled = !ModConfig.noMissCooldownEnabled, false, false);
+        reg("spearkill", "SpearKill", BindManager::isRiskyBlocked, () -> ModConfig.spearKillEnabled, SpearKill::toggle, true, false);
+        reg("anchoraura", "AnchorAura", () -> false, () -> ModConfig.anchorAuraEnabled, AnchorAura::toggle, true, false);
+        reg("autotrap", "AutoTrap", () -> false, () -> ModConfig.autoTrapEnabled,
+                () -> ModConfig.autoTrapEnabled = !ModConfig.autoTrapEnabled, false, false);
+        reg("selftrap", "SelfTrap", () -> false, () -> ModConfig.selfTrapEnabled,
+                () -> ModConfig.selfTrapEnabled = !ModConfig.selfTrapEnabled, false, false);
+        reg("holefiller", "HoleFiller", () -> false, () -> ModConfig.holeFillerEnabled,
+                () -> ModConfig.holeFillerEnabled = !ModConfig.holeFillerEnabled, false, false);
+        reg("antiphase", "AntiPhase", () -> false, () -> ModConfig.antiPhaseEnabled,
+                () -> ModConfig.antiPhaseEnabled = !ModConfig.antiPhaseEnabled, false, false);
+        reg("antipearl", "AntiPearl", () -> false, () -> ModConfig.antiPearlEnabled, () -> {
+            ModConfig.antiPearlEnabled = !ModConfig.antiPearlEnabled;
+            if (!ModConfig.antiPearlEnabled) TacticalTrap.reset();
+        }, false, false);
+        reg("autobow", "AutoBowRelease", () -> false, () -> ModConfig.autoBowReleaseEnabled, () -> {
+            ModConfig.autoBowReleaseEnabled = !ModConfig.autoBowReleaseEnabled;
+            if (!ModConfig.autoBowReleaseEnabled) AutoBowRelease.reset();
+        }, false, false);
         reg("backtrack", "Backtrack", () -> false, () -> ModConfig.backtrackEnabled, () -> {
             ModConfig.backtrackEnabled = !ModConfig.backtrackEnabled;
             if (!ModConfig.backtrackEnabled) Backtrack.reset(true);
@@ -323,6 +348,9 @@ public final class BindManager {
                 () -> ModConfig.elytraPitchEnabled = !ModConfig.elytraPitchEnabled, false, false);
         reg("fireworkspeed", "Ракеты", () -> false, () -> ModConfig.uncapFireworkSpeed,
                 () -> ModConfig.uncapFireworkSpeed = !ModConfig.uncapFireworkSpeed, false, false);
+        reg("rocketextender", "RocketExtender", BindManager::isRiskyBlocked, () -> ModConfig.rocketExtenderEnabled, RocketExtender::toggle, true, false);
+        reg("elytrarecast", "ElytraRecast", () -> false, () -> ModConfig.elytraRecastEnabled,
+                () -> ModConfig.elytraRecastEnabled = !ModConfig.elytraRecastEnabled, false, false);
         reg("nokinetic", "Анти-удар стен", () -> false, () -> ModConfig.noKineticDamageEnabled,
                 () -> ModConfig.noKineticDamageEnabled = !ModConfig.noKineticDamageEnabled, false, false);
         reg("elytrabounce", "Элитры-прыжки", () -> false, () -> ModConfig.elytraBounceEnabled,
@@ -351,6 +379,8 @@ public final class BindManager {
             ModConfig.snapTapEnabled = !ModConfig.snapTapEnabled;
             if (!ModConfig.snapTapEnabled) SnapTap.reset();
         }, false, false);
+        reg("windhop", "WindHop", () -> false, () -> ModConfig.windHopEnabled, AutoWindCharge::toggle, true, false);
+        reg("holesnap", "HoleSnap", () -> false, () -> ModConfig.holeSnapEnabled, HoleSnap::toggle, true, false);
         reg("guimove", "Gui Move", () -> false, () -> ModConfig.guiMoveEnabled,
                 () -> ModConfig.guiMoveEnabled = !ModConfig.guiMoveEnabled, false, false);
         reg("step", "Авто-шаг (Step)", BindManager::isRiskyBlocked, () -> ModConfig.stepEnabled,
@@ -525,6 +555,11 @@ public final class BindManager {
             }
         }
         return partial;
+    }
+
+    public static List<ModuleBind> getAllModules() {
+        ensureRegistry();
+        return new ArrayList<>(REGISTRY.values());
     }
 
     public static List<ModuleBind> getBoundModules() {
