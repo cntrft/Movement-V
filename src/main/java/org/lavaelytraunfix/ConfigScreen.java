@@ -1633,6 +1633,35 @@ public class ConfigScreen extends Screen {
         hud.toggle("Броня/Элитры", () -> ModConfig.hudArmorEnabled, () -> ModConfig.hudArmorEnabled = !ModConfig.hudArmorEnabled, "Прочность брони и элитр.");
         hud.toggle("FPS/Пинг/TPS", () -> ModConfig.hudFpsPingEnabled, () -> ModConfig.hudFpsPingEnabled = !ModConfig.hudFpsPingEnabled, "Отображение FPS, пинга и реального TPS сервера.");
         hud.toggle("Зелья", () -> ModConfig.hudPotionsEnabled, () -> ModConfig.hudPotionsEnabled = !ModConfig.hudPotionsEnabled, "Активные эффекты с таймерами.");
+
+        c.add("arraylist", "ArrayList", "Список активных модулей в правом верхнем углу в стиле ClickGUI.", () -> false,
+                () -> ModConfig.arrayListEnabled, () -> ModConfig.arrayListEnabled = !ModConfig.arrayListEnabled);
+        c.add("fullbright", "Fullbright", "Максимальная яркость в темноте и пещерах (ночное зрение без мерцания).", () -> false,
+                () -> ModConfig.fullbrightEnabled, () -> ModConfig.fullbrightEnabled = !ModConfig.fullbrightEnabled);
+
+        ModuleEntry zm = c.add("zoom", "Zoom", "Плавное приближение камеры (удобно назначить бинд ПКМ).", () -> false,
+                () -> ModConfig.zoomEnabled, () -> ModConfig.zoomEnabled = !ModConfig.zoomEnabled);
+        zm.slider("Кратность", 15, 80, () -> ModConfig.zoomFactorTenths, v -> ModConfig.zoomFactorTenths = v,
+                v -> String.format("Зум: %.1fx", v / 10.0), "Сила приближения камеры.");
+
+        ModuleEntry nr = c.add("norender", "NoRender", "Отключает мешающие эффекты экрана (огонь, вода, тряска от урона, тошнота, портал, виньетка).", () -> false,
+                () -> ModConfig.noRenderEnabled, () -> ModConfig.noRenderEnabled = !ModConfig.noRenderEnabled);
+        nr.toggle("Без огня", () -> ModConfig.noRenderFire, () -> ModConfig.noRenderFire = !ModConfig.noRenderFire, "Убирает оверлей огня и удушья в блоках.");
+        nr.toggle("Без воды", () -> ModConfig.noRenderWater, () -> ModConfig.noRenderWater = !ModConfig.noRenderWater, "Убирает подводный оверлей.");
+        nr.toggle("Без тряски", () -> ModConfig.noRenderHurtCam, () -> ModConfig.noRenderHurtCam = !ModConfig.noRenderHurtCam, "Убирает тряску камеры при получении урона.");
+        nr.toggle("Без тошноты", () -> ModConfig.noRenderNausea, () -> ModConfig.noRenderNausea = !ModConfig.noRenderNausea, "Убирает искажение экрана от тошноты.");
+        nr.toggle("Без портала", () -> ModConfig.noRenderPortal, () -> ModConfig.noRenderPortal = !ModConfig.noRenderPortal, "Убирает фиолетовый оверлей портала Незера.");
+        nr.toggle("Без виньетки", () -> ModConfig.noRenderVignette, () -> ModConfig.noRenderVignette = !ModConfig.noRenderVignette, "Убирает затемнение по краям экрана.");
+        nr.toggle("Без трубы", () -> ModConfig.noRenderPumpkin, () -> ModConfig.noRenderPumpkin = !ModConfig.noRenderPumpkin, "Убирает рамку подзорной трубы.");
+
+        ModuleEntry bt = c.add("bettertooltips", "BetterTooltips", "Предпросмотр шалкеров, сундуков, Эндер-сундука (сетка 9×3), книг, пчёл, еды, рагу, карт и прочности (как в Meteor).", () -> false,
+                () -> ModConfig.betterTooltipsEnabled, () -> ModConfig.betterTooltipsEnabled = !ModConfig.betterTooltipsEnabled);
+        bt.toggle("Контейнеры", () -> ModConfig.tooltipsContainers, () -> ModConfig.tooltipsContainers = !ModConfig.tooltipsContainers,
+                "Визуальная сетка 9×3 для шалкеров, сундуков, бочек и раздатчиков.");
+        bt.toggle("Эндер-сундук", () -> ModConfig.tooltipsEnderChest, () -> ModConfig.tooltipsEnderChest = !ModConfig.tooltipsEnderChest,
+                "Показывать кэшированное содержимое Эндер-сундука при наведении.");
+        bt.toggle("Доп. инфо", () -> ModConfig.tooltipsExtraInfo, () -> ModConfig.tooltipsExtraInfo = !ModConfig.tooltipsExtraInfo,
+                "Прочность %, сытость еды, эффекты рагу, 1-я страница книг, пчёлы и ID карт.");
         return c;
     }
 
@@ -1727,6 +1756,42 @@ public class ConfigScreen extends Screen {
                 () -> ModConfig.invResyncEnabled, () -> ModConfig.invResyncEnabled = !ModConfig.invResyncEnabled);
         res.slider("Интервал", 40, 600, () -> ModConfig.invResyncDelayTicks, v -> ModConfig.invResyncDelayTicks = v,
                 v -> "Каждые " + (v / 20) + "с", "Период автоматического ресинка инвентаря.");
+
+        c.add("clutch", "Clutch (MLG)", "Авто-MLG при падении: ставит воду (и подбирает обратно), паутину, рыхлый снег или сено.", () -> false,
+                () -> ModConfig.clutchEnabled, () -> ModConfig.clutchEnabled = !ModConfig.clutchEnabled);
+        c.add("choruscontrol", "ChorusControl", "Удерживает телепорт плода хоруса до нажатия Shift.", () -> false,
+                () -> ModConfig.chorusControlEnabled, () -> {
+                    ModConfig.chorusControlEnabled = !ModConfig.chorusControlEnabled;
+                    if (!ModConfig.chorusControlEnabled) UtilityModules.releaseChorus(true);
+                });
+        c.add("avoid", "Avoid", "Не даёт зайти в огонь, костры, магму, кактусы, ягоды и розы визера.", () -> false,
+                () -> ModConfig.avoidEnabled, () -> ModConfig.avoidEnabled = !ModConfig.avoidEnabled);
+        c.add("antilevitation", "AntiLevitation", "Отменяет эффект левитации от шалкеров.", () -> false,
+                () -> ModConfig.antiLevitationEnabled, () -> ModConfig.antiLevitationEnabled = !ModConfig.antiLevitationEnabled);
+        c.add("nopacketkick", "NoPacketKick", "Защита от вылета с сервера при битых или некорректных пакетах.", () -> false,
+                () -> ModConfig.noPacketKickEnabled, () -> ModConfig.noPacketKickEnabled = !ModConfig.noPacketKickEnabled);
+
+        ModuleEntry ar = c.add("autoreconnect", "AutoReconnect", "Автоматически переподключается к последнему серверу после дисконнекта.", () -> false,
+                () -> ModConfig.autoReconnectEnabled, () -> ModConfig.autoReconnectEnabled = !ModConfig.autoReconnectEnabled);
+        ar.slider("Задержка с", 2, 60, () -> ModConfig.autoReconnectDelaySec, v -> ModConfig.autoReconnectDelaySec = v,
+                v -> "Через " + v + "с", "Пауза перед переподключением.");
+
+        c.add("autorespawn", "AutoRespawn", "Мгновенно нажимает «Возродиться» на экране смерти.", () -> false,
+                () -> ModConfig.autoRespawnEnabled, () -> ModConfig.autoRespawnEnabled = !ModConfig.autoRespawnEnabled);
+        c.add("antiafk", "AntiAFK", "Защита от кика за АФК (периодический прыжок и взмах).", () -> false,
+                () -> ModConfig.antiAfkEnabled, () -> ModConfig.antiAfkEnabled = !ModConfig.antiAfkEnabled);
+        c.add("autowalk", "AutoWalk", "Автоматическая ходьба вперёд без удержания W.", () -> false,
+                () -> ModConfig.autoWalkEnabled, () -> ModConfig.autoWalkEnabled = !ModConfig.autoWalkEnabled);
+
+        ModuleEntry ls = c.add("lockslots", "LockSlots", "Запрещает выбрасывать предметы клавишей Q из выбранных слотов хотбара (.lock <1-9>).", () -> false,
+                () -> ModConfig.lockSlotsEnabled, () -> ModConfig.lockSlotsEnabled = !ModConfig.lockSlotsEnabled);
+        for (int sIdx = 0; sIdx < 9; sIdx++) {
+            final int slot = sIdx;
+            ls.toggle("Слот " + (slot + 1),
+                    () -> (ModConfig.lockedSlotsMask & (1 << slot)) != 0,
+                    () -> UtilityModules.toggleSlotLock(slot),
+                    "Заблокировать слот хотбара #" + (slot + 1) + " от выброса (Q).");
+        }
 
         c.add("fastplace", "FastPlace", "Убирает задержку при удержании ПКМ.", () -> false,
                 () -> ModConfig.fastPlaceEnabled, () -> ModConfig.fastPlaceEnabled = !ModConfig.fastPlaceEnabled);

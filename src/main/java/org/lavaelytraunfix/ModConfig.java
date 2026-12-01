@@ -340,6 +340,22 @@ public final class ModConfig {
     public static int playerTracerColorIndex = 0;
 
     public static boolean hudEnabled = false;
+    public static boolean arrayListEnabled = false;
+    public static boolean fullbrightEnabled = false;
+    public static boolean zoomEnabled = false;
+    public static int zoomFactorTenths = 30;
+    public static boolean noRenderEnabled = false;
+    public static boolean noRenderFire = true;
+    public static boolean noRenderWater = true;
+    public static boolean noRenderHurtCam = true;
+    public static boolean noRenderNausea = true;
+    public static boolean noRenderPortal = true;
+    public static boolean noRenderVignette = true;
+    public static boolean noRenderPumpkin = true;
+    public static boolean betterTooltipsEnabled = false;
+    public static boolean tooltipsContainers = true;
+    public static boolean tooltipsEnderChest = true;
+    public static boolean tooltipsExtraInfo = true;
     public static boolean hudSpeedEnabled = true;
     public static boolean hudCoordsEnabled = true;
     public static boolean hudArmorEnabled = true;
@@ -399,6 +415,20 @@ public final class ModConfig {
 
     public static boolean invResyncEnabled = false;
     public static int invResyncDelayTicks = 120;
+
+    // === 4.6.0: Утилиты и Защита ===
+    public static boolean clutchEnabled = false;
+    public static boolean chorusControlEnabled = false;
+    public static boolean avoidEnabled = false;
+    public static boolean antiLevitationEnabled = false;
+    public static boolean noPacketKickEnabled = false;
+    public static boolean autoReconnectEnabled = false;
+    public static int autoReconnectDelaySec = 5;
+    public static boolean autoRespawnEnabled = false;
+    public static boolean antiAfkEnabled = false;
+    public static boolean autoWalkEnabled = false;
+    public static boolean lockSlotsEnabled = false;
+    public static int lockedSlotsMask = 0;
 
     static {
         load();
@@ -615,6 +645,11 @@ public final class ModConfig {
         backtrackEnabled = false;
 
         hudEnabled = false;
+        arrayListEnabled = false;
+        fullbrightEnabled = false;
+        zoomEnabled = false;
+        noRenderEnabled = false;
+        betterTooltipsEnabled = false;
         freeThirdPersonEnabled = false;
         skipFrontThirdPersonEnabled = false;
         playerNamesEnabled = false;
@@ -642,6 +677,16 @@ public final class ModConfig {
         autoToolEnabled = false;
         toolSaverEnabled = false;
         invResyncEnabled = false;
+        clutchEnabled = false;
+        chorusControlEnabled = false;
+        avoidEnabled = false;
+        antiLevitationEnabled = false;
+        noPacketKickEnabled = false;
+        autoReconnectEnabled = false;
+        autoRespawnEnabled = false;
+        antiAfkEnabled = false;
+        autoWalkEnabled = false;
+        lockSlotsEnabled = false;
 
         FreeCameraState.reset();
         KillAura.reset();
@@ -659,6 +704,8 @@ public final class ModConfig {
         HoleSnap.reset();
         TacticalTrap.reset();
         AutoBowRelease.reset();
+        UtilityModules.reset();
+        BetterTooltips.reset();
         PacketRateLimiter.reset();
         AutoEat.reset();
         AutoArmor.reset();
@@ -756,6 +803,11 @@ public final class ModConfig {
         if (autoBowReleaseEnabled) c++;
         if (backtrackEnabled) c++;
         if (hudEnabled) c++;
+        if (arrayListEnabled) c++;
+        if (fullbrightEnabled) c++;
+        if (zoomEnabled) c++;
+        if (noRenderEnabled) c++;
+        if (betterTooltipsEnabled) c++;
         if (freeThirdPersonEnabled) c++;
         if (skipFrontThirdPersonEnabled) c++;
         if (playerNamesEnabled) c++;
@@ -782,6 +834,16 @@ public final class ModConfig {
         if (autoToolEnabled) c++;
         if (toolSaverEnabled) c++;
         if (invResyncEnabled) c++;
+        if (clutchEnabled) c++;
+        if (chorusControlEnabled) c++;
+        if (avoidEnabled) c++;
+        if (antiLevitationEnabled) c++;
+        if (noPacketKickEnabled) c++;
+        if (autoReconnectEnabled) c++;
+        if (autoRespawnEnabled) c++;
+        if (antiAfkEnabled) c++;
+        if (autoWalkEnabled) c++;
+        if (lockSlotsEnabled) c++;
         return c;
     }
 
@@ -1022,6 +1084,22 @@ public final class ModConfig {
         playerTracerColorIndex = clamp(getInt(p, "playerTracerColorIndex", 0), 0, TRACER_COLOR_VALUES.length - 1);
 
         hudEnabled = getBool(p, "hudEnabled", false);
+        arrayListEnabled = getBool(p, "arrayListEnabled", false);
+        fullbrightEnabled = getBool(p, "fullbrightEnabled", false);
+        zoomEnabled = getBool(p, "zoomEnabled", false);
+        zoomFactorTenths = clamp(getInt(p, "zoomFactorTenths", 30), 15, 80);
+        noRenderEnabled = getBool(p, "noRenderEnabled", false);
+        noRenderFire = getBool(p, "noRenderFire", true);
+        noRenderWater = getBool(p, "noRenderWater", true);
+        noRenderHurtCam = getBool(p, "noRenderHurtCam", true);
+        noRenderNausea = getBool(p, "noRenderNausea", true);
+        noRenderPortal = getBool(p, "noRenderPortal", true);
+        noRenderVignette = getBool(p, "noRenderVignette", true);
+        noRenderPumpkin = getBool(p, "noRenderPumpkin", true);
+        betterTooltipsEnabled = getBool(p, "betterTooltipsEnabled", false);
+        tooltipsContainers = getBool(p, "tooltipsContainers", true);
+        tooltipsEnderChest = getBool(p, "tooltipsEnderChest", true);
+        tooltipsExtraInfo = getBool(p, "tooltipsExtraInfo", true);
         hudSpeedEnabled = getBool(p, "hudSpeedEnabled", true);
         hudCoordsEnabled = getBool(p, "hudCoordsEnabled", true);
         hudArmorEnabled = getBool(p, "hudArmorEnabled", true);
@@ -1080,6 +1158,19 @@ public final class ModConfig {
 
         invResyncEnabled = getBool(p, "invResyncEnabled", false);
         invResyncDelayTicks = clamp(getInt(p, "invResyncDelayTicks", 120), 40, 600);
+
+        clutchEnabled = getBool(p, "clutchEnabled", false);
+        chorusControlEnabled = getBool(p, "chorusControlEnabled", false);
+        avoidEnabled = getBool(p, "avoidEnabled", false);
+        antiLevitationEnabled = getBool(p, "antiLevitationEnabled", false);
+        noPacketKickEnabled = getBool(p, "noPacketKickEnabled", false);
+        autoReconnectEnabled = getBool(p, "autoReconnectEnabled", false);
+        autoReconnectDelaySec = clamp(getInt(p, "autoReconnectDelaySec", 5), 2, 60);
+        autoRespawnEnabled = getBool(p, "autoRespawnEnabled", false);
+        antiAfkEnabled = getBool(p, "antiAfkEnabled", false);
+        autoWalkEnabled = getBool(p, "autoWalkEnabled", false);
+        lockSlotsEnabled = getBool(p, "lockSlotsEnabled", false);
+        lockedSlotsMask = getInt(p, "lockedSlotsMask", 0);
 
         if (antiMovedWronglyEnabled) enforceAntiMovedWrongly();
     }
@@ -1318,6 +1409,22 @@ public final class ModConfig {
         setInt(p, "playerTracerColorIndex", playerTracerColorIndex);
 
         setBool(p, "hudEnabled", hudEnabled);
+        setBool(p, "arrayListEnabled", arrayListEnabled);
+        setBool(p, "fullbrightEnabled", fullbrightEnabled);
+        setBool(p, "zoomEnabled", zoomEnabled);
+        setInt(p, "zoomFactorTenths", zoomFactorTenths);
+        setBool(p, "noRenderEnabled", noRenderEnabled);
+        setBool(p, "noRenderFire", noRenderFire);
+        setBool(p, "noRenderWater", noRenderWater);
+        setBool(p, "noRenderHurtCam", noRenderHurtCam);
+        setBool(p, "noRenderNausea", noRenderNausea);
+        setBool(p, "noRenderPortal", noRenderPortal);
+        setBool(p, "noRenderVignette", noRenderVignette);
+        setBool(p, "noRenderPumpkin", noRenderPumpkin);
+        setBool(p, "betterTooltipsEnabled", betterTooltipsEnabled);
+        setBool(p, "tooltipsContainers", tooltipsContainers);
+        setBool(p, "tooltipsEnderChest", tooltipsEnderChest);
+        setBool(p, "tooltipsExtraInfo", tooltipsExtraInfo);
         setBool(p, "hudSpeedEnabled", hudSpeedEnabled);
         setBool(p, "hudCoordsEnabled", hudCoordsEnabled);
         setBool(p, "hudArmorEnabled", hudArmorEnabled);
@@ -1376,6 +1483,19 @@ public final class ModConfig {
 
         setBool(p, "invResyncEnabled", invResyncEnabled);
         setInt(p, "invResyncDelayTicks", invResyncDelayTicks);
+
+        setBool(p, "clutchEnabled", clutchEnabled);
+        setBool(p, "chorusControlEnabled", chorusControlEnabled);
+        setBool(p, "avoidEnabled", avoidEnabled);
+        setBool(p, "antiLevitationEnabled", antiLevitationEnabled);
+        setBool(p, "noPacketKickEnabled", noPacketKickEnabled);
+        setBool(p, "autoReconnectEnabled", autoReconnectEnabled);
+        setInt(p, "autoReconnectDelaySec", autoReconnectDelaySec);
+        setBool(p, "autoRespawnEnabled", autoRespawnEnabled);
+        setBool(p, "antiAfkEnabled", antiAfkEnabled);
+        setBool(p, "autoWalkEnabled", autoWalkEnabled);
+        setBool(p, "lockSlotsEnabled", lockSlotsEnabled);
+        setInt(p, "lockedSlotsMask", lockedSlotsMask);
 
     }
 
@@ -1441,7 +1561,7 @@ public final class ModConfig {
         try {
             Files.createDirectories(CONFIG_PATH.getParent());
             try (OutputStream out = Files.newOutputStream(CONFIG_PATH)) {
-                p.store(out, "VVVariousTweaks 4.5.0 Config");
+                p.store(out, "VVVariousTweaks 4.6.0 Config");
             }
         } catch (IOException ignored) {
         }

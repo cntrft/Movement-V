@@ -11,6 +11,7 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 
+import org.lavaelytraunfix.core.BindManager;
 import org.lavaelytraunfix.core.TickManager;
 
 import java.lang.reflect.Constructor;
@@ -130,7 +131,7 @@ public final class HudRenderer {
     }
 
     public static void render(Object graphics) {
-        if (!ModConfig.hudEnabled && !BlinkState.active && !AirFreezeState.active && !BedrockBreaker.isActive() && !AutoXP.isActiveNow()) {
+        if (!ModConfig.hudEnabled && !ModConfig.arrayListEnabled && !BlinkState.active && !AirFreezeState.active && !BedrockBreaker.isActive() && !AutoXP.isActiveNow()) {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
@@ -147,39 +148,38 @@ public final class HudRenderer {
             return;
         }
 
-        List<String> lines = buildHudLines(player);
-        if (lines.isEmpty()) {
-            return;
-        }
-
         Font font = mc.font;
-        int maxW = 0;
-        for (String line : lines) {
-            int w = font.width(line);
-            if (w > maxW) {
-                maxW = w;
+        List<String> lines = buildHudLines(player);
+        if (!lines.isEmpty()) {
+            int maxW = 0;
+            for (String line : lines) {
+                int w = font.width(line);
+                if (w > maxW) maxW = w;
+            }
+            int x = 6;
+            int y = 6;
+            int pad = 3;
+            int lineH = 10;
+            int boxW = maxW + pad * 2 + 2;
+            int boxH = lines.size() * lineH + pad * 2 - 1;
+
+            try {
+                if (fillMethod != null) {
+                    fillMethod.invoke(graphics, x, y, x + boxW, y + boxH, 0x88000000);
+                    fillMethod.invoke(graphics, x, y, x + 2, y + boxH, ModConfig.getGuiAccentArgb());
+                }
+                int ty = y + pad;
+                for (String line : lines) {
+                    drawLine(graphics, font, line, x + pad + 2, ty);
+                    ty += lineH;
+                }
+                lastNativeRenderNs = System.nanoTime();
+            } catch (Throwable ignored) {
             }
         }
 
-        int x = 6;
-        int y = 6;
-        int pad = 3;
-        int lineH = 10;
-        int boxW = maxW + pad * 2 + 2;
-        int boxH = lines.size() * lineH + pad * 2 - 1;
-
-        try {
-            if (fillMethod != null) {
-                fillMethod.invoke(graphics, x, y, x + boxW, y + boxH, 0x88000000);
-                fillMethod.invoke(graphics, x, y, x + 2, y + boxH, 0xFF55FFFF);
-            }
-            int ty = y + pad;
-            for (String line : lines) {
-                drawLine(graphics, font, line, x + pad + 2, ty);
-                ty += lineH;
-            }
-            lastNativeRenderNs = System.nanoTime();
-        } catch (Throwable ignored) {
+        if (ModConfig.arrayListEnabled) {
+            renderArrayList(graphics, mc, font);
         }
     }
 
@@ -365,6 +365,38 @@ public final class HudRenderer {
         }
         PlayerInfo info = player.connection.getPlayerInfo(player.getUUID());
         return info != null ? info.getLatency() : -1;
+    }
+
+    private static void renderArrayList(Object graphics, Minecraft mc, Font font) {
+        List<String> active = new ArrayList<>();
+        for (BindManager.ModuleBind mb : BindManager.getAllModules()) {
+            if (!mb.oneShot && !mb.blocked.getAsBoolean() && mb.state.getAsBoolean()) {
+                active.add(mb.displayName);
+            }
+        }
+        if (active.isEmpty()) return;
+        active.sort((a, b) -> Integer.compare(font.width(b), font.width(a)));
+
+        int screenW = mc.getWindow().getGuiScaledWidth();
+        int accent = ModConfig.getGuiAccentArgb();
+        int y = 6;
+        int lineH = 11;
+        int maxShown = Math.min(active.size(), 24);
+        try {
+            for (int i = 0; i < maxShown; i++) {
+                String name = active.get(i);
+                int w = font.width(name);
+                int x = screenW - w - 9;
+                if (fillMethod != null) {
+                    fillMethod.invoke(graphics, x - 3, y - 1, screenW - 4, y + lineH - 1, 0x99161520);
+                    fillMethod.invoke(graphics, screenW - 4, y - 1, screenW - 2, y + lineH - 1, accent);
+                }
+                drawLine(graphics, font, name, x, y + 1);
+                y += lineH;
+            }
+            lastNativeRenderNs = System.nanoTime();
+        } catch (Throwable ignored) {
+        }
     }
 
     private static String toRoman(int n) {

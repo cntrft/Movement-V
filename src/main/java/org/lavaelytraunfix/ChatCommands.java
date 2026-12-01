@@ -30,7 +30,7 @@ public final class ChatCommands {
             ".aura", ".ca", ".surround", ".blocker", ".am", ".sm", ".trigger", ".ks",
             ".spear", ".anchor", ".holesnap", ".windhop", ".rocket",
             ".bt", ".snaptap", ".xp", ".resync", ".tps", ".pops",
-            ".blink", ".freeze", ".bb", ".phase", ".vclip", ".hclip", ".speed"
+            ".blink", ".freeze", ".bb", ".phase", ".vclip", ".hclip", ".speed", ".lock", ".zoom", ".fb"
     };
 
     private ChatCommands() {}
@@ -240,6 +240,43 @@ public final class ChatCommands {
 
             case ".rocket", ".rocketextender" -> {
                 RocketExtender.toggle();
+                return true;
+            }
+
+            case ".zoom" -> {
+                ModConfig.zoomEnabled = !ModConfig.zoomEnabled;
+                ModConfig.save();
+                feedback("Zoom: " + (ModConfig.zoomEnabled ? "§aВКЛ" : "§7ВЫКЛ"));
+                return true;
+            }
+
+            case ".fb", ".fullbright" -> {
+                ModConfig.fullbrightEnabled = !ModConfig.fullbrightEnabled;
+                ModConfig.save();
+                feedback("Fullbright: " + (ModConfig.fullbrightEnabled ? "§aВКЛ" : "§7ВЫКЛ"));
+                return true;
+            }
+
+            case ".lock" -> {
+                if (parts.length < 2) {
+                    int cur = player.getInventory().getSelectedSlot();
+                    ModConfig.lockSlotsEnabled = true;
+                    UtilityModules.toggleSlotLock(cur);
+                    feedback("Слот " + (cur + 1) + ": " + (UtilityModules.isSlotLocked(cur) ? "§aзаблокирован" : "§7разблокирован"));
+                    return true;
+                }
+                try {
+                    int s = Integer.parseInt(parts[1]) - 1;
+                    if (s >= 0 && s <= 8) {
+                        ModConfig.lockSlotsEnabled = true;
+                        UtilityModules.toggleSlotLock(s);
+                        feedback("Слот " + (s + 1) + ": " + (UtilityModules.isSlotLocked(s) ? "§aзаблокирован" : "§7разблокирован"));
+                    } else {
+                        feedback("Укажите слот от 1 до 9.");
+                    }
+                } catch (NumberFormatException e) {
+                    feedback("Использование: .lock [1-9]");
+                }
                 return true;
             }
 

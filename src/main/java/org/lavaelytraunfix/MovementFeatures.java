@@ -108,6 +108,7 @@ public final class MovementFeatures {
         HoleSnap.reset();
         TacticalTrap.reset();
         AutoBowRelease.reset();
+        UtilityModules.reset();
         PacketRateLimiter.reset();
         AutoEat.reset();
         GhostBlockFixer.reset();
@@ -563,6 +564,7 @@ public final class MovementFeatures {
         KeepSprint.onPostTick(player);
         Backtrack.tick(player);
         GrimModules.tick(player);
+        UtilityModules.tick(player);
         // 3. Финальный тик единого менеджера ротаций: приоритеты, GCD, плавный шаг
         RotationManager.tick(player);
 
