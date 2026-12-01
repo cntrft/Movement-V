@@ -2,6 +2,7 @@ package org.lavaelytraunfix;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
+import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.tags.ItemTags;
@@ -23,6 +24,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.ShulkerBullet;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.AttackRange;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.lavaelytraunfix.core.PostRotationExecutor;
@@ -37,15 +39,20 @@ import java.util.Comparator;
 import java.util.List;
 
 /**
- * KillAura 4.7.2 (Meteor 26.3 + LiquidBounce 26.3 + Epsilon):
- * - ScanRange (+1.8 бл. предварительный захват в Silent/Hold — первый удар проходит без задержки на тик 0)
- * - Пре-тиковая компенсация собственного движения (predictSelfEyePos) + безопасный Post-Travel (pitch) под MoveFix
- * - Lead Aim жёстко зажат внутри shrinkBox(realBox, 0.05) — прицел никогда не выходит за реальный хитбокс
- * - Строгий Raycast по реальному хитбоксу без overshoot, динамический пре-поворот, 26.3 PiercingWeapon
+ * KillAura 4.7.3 (Meteor 26.3 + LiquidBounce 26.3 + CheatUtils 26.3):
+ * - ScanRange отключён при активном MoveFix в режиме Silent (+ 1-тиковый поворот без удержания),
+ *   что полностью убирает уводы/«плавание» движения игрока к мобам при беге
+ * - Атака без поворота (Поворот: Выкл) перенесена на PostRotationExecutor после sendPosition()
+ *   — сервер всегда получает актуальную позицию игрока ДО пакета удара
+ * - Нативная проверка player.cannotAttackWithItem(stack, 0) + корректный пред-свап для auraSwapMode=2
+ *   и проверка AttackRange для копья (PIERCING_WEAPON)
+ * - Учёт движения цели на границе дистанции (компенсация интерполяции и пинга) + строгий reach
+ *   всегда от реальной высоты глаз (StanceAbuse не завышает дистанцию удара)
  */
 public final class KillAura {
     public static final String ROT_OWNER = "KillAura";
     private static final double SCAN_RANGE_BONUS = 1.8;
+    private static final double VANILLA_SERVER_HARD_CAP = 5.95;
 
     public static Entity currentTarget = null;
     private static int ticksSinceAttack = 100;
@@ -156,9 +163,10 @@ public final class KillAura {
 
         List<Candidate> targets = findBestTargets(player, range, wallRange, maxTargets);
         if (targets.isEmpty()) {
-            // ScanRange (+1.8 бл.): заранее доводим прицел на сближении, чтобы первый удар прошёл без задержки
+            // ScanRange (+1.8 бл.): ОТКЛЮЧЁН в Silent при активном MoveFix, чтобы не уводить движение игрока к мобам
             boolean allowScan = (rotMode == 1)
-                    || (rotMode == 0 && currentCharge >= Math.max(0.0F, requiredCharge - 0.30F));
+                    || (rotMode == 0 && !ModConfig.moveFixEnabled
+                    && currentCharge >= Math.max(0.0F, requiredCharge - 0.30F));
             if (allowScan) {
                 double scanRange = range + SCAN_RANGE_BONUS;
                 List<Candidate> scanTargets = findBestTargets(player, scanRange, 0.0, 1);
@@ -177,8 +185,24 @@ public final class KillAura {
         Candidate primary = targets.get(0);
         currentTarget = primary.entity;
 
+        // Режим «Оружие: Обычный» (auraSwapMode == 2): переключаем слот ДО проверки заряда,
+        // чтобы не бить мечом с обнулённым серверным кулдауном в тик смены слота.
+        if (ModConfig.auraSwapMode == 2 && !SlotManager.isLocked()) {
+            int weaponSlot = findBestWeaponSlot(player);
+            if (weaponSlot != -1 && weaponSlot != player.getInventory().getSelectedSlot()) {
+                SlotManager.selectNormal(player, ROT_OWNER, weaponSlot);
+                lastTrackedSlot = weaponSlot;
+                ticksSinceAttack = 0;
+                held = player.getMainHandItem();
+                baseDelayTicks = Math.max(1.0F, player.getCurrentItemAttackStrengthDelay());
+                currentCharge = 0.0F;
+            }
+        }
+
         boolean skipCooldown = primary.entity instanceof ShulkerBullet;
-        boolean chargeReady = skipCooldown || currentCharge >= requiredCharge;
+        boolean itemAllowsAttack = (ModConfig.auraSwapMode == 3)
+                || !player.cannotAttackWithItem(held, 0);
+        boolean chargeReady = skipCooldown || (itemAllowsAttack && currentCharge >= requiredCharge);
 
         // Smart Crits: если игрок в прыжке и ещё набирает высоту — ждём до 6 тиков до спада для крита
         boolean waitingSmartCrit = false;
@@ -207,17 +231,22 @@ public final class KillAura {
         float rawYaw = RotationManager.getYawTo(predEye, primary.aimPoint);
         float rawPitch = RotationManager.getPitchTo(predEye, primary.aimPoint);
 
-        // Динамическое окно пре-поворота для Silent
+        // В Silent при активном MoveFix без гуманизации поворачиваемся строго на 1 тик удара (не держим MoveFix на бегу)
+        boolean silentSingleTickMoveFix = (rotMode == 0 && ModConfig.moveFixEnabled && !ModConfig.rotHumanizeEnabled);
         boolean silentPreRotate = false;
         if (rotMode == 0) {
-            float baseYaw = RotationManager.isRotating() ? RotationManager.getLastSentYaw() : player.getYRot();
-            float basePitch = RotationManager.isRotating() ? RotationManager.getLastSentPitch() : player.getXRot();
-            float yawNeed = Math.abs(Mth.wrapDegrees(rawYaw - baseYaw));
-            float pitchNeed = Math.abs(rawPitch - basePitch);
-            float maxStep = Math.max(12.0F, RotationManager.getEffectiveMaxStep());
-            int ticksToTurn = (int) Math.ceil(Math.max(yawNeed, pitchNeed) / maxStep);
-            float ticksUntilReady = Math.max(0.0F, (requiredCharge - currentCharge) * baseDelayTicks);
-            silentPreRotate = skipCooldown || willAttackThisTick || ticksUntilReady <= Math.max(1, ticksToTurn);
+            if (silentSingleTickMoveFix) {
+                silentPreRotate = willAttackThisTick;
+            } else {
+                float baseYaw = RotationManager.isRotating() ? RotationManager.getLastSentYaw() : player.getYRot();
+                float basePitch = RotationManager.isRotating() ? RotationManager.getLastSentPitch() : player.getXRot();
+                float yawNeed = Math.abs(Mth.wrapDegrees(rawYaw - baseYaw));
+                float pitchNeed = Math.abs(rawPitch - basePitch);
+                float maxStep = Math.max(12.0F, RotationManager.getEffectiveMaxStep());
+                int ticksToTurn = (int) Math.ceil(Math.max(yawNeed, pitchNeed) / maxStep);
+                float ticksUntilReady = Math.max(0.0F, (requiredCharge - currentCharge) * baseDelayTicks);
+                silentPreRotate = skipCooldown || willAttackThisTick || ticksUntilReady <= Math.max(1, ticksToTurn);
+            }
         }
 
         boolean readyToRotate = switch (rotMode) {
@@ -232,9 +261,9 @@ public final class KillAura {
         final double attackWallRange = wallRange;
 
         if (readyToRotate) {
-            int hold = (rotMode == 1) ? 4 : (rotMode == 3 ? 1 : 2);
+            int hold = (rotMode == 1) ? 4 : ((rotMode == 3 || silentSingleTickMoveFix) ? 1 : 2);
             requestAimRotation(player, primaryEntity, primary.aimPoint, attackRange, attackWallRange, hold);
-        } else if (rotMode == 3) {
+        } else if (rotMode == 3 || silentSingleTickMoveFix) {
             RotationManager.clearOwner(ROT_OWNER);
         }
 
@@ -247,12 +276,10 @@ public final class KillAura {
             attackList.add(c.entity);
         }
 
-        if (rotMode == 2) {
-            executeMultiAttack(player, mc.gameMode, attackList, attackRange, attackWallRange);
-            return;
-        }
+        final boolean requireServerRaycast = (rotMode != 2);
 
-        // PostRotationExecutor: атакуем в ЭТОМ же тике сразу ПОСЛЕ отправки пакета с точным углом
+        // PostRotationExecutor: атакуем (в том числе при Поворот: Выкл!) ПОСЛЕ sendPosition(),
+        // чтобы сервер уже получил актуальные координаты игрока и (если включено) поворот.
         PostRotationExecutor.schedulePriority(() -> {
             Minecraft m = Minecraft.getInstance();
             LocalPlayer lp = m.player;
@@ -263,10 +290,15 @@ public final class KillAura {
             if (!primaryEntity.isAlive() || primaryEntity.isRemoved()) {
                 return;
             }
-            Vec3 postEye = getBestEyePos(lp, primaryEntity);
-            // Строгий Raycast по РЕАЛЬНОМУ хитбоксу главной цели (никаких взмахов в пустоту)
-            if (!RotationManager.isServerAimedAtEntity(lp, postEye, primaryEntity, attackRange, attackWallRange)) {
+            Vec3 realEye = lp.getEyePosition();
+            if (!isWithinSafeReach(lp, realEye, primaryEntity, attackRange)) {
                 return;
+            }
+            if (requireServerRaycast) {
+                Vec3 aimEye = getBestEyePos(lp, primaryEntity);
+                if (!RotationManager.isServerAimedAtEntity(lp, aimEye, primaryEntity, attackRange, attackWallRange)) {
+                    return;
+                }
             }
             executeMultiAttack(lp, gm, attackList, attackRange, attackWallRange);
         });
@@ -337,33 +369,47 @@ public final class KillAura {
                 if (axeSlot != -1) {
                     acquiredSilent = SlotManager.acquireSilent(player, ROT_OWNER, axeSlot);
                 }
-            } else if (ModConfig.auraSwapMode == 2 || ModConfig.auraSwapMode == 3) {
+            } else if (ModConfig.auraSwapMode == 3) {
                 int weaponSlot = findBestWeaponSlot(player);
                 if (weaponSlot != -1) {
-                    if (ModConfig.auraSwapMode == 3) {
-                        acquiredSilent = SlotManager.acquireSilent(player, ROT_OWNER, weaponSlot);
-                    } else {
-                        SlotManager.selectNormal(player, ROT_OWNER, weaponSlot);
-                    }
+                    acquiredSilent = SlotManager.acquireSilent(player, ROT_OWNER, weaponSlot);
                 }
             }
 
             ItemStack activeWeapon = player.getMainHandItem();
+            boolean firstIsShulkerBullet = targets.get(0) instanceof ShulkerBullet;
+            if (!firstIsShulkerBullet && player.cannotAttackWithItem(activeWeapon, 0)) {
+                return;
+            }
+
             var piercingWeapon = activeWeapon.get(DataComponents.PIERCING_WEAPON);
             boolean hitAny = false;
 
             if (piercingWeapon != null && !player.isSpectator()) {
-                // Нативная 26.3 атака для копья (DataComponents.PIERCING_WEAPON)
-                gm.piercingAttack(activeWeapon.getAttackAnimation(), piercingWeapon);
-                hitAny = true;
+                // Для копья (26.3 DataComponents.PIERCING_WEAPON) проверяем реальный AttackRange копья
+                Entity primary = targets.get(0);
+                boolean spearInRange = true;
+                try {
+                    AttackRange ar = player.getAttackRangeWith(activeWeapon);
+                    double maxR = ar.effectiveMaxRange(player);
+                    double minR = ar.effectiveMinRange(player);
+                    Vec3 realEye = player.getEyePosition();
+                    double d = realEye.distanceTo(RotationManager.clampPointToBox(realEye, primary.getBoundingBox()));
+                    spearInRange = d <= maxR && d >= minR;
+                } catch (Throwable ignored) {
+                }
+                if (spearInRange) {
+                    gm.piercingAttack(activeWeapon.getAttackAnimation(), piercingWeapon);
+                    hitAny = true;
+                }
             } else {
+                Vec3 realEye = player.getEyePosition();
                 for (Entity target : targets) {
                     if (target == null || !target.isAlive() || target.isRemoved()) continue;
-                    Vec3 eye = getBestEyePos(player, target);
-                    Vec3 closest = RotationManager.clampPointToBox(eye, target.getBoundingBox());
-                    if (eye.distanceTo(closest) > range) continue;
-                    if (wallRange <= 0.0 && !RotationManager.canSeePoint(player, eye, closest)
-                            && RotationManager.findBestAimPoint(player, eye, target.getBoundingBox(), range, 0.0) == null) {
+                    if (!isWithinSafeReach(player, realEye, target, range)) continue;
+                    Vec3 closest = RotationManager.clampPointToBox(realEye, target.getBoundingBox());
+                    if (wallRange <= 0.0 && !RotationManager.canSeePoint(player, realEye, closest)
+                            && RotationManager.findBestAimPoint(player, realEye, target.getBoundingBox(), range, 0.0) == null) {
                         continue;
                     }
                     gm.attack(player, target);
@@ -389,9 +435,72 @@ public final class KillAura {
     }
 
     /**
+     * Точная проверка досягаемости цели на сервере с учётом движения моба и сетевой задержки:
+     * 1. Всегда считает от РЕАЛЬНОЙ высоты глаз player.getEyePosition() (StanceAbuse не раздувает reach).
+     * 2. Если моб движется от игрока / по касательной, прогнозирует его смещение за время прихода пакета
+     *    (2–3 тика в зависимости от пинга), отсекая холостые взмахи на границе дистанции.
+     * 3. Вблизи жёсткого потолка сервера 6.0 бл. (range >= 5.5) требует запас по внутреннему ядру хитбокса
+     *    и строгое < 5.95, чтобы 3-тиковая клиентская интерполяция не давала промахов при входе моба в радиус.
+     */
+    private static boolean isWithinSafeReach(LocalPlayer player, Vec3 realEye, Entity target, double range) {
+        AABB realBox = target.getBoundingBox();
+        double curDist = realEye.distanceTo(RotationManager.clampPointToBox(realEye, realBox));
+        double effectiveCap = range >= 5.95 ? VANILLA_SERVER_HARD_CAP : range;
+        if (curDist >= effectiveCap) {
+            return false;
+        }
+
+        double vx = target.getX() - target.xo;
+        double vy = target.getY() - target.yo;
+        double vz = target.getZ() - target.zo;
+        double velSq = vx * vx + vy * vy + vz * vz;
+
+        if (velSq > 1.0e-5) {
+            double leadTicks = 2.0;
+            if (player.connection != null) {
+                PlayerInfo info = player.connection.getPlayerInfo(player.getUUID());
+                if (info != null && info.getLatency() > 75) {
+                    leadTicks = Math.min(3.5, 1.5 + info.getLatency() / 55.0);
+                }
+            }
+            AABB futureBox = realBox.move(
+                    Mth.clamp(vx * leadTicks, -0.85, 0.85),
+                    Mth.clamp(vy * Math.min(1.5, leadTicks), -0.50, 0.50),
+                    Mth.clamp(vz * leadTicks, -0.85, 0.85)
+            );
+            double futureDist = realEye.distanceTo(RotationManager.clampPointToBox(realEye, futureBox));
+            if (futureDist > curDist && futureDist >= effectiveCap) {
+                return false;
+            }
+        }
+
+        // Защита от 3-тиковой интерполяции у жёсткого серверного потолка 6.0 бл. (Folia / Vanilla)
+        if (range >= 5.4 && curDist > 5.35) {
+            AABB innerBox = RotationManager.shrinkBox(realBox, 0.14);
+            double innerDist = realEye.distanceTo(RotationManager.clampPointToBox(realEye, innerBox));
+            if (innerDist >= VANILLA_SERVER_HARD_CAP) {
+                return false;
+            }
+            // Если моб активно движется на самой границе потолка 6.0 — учитываем 1 тик лага интерполяции
+            if (velSq > 1.0e-4) {
+                AABB lagBox = realBox.move(
+                        Mth.clamp(-vx * 1.5, -0.45, 0.45),
+                        Mth.clamp(-vy, -0.35, 0.35),
+                        Mth.clamp(-vz * 1.5, -0.45, 0.45)
+                );
+                double lagDist = realEye.distanceTo(RotationManager.clampPointToBox(realEye, lagBox));
+                if (lagDist >= VANILLA_SERVER_HARD_CAP) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    /**
      * Выбирает точку наведения: проверяет реальный хитбокс на reach и видимость,
-     * а при включённом Lead Aim смещает точку строго ВНУТРИ shrinkBox(realBox, 0.05) —
-     * прицел никогда не выйдет за реальный хитбокс даже при резкой остановке цели.
+     * а при включённом Lead Aim смещает точку строго ВНУТРИ shrinkBox(realBox, 0.05).
      */
     private static Vec3 computeAimPointForEntity(
             LocalPlayer player, Vec3 eye, Entity target, double range, double wallRange
@@ -425,34 +534,35 @@ public final class KillAura {
         List<Candidate> list = new ArrayList<>();
         AABB searchBox = player.getBoundingBox().inflate(range + 1.5);
         int fov = ModConfig.clamp(ModConfig.auraFov, 30, 360);
+        Vec3 realEye = player.getEyePosition();
 
         for (Entity e : player.level().getEntities(player, searchBox,
                 ent -> ent != null && ent.isAlive() && !ent.isSpectator())) {
             if (!isAllowedTarget(player, e)) {
                 continue;
             }
-            Vec3 eye = getBestEyePos(player, e);
-            AABB realBox = e.getBoundingBox();
-            // Строгий фильтр дистанции строго по РЕАЛЬНОМУ хитбоксу
-            if (eye.distanceTo(RotationManager.clampPointToBox(eye, realBox)) > range) {
+            // Строгий фильтр дистанции всегда от РЕАЛЬНОЙ высоты глаз + учёт движения моба на границе
+            if (!isWithinSafeReach(player, realEye, e, range)) {
                 continue;
             }
 
-            Vec3 aimPoint = computeAimPointForEntity(player, eye, e, range, wallRange);
+            Vec3 aimEye = getBestEyePos(player, e);
+            AABB realBox = e.getBoundingBox();
+            Vec3 aimPoint = computeAimPointForEntity(player, aimEye, e, range + 0.15, wallRange);
             if (aimPoint == null) {
                 continue;
             }
 
-            if (fov < 360 && !RotationManager.isWithinFov(player, eye, aimPoint, fov)) {
+            if (fov < 360 && !RotationManager.isWithinFov(player, realEye, aimPoint, fov)) {
                 continue;
             }
 
-            double dSq = eye.distanceToSqr(aimPoint);
+            double dSq = realEye.distanceToSqr(aimPoint);
             double score = switch (ModConfig.auraSortMode) {
                 case 1 -> (e instanceof LivingEntity le) ? (le.getHealth() + le.getAbsorptionAmount()) : 0.0;
                 case 2 -> {
-                    float yawDiff = Math.abs(Mth.wrapDegrees(RotationManager.getYawTo(eye, aimPoint) - player.getYRot()));
-                    float pitchDiff = Math.abs(RotationManager.getPitchTo(eye, aimPoint) - player.getXRot());
+                    float yawDiff = Math.abs(Mth.wrapDegrees(RotationManager.getYawTo(realEye, aimPoint) - player.getYRot()));
+                    float pitchDiff = Math.abs(RotationManager.getPitchTo(realEye, aimPoint) - player.getXRot());
                     yield yawDiff + pitchDiff;
                 }
                 default -> Math.sqrt(dSq);
@@ -462,7 +572,7 @@ public final class KillAura {
                 score -= (ModConfig.auraSortMode == 2 ? 6.0 : 0.35);
             }
 
-            list.add(new Candidate(e, eye, realBox, aimPoint, score));
+            list.add(new Candidate(e, aimEye, realBox, aimPoint, score));
         }
 
         if (list.size() > 1) {
