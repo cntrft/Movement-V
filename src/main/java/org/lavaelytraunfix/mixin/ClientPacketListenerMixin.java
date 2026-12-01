@@ -18,8 +18,10 @@ import org.lavaelytraunfix.ChatCommands;
 import org.lavaelytraunfix.CrystalAura;
 import org.lavaelytraunfix.GrimModules;
 import org.lavaelytraunfix.ModConfig;
+import org.lavaelytraunfix.RocketExtender;
 import org.lavaelytraunfix.SpeedMine;
 import org.lavaelytraunfix.Surround;
+import org.lavaelytraunfix.TacticalTrap;
 import org.lavaelytraunfix.core.SetbackTracker;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
@@ -63,6 +65,8 @@ public abstract class ClientPacketListenerMixin {
         Minecraft mc = Minecraft.getInstance();
         if (mc.isSameThread()) {
             CrystalAura.onEntitySpawn(packet);
+            RocketExtender.onEntitySpawn(packet);
+            TacticalTrap.onEntitySpawn(packet);
         }
     }
 

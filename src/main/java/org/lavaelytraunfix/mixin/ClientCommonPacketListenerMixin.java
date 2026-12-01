@@ -18,6 +18,7 @@ import org.lavaelytraunfix.GrimModules;
 import org.lavaelytraunfix.LavaSpoofState;
 import org.lavaelytraunfix.ModConfig;
 import org.lavaelytraunfix.MovementFeatures;
+import org.lavaelytraunfix.RocketExtender;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -51,6 +52,8 @@ public abstract class ClientCommonPacketListenerMixin {
             ci.cancel();
             return;
         }
+
+        RocketExtender.onOutgoingPacket(packet);
 
         if (PacketRateLimiter.shouldCancelPacket(packet)) {
             ci.cancel();

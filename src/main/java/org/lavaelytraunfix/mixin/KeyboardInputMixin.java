@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.KeyboardInput;
 import net.minecraft.world.entity.player.Input;
+import org.lavaelytraunfix.AutoWindCharge;
 import org.lavaelytraunfix.GrimModules;
 import org.lavaelytraunfix.SnapTap;
 import org.lavaelytraunfix.core.SprintController;
@@ -24,7 +25,12 @@ public abstract class KeyboardInputMixin {
         if (res != null) {
             boolean forceJump = GrimModules.consumeGrimNoFallJump()
                     || GrimModules.consumeJumpReset(Minecraft.getInstance().player);
-            if (forceJump && !res.jump()) {
+            if (AutoWindCharge.shouldHoldJump() && res.jump()) {
+                res = new Input(
+                        res.forward(), res.backward(), res.left(), res.right(),
+                        false, res.shift(), res.sprint()
+                );
+            } else if (forceJump && !res.jump()) {
                 res = new Input(
                         res.forward(), res.backward(), res.left(), res.right(),
                         true, res.shift(), res.sprint()

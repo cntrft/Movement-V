@@ -10,6 +10,7 @@ import net.minecraft.server.RunningOnDifferentThreadException;
 import org.lavaelytraunfix.Backtrack;
 import org.lavaelytraunfix.GrimModules;
 import org.lavaelytraunfix.ModConfig;
+import org.lavaelytraunfix.RocketExtender;
 import org.lavaelytraunfix.core.IncomingPacketQueue;
 import org.lavaelytraunfix.core.TickManager;
 import org.lavaelytraunfix.core.TotemPopManager;
@@ -41,6 +42,7 @@ public abstract class ConnectionMixin {
 
         if (!GrimModules.isVelocity2371Active()
                 && !ModConfig.backtrackEnabled
+                && !RocketExtender.isExtending()
                 && IncomingPacketQueue.isEmpty()) {
             if (packet instanceof ClientboundBundlePacket bundle) {
                 for (Packet<?> sub : bundle.subPackets()) {
@@ -62,6 +64,12 @@ public abstract class ConnectionMixin {
                 } catch (RunningOnDifferentThreadException ignored) {
                 }
             }
+            return;
+        }
+
+        // 0. RocketExtender: удержание ClientboundPingPacket при активной ракете
+        if (RocketExtender.onIncomingPacket(packet)) {
+            ci.cancel();
             return;
         }
 

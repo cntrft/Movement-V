@@ -7,12 +7,26 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.projectile.FireworkRocketEntity;
 import net.minecraft.world.phys.Vec3;
 import org.lavaelytraunfix.ModConfig;
+import org.lavaelytraunfix.RocketExtender;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.At;
 
 @Mixin(FireworkRocketEntity.class)
 public abstract class FireworkRocketEntityMixin {
+
+    @Shadow
+    private int life;
+
+    @Inject(method = "tick", at = @At("HEAD"), require = 0)
+    private void extendTrackedRocketLife(CallbackInfo ci) {
+        if (RocketExtender.isTrackedRocket((FireworkRocketEntity) (Object) this)) {
+            this.life = 0;
+        }
+    }
 
     @WrapOperation(
             method = "tick",

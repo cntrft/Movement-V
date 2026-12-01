@@ -3,6 +3,7 @@ package org.lavaelytraunfix.mixin;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
+import org.lavaelytraunfix.ElytraRecast;
 import org.lavaelytraunfix.LavaSpoofState;
 import org.lavaelytraunfix.ModConfig;
 import org.lavaelytraunfix.MovementFeatures;
@@ -27,6 +28,8 @@ public abstract class LivingEntityMixin {
     private float mv$savedTravelYaw = Float.NaN;
     @Unique
     private float mv$savedJumpYaw = Float.NaN;
+    @Unique
+    private boolean mv$prevFallFlying = false;
 
     @Inject(method = "aiStep", at = @At("HEAD"))
     private void disableJumpDelay(CallbackInfo ci) {
@@ -35,6 +38,21 @@ public abstract class LivingEntityMixin {
                 && (ModConfig.noJumpDelayEnabled || MovementFeatures.isElytraBouncing(player))) {
             this.noJumpDelay = 0;
         }
+    }
+
+    @Inject(method = "aiStep", at = @At("TAIL"), require = 0)
+    private void onAiStepElytraRecast(CallbackInfo ci) {
+        if (!((Object) this instanceof LocalPlayer player)) {
+            return;
+        }
+        boolean flying = player.isFallFlying();
+        if (ModConfig.elytraRecastEnabled && this.mv$prevFallFlying && !flying) {
+            if (ElytraRecast.recast(player)) {
+                this.noJumpDelay = 0;
+                flying = true;
+            }
+        }
+        this.mv$prevFallFlying = flying;
     }
 
     @Inject(method = "jumpFromGround", at = @At("HEAD"))

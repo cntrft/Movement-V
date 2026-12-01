@@ -168,9 +168,21 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
 
         Backtrack.onAttack(livingTarget);
 
-        // 1. Silent Swap через SlotManager (не конфликтует с KillAura / CrystalAura)
+        // 1. Silent Swap через SlotManager (включая AutoMace при пикировании с элитр или падении)
         int currentSlot = localPlayer.getInventory().getSelectedSlot();
         int swapSlot = chooseSilentSwapSlot(localPlayer, livingTarget);
+        if (swapSlot == -1
+                && ModConfig.maceSmashEnabled
+                && ModConfig.maceElytraSwap
+                && !localPlayer.getMainHandItem().is(Items.MACE)
+                && (localPlayer.isFallFlying() || (!localPlayer.onGround() && localPlayer.fallDistance >= 2.0F))) {
+            for (int i = 0; i < 9; i++) {
+                if (localPlayer.getInventory().getItem(i).is(Items.MACE)) {
+                    swapSlot = i;
+                    break;
+                }
+            }
+        }
         if (swapSlot != -1 && swapSlot != currentSlot && !SlotManager.isLocked()) {
             this.mv$acquiredCombatSwap = SlotManager.acquireSilent(localPlayer, "CombatSwap", swapSlot);
         }
