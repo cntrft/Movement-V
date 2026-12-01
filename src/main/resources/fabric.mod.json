@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "id": "lavaelytraunfix",
-  "version": "4.7.2",
+  "version": "4.7.3",
   "name": "VVVariousTweaks",
-  "description": "VVVariousTweaks 4.7.2: Zero-delay KillAura ScanRange (+1.8b pre-aim), instant 1-tick turn without humanization (with GCD & MoveFix), MoveFix-safe Post-Travel (pitch refine + pre-travel eye prediction), and inner-clamped Lead Aim for 26.3.",
+  "description": "VVVariousTweaks 4.7.3: KillAura MoveFix-clean Silent mode (no ScanRange drift, 1-tick hit turn), PostRotationExecutor attack for Rotate=None after sendPosition, 26.3 cannotAttackWithItem + pre-charge Normal weapon swap, and mob-velocity/interpolation boundary reach check for 26.3.",
   "environment": "client",
   "entrypoints": {
     "client": [
