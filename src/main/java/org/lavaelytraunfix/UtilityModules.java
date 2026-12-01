@@ -30,19 +30,21 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.lavaelytraunfix.core.RotationManager;
 import org.lavaelytraunfix.core.SlotManager;
+import org.lavaelytraunfix.gui.GuiDraw;
 
-import java.util.ArrayDeque;
+import java.util.Locale;
+import java.util.concurrent.ConcurrentLinkedQueue;
 
 /**
- * Утилиты и визуал 4.6.0:
- * - Clutch / AutoBucket (MLG водой / паутиной / сеном / рыхлым снегом при падении)
- * - ChorusControl (удержание телепорта плода хоруса до нажатия Shift / отмены)
- * - Avoid (не пускает в огонь, лаву, кактусы, ягоды и пустоту)
+ * Утилиты и визуал 4.6.1:
+ * - Clutch / AutoBucket (MLG водой с корректным обратным сбором + паутина/снег/сено/слизь)
+ * - ChorusControl (потокобезопасное удержание телепорта плода хоруса до нажатия Shift + HUD)
+ * - Avoid (огонь, лава, кактусы, ягоды, розы визера + AvoidVoid от падения в пустоту)
  * - AntiLevitation (снимает эффект левитации от шалкеров)
- * - AutoRespawn & AutoReconnect
+ * - AutoRespawn & AutoReconnect (кэш адреса + живой таймер на DisconnectedScreen)
  * - AntiAFK & AutoWalk
  * - LockSlots (защита слотов хотбара от случайного выброса Q)
- * - Fullbright & Zoom (плавный FOV-зум)
+ * - Fullbright (не трогает настоящие зелья и скрыт в HUD) & Zoom (плавный FOV + smoothCamera)
  */
 public final class UtilityModules {
     public static final String CLUTCH_OWNER = "Clutch";
@@ -51,15 +53,17 @@ public final class UtilityModules {
     private static int clutchCooldown = 0;
     private static BlockPos placedWaterPos = null;
     private static int waterPickupTicks = 0;
+    private static int waterPickupTimeout = 0;
 
-    // ChorusControl state
-    private static boolean chorusPending = false;
-    private static boolean chorusHolding = false;
-    private static final ArrayDeque<Packet<?>> CHORUS_QUEUE = new ArrayDeque<>();
+    // ChorusControl state (thread-safe: Netty <-> Main)
+    private static volatile boolean chorusPending = false;
+    private static volatile boolean chorusHolding = false;
+    private static final ConcurrentLinkedQueue<Packet<?>> CHORUS_QUEUE = new ConcurrentLinkedQueue<>();
 
     // AutoReconnect state
     private static ServerData lastServerData = null;
     private static ServerAddress lastServerAddress = null;
+    private static String lastServerIp = null;
     private static long disconnectedAtMs = 0L;
 
     // AntiAFK state
@@ -67,9 +71,12 @@ public final class UtilityModules {
 
     // Fullbright state
     private static boolean appliedNightVision = false;
+    private static boolean hadRealNightVision = false;
 
     // Zoom state
     private static float currentZoomFactor = 1.0F;
+    private static boolean zoomSmoothActive = false;
+    private static boolean prevSmoothCamera = false;
 
     private UtilityModules() {}
 
@@ -77,10 +84,22 @@ public final class UtilityModules {
         clutchCooldown = 0;
         placedWaterPos = null;
         waterPickupTicks = 0;
+        waterPickupTimeout = 0;
         releaseChorus(false);
         afkTicks = 0;
         currentZoomFactor = 1.0F;
+        restoreZoomSmoothCamera();
+        appliedNightVision = false;
+        hadRealNightVision = false;
         RotationManager.clearOwner(CLUTCH_OWNER);
+    }
+
+    public static boolean isChorusHolding() {
+        return ModConfig.chorusControlEnabled && chorusHolding;
+    }
+
+    public static boolean isFullbrightSyntheticEffect() {
+        return ModConfig.fullbrightEnabled && appliedNightVision && !hadRealNightVision;
     }
 
     public static void tick(LocalPlayer player) {
@@ -88,20 +107,27 @@ public final class UtilityModules {
         if (clutchCooldown > 0) clutchCooldown--;
         if (waterPickupTicks > 0) waterPickupTicks--;
 
-        // Запоминаем текущий сервер для AutoReconnect
+        // Запоминаем текущий сервер для AutoReconnect (парсим IP только при смене)
         if (mc != null && mc.getCurrentServer() != null) {
             ServerData sd = mc.getCurrentServer();
-            lastServerData = sd;
-            lastServerAddress = ServerAddress.parseString(sd.ip);
+            if (sd.ip != null && !sd.ip.equals(lastServerIp)) {
+                lastServerIp = sd.ip;
+                lastServerData = sd;
+                lastServerAddress = ServerAddress.parseString(sd.ip);
+            } else {
+                lastServerData = sd;
+            }
             disconnectedAtMs = 0L;
         }
 
-        // AutoRespawn
+        // AutoRespawn (резерв)
         if (ModConfig.autoRespawnEnabled && mc != null && mc.gui.screen() instanceof DeathScreen && player != null) {
             player.respawn();
             mc.gui.setScreen(null);
             return;
         }
+
+        syncZoomSmoothCamera(mc);
 
         if (player == null || !player.isAlive() || mc.level == null) {
             return;
@@ -112,14 +138,26 @@ public final class UtilityModules {
         tickAntiLevitation(player);
         tickClutch(player, mc);
         tickChorusControl(player);
+        tickAvoidVoid(player, mc);
         tickAntiAfk(player, mc);
     }
 
     /**
-     * Вызывается из ScreenMixin / Minecraft тика на экране отключения.
+     * Вызывается из ScreenMixin на каждом кадре сторонних экранов (DeathScreen / DisconnectedScreen).
      */
-    public static void tickDisconnectedScreen(Minecraft mc) {
-        if (!ModConfig.autoReconnectEnabled || mc == null || !(mc.gui.screen() instanceof DisconnectedScreen)) {
+    public static void onScreenTick(Minecraft mc) {
+        if (mc == null || mc.gui == null) return;
+        var screen = mc.gui.screen();
+
+        // AutoRespawn прямо с DeathScreen
+        if (ModConfig.autoRespawnEnabled && screen instanceof DeathScreen && mc.player != null) {
+            mc.player.respawn();
+            mc.gui.setScreen(null);
+            return;
+        }
+
+        // AutoReconnect
+        if (!ModConfig.autoReconnectEnabled || !(screen instanceof DisconnectedScreen)) {
             disconnectedAtMs = 0L;
             return;
         }
@@ -138,18 +176,48 @@ public final class UtilityModules {
         }
     }
 
+    /**
+     * Рисует живой таймер обратного отсчёта AutoReconnect на DisconnectedScreen.
+     */
+    public static void renderScreenOverlay(Object graphics, Minecraft mc) {
+        if (!ModConfig.autoReconnectEnabled || mc == null || mc.gui == null
+                || !(mc.gui.screen() instanceof DisconnectedScreen)
+                || lastServerData == null || disconnectedAtMs == 0L) {
+            return;
+        }
+        long delayMs = ModConfig.clamp(ModConfig.autoReconnectDelaySec, 2, 60) * 1000L;
+        long remMs = Math.max(0L, delayMs - (System.currentTimeMillis() - disconnectedAtMs));
+        String msg = String.format(Locale.US, "AutoReconnect (%s): через %.1fс...", lastServerData.ip, remMs / 1000.0);
+
+        GuiDraw.ensureGraphics(graphics);
+        int sw = mc.getWindow().getGuiScaledWidth();
+        int tw = mc.font.width(msg);
+        int x = (sw - tw) / 2;
+        int y = 10;
+        int accent = ModConfig.getGuiAccentArgb();
+        GuiDraw.fill(graphics, x - 6, y - 3, x + tw + 6, y + 12, 0xCC161520);
+        GuiDraw.border(graphics, x - 6, y - 3, x + tw + 6, y + 12, accent);
+        GuiDraw.text(graphics, mc.font, msg, x, y, 0xFFF2EDF5);
+    }
+
     // === 1. Fullbright ===
 
     private static void tickFullbright(LocalPlayer player) {
         if (ModConfig.fullbrightEnabled) {
-            if (!player.hasEffect(MobEffects.NIGHT_VISION)
-                    || player.getEffect(MobEffects.NIGHT_VISION).getDuration() < 220) {
+            MobEffectInstance existing = player.getEffect(MobEffects.NIGHT_VISION);
+            if (!appliedNightVision) {
+                hadRealNightVision = existing != null && existing.getDuration() > 0;
+            }
+            if (!hadRealNightVision && (existing == null || existing.getDuration() < 220)) {
                 player.addEffect(new MobEffectInstance(MobEffects.NIGHT_VISION, 400, 0, false, false, false));
                 appliedNightVision = true;
             }
         } else if (appliedNightVision) {
             appliedNightVision = false;
-            player.removeEffect(MobEffects.NIGHT_VISION);
+            if (!hadRealNightVision) {
+                player.removeEffect(MobEffects.NIGHT_VISION);
+            }
+            hadRealNightVision = false;
         }
     }
 
@@ -169,33 +237,51 @@ public final class UtilityModules {
 
     private static void tickClutch(LocalPlayer player, Minecraft mc) {
         if (!ModConfig.clutchEnabled || mc.gameMode == null || player.isFallFlying()
-                || player.isInWater() || player.isInLava() || player.getAbilities().flying
+                || player.isInLava() || player.getAbilities().flying
                 || LavaSpoofState.isActive()) {
+            placedWaterPos = null;
+            waterPickupTimeout = 0;
             return;
         }
 
-        // Подбираем воду обратно после удачного MLG
-        if (placedWaterPos != null && waterPickupTicks == 0 && player.onGround()) {
-            int bucketSlot = findHotbarItem(player, Items.BUCKET);
-            if (bucketSlot != -1 && player.getEyePosition().distanceToSqr(Vec3.atCenterOf(placedWaterPos)) <= 20.25) {
-                BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(placedWaterPos), Direction.UP, placedWaterPos, false);
-                if (SlotManager.acquireSilent(player, CLUTCH_OWNER, bucketSlot)) {
-                    try {
-                        mc.gameMode.useItem(player, InteractionHand.MAIN_HAND);
-                    } finally {
-                        SlotManager.release(player);
+        // Подбираем воду обратно после удачного MLG (с корректным поворотом камеры вниз + таймаут 40т)
+        if (placedWaterPos != null) {
+            waterPickupTimeout++;
+            if (waterPickupTimeout > 40) {
+                placedWaterPos = null;
+                waterPickupTimeout = 0;
+            } else if (waterPickupTicks == 0 && (player.onGround() || player.isInWater())) {
+                int bucketSlot = findHotbarItem(player, Items.BUCKET);
+                if (bucketSlot != -1 && player.getEyePosition().distanceToSqr(Vec3.atCenterOf(placedWaterPos)) <= 20.25) {
+                    RotationManager.request(CLUTCH_OWNER, RotationManager.PRIO_PEARL_PHASE - 2, player.getYRot(), 90.0F, 2, true);
+                    if (SlotManager.acquireSilent(player, CLUTCH_OWNER, bucketSlot)) {
+                        float prevPitch = player.getXRot();
+                        try {
+                            player.setXRot(90.0F);
+                            LavaSpoofState.sendingInternalUseItem = true;
+                            try {
+                                mc.gameMode.useItem(player, InteractionHand.MAIN_HAND);
+                            } finally {
+                                LavaSpoofState.sendingInternalUseItem = false;
+                            }
+                            player.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, false);
+                        } finally {
+                            player.setXRot(prevPitch);
+                            SlotManager.release(player);
+                        }
                     }
                 }
+                placedWaterPos = null;
+                waterPickupTimeout = 0;
+                return;
             }
-            placedWaterPos = null;
+        }
+
+        if (player.isInWater() || clutchCooldown > 0 || player.onGround()
+                || player.fallDistance < 3.2F || player.getDeltaMovement().y > -0.35) {
             return;
         }
 
-        if (clutchCooldown > 0 || player.onGround() || player.fallDistance < 3.2F || player.getDeltaMovement().y > -0.35) {
-            return;
-        }
-
-        // Проверяем, близко ли земля (до 3.8 блоков вниз)
         Vec3 eye = player.getEyePosition();
         BlockHitResult hit = mc.level.clip(new ClipContext(
                 eye, eye.add(0.0, -4.8, 0.0), ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player
@@ -237,6 +323,7 @@ public final class UtilityModules {
                 }
                 placedWaterPos = hit.getBlockPos().above();
                 waterPickupTicks = 6;
+                waterPickupTimeout = 0;
             } else {
                 gm.useItemOn(player, InteractionHand.MAIN_HAND, hit);
             }
@@ -248,7 +335,7 @@ public final class UtilityModules {
         }
     }
 
-    // === 4. ChorusControl ===
+    // === 4. ChorusControl (thread-safe) ===
 
     public static void onFinishUsingItem(ItemStack stack) {
         if (ModConfig.chorusControlEnabled && stack != null && stack.is(Items.CHORUS_FRUIT)) {
@@ -263,7 +350,10 @@ public final class UtilityModules {
         if (packet instanceof ClientboundPlayerPositionPacket) {
             chorusPending = false;
             chorusHolding = true;
-            ChatCommands.sendChat("§b[ChorusControl] §aТелепорт удержан — нажмите Shift, чтобы переместиться.");
+            Minecraft mc = Minecraft.getInstance();
+            if (mc != null) {
+                mc.execute(() -> ChatCommands.sendChat("§b[ChorusControl] §aТелепорт удержан — нажмите Shift, чтобы переместиться."));
+            }
             return false;
         }
         return false;
@@ -275,7 +365,7 @@ public final class UtilityModules {
         }
         if (packet instanceof ServerboundMovePlayerPacket || packet instanceof ServerboundAcceptTeleportationPacket) {
             if (CHORUS_QUEUE.size() < 200) {
-                CHORUS_QUEUE.addLast(packet);
+                CHORUS_QUEUE.add(packet);
             }
             return true;
         }
@@ -301,8 +391,9 @@ public final class UtilityModules {
         if (sendQueued && player != null && player.connection != null && !CHORUS_QUEUE.isEmpty()) {
             LavaSpoofState.sendingInternalPacket = true;
             try {
-                while (!CHORUS_QUEUE.isEmpty()) {
-                    player.connection.send(CHORUS_QUEUE.pollFirst());
+                Packet<?> pkt;
+                while ((pkt = CHORUS_QUEUE.poll()) != null) {
+                    player.connection.send(pkt);
                 }
             } finally {
                 LavaSpoofState.sendingInternalPacket = false;
@@ -312,7 +403,7 @@ public final class UtilityModules {
         }
     }
 
-    // === 5. Avoid (огонь, лава, кактус, сладкие ягоды) ===
+    // === 5. Avoid (опасные блоки + AvoidVoid) ===
 
     public static boolean shouldAvoidBlock(Block block) {
         if (!ModConfig.avoidEnabled || block == null) {
@@ -326,6 +417,37 @@ public final class UtilityModules {
                 || block == Blocks.CACTUS
                 || block == Blocks.SWEET_BERRY_BUSH
                 || block == Blocks.WITHER_ROSE;
+    }
+
+    private static void tickAvoidVoid(LocalPlayer player, Minecraft mc) {
+        if (!ModConfig.avoidEnabled || !ModConfig.avoidVoid
+                || !player.onGround() || player.isFallFlying() || player.isPassenger()
+                || player.getAbilities().flying || player.isShiftKeyDown()) {
+            return;
+        }
+        Vec3 dm = player.getDeltaMovement();
+        if (dm.x * dm.x + dm.z * dm.z < 1.0e-5) {
+            return;
+        }
+        Level level = mc.level;
+        double nextX = player.getX() + dm.x * 2.0;
+        double nextZ = player.getZ() + dm.z * 2.0;
+        BlockPos probe = BlockPos.containing(nextX, player.getY() - 0.5, nextZ);
+        if (isColumnVoid(level, probe)) {
+            player.setDeltaMovement(0.0, dm.y, 0.0);
+        }
+    }
+
+    private static boolean isColumnVoid(Level level, BlockPos start) {
+        int minY = level.getMinY();
+        BlockPos.MutableBlockPos mp = start.mutable();
+        for (int y = start.getY(); y >= minY; y--) {
+            mp.setY(y);
+            if (!level.getBlockState(mp).isAir()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     // === 6. AntiAFK & AutoWalk ===
@@ -360,7 +482,29 @@ public final class UtilityModules {
         ModConfig.save();
     }
 
-    // === 8. Zoom ===
+    // === 8. Zoom (плавный FOV + автоматическая плавная камера smoothCamera) ===
+
+    private static void syncZoomSmoothCamera(Minecraft mc) {
+        if (mc == null || mc.options == null) return;
+        if (ModConfig.zoomEnabled && ModConfig.zoomSmoothCamera) {
+            if (!zoomSmoothActive) {
+                prevSmoothCamera = mc.options.smoothCamera;
+                zoomSmoothActive = true;
+            }
+            mc.options.smoothCamera = true;
+        } else if (zoomSmoothActive) {
+            restoreZoomSmoothCamera();
+        }
+    }
+
+    private static void restoreZoomSmoothCamera() {
+        if (!zoomSmoothActive) return;
+        zoomSmoothActive = false;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null && mc.options != null) {
+            mc.options.smoothCamera = prevSmoothCamera;
+        }
+    }
 
     public static float applyZoomFov(float originalFov) {
         float target = ModConfig.zoomEnabled

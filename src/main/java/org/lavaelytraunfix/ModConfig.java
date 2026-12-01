@@ -226,6 +226,7 @@ public final class ModConfig {
     public static boolean auraSwing = true;
     public static boolean auraThroughWalls = false;
     public static boolean auraTpsSync = true;
+    public static boolean auraSmartCrits = false;
 
     // === CrystalAura (Hybrid Nami + Shoreline + BepHax) ===
     public static boolean crystalAuraEnabled = false;
@@ -341,9 +342,11 @@ public final class ModConfig {
 
     public static boolean hudEnabled = false;
     public static boolean arrayListEnabled = false;
+    public static boolean arrayListSuffixes = true;
     public static boolean fullbrightEnabled = false;
     public static boolean zoomEnabled = false;
     public static int zoomFactorTenths = 30;
+    public static boolean zoomSmoothCamera = true;
     public static boolean noRenderEnabled = false;
     public static boolean noRenderFire = true;
     public static boolean noRenderWater = true;
@@ -352,8 +355,11 @@ public final class ModConfig {
     public static boolean noRenderPortal = true;
     public static boolean noRenderVignette = true;
     public static boolean noRenderPumpkin = true;
+    public static boolean noRenderTotem = true;
+    public static boolean noRenderBlindness = true;
     public static boolean betterTooltipsEnabled = false;
     public static boolean tooltipsContainers = true;
+    public static boolean tooltipsBundles = true;
     public static boolean tooltipsEnderChest = true;
     public static boolean tooltipsExtraInfo = true;
     public static boolean hudSpeedEnabled = true;
@@ -420,6 +426,7 @@ public final class ModConfig {
     public static boolean clutchEnabled = false;
     public static boolean chorusControlEnabled = false;
     public static boolean avoidEnabled = false;
+    public static boolean avoidVoid = true;
     public static boolean antiLevitationEnabled = false;
     public static boolean noPacketKickEnabled = false;
     public static boolean autoReconnectEnabled = false;
@@ -978,6 +985,7 @@ public final class ModConfig {
         auraSwing = getBool(p, "auraSwing", true);
         auraThroughWalls = getBool(p, "auraThroughWalls", false);
         auraTpsSync = getBool(p, "auraTpsSync", true);
+        auraSmartCrits = getBool(p, "auraSmartCrits", false);
 
         crystalAuraEnabled = getBool(p, "crystalAuraEnabled", false);
         crystalDoPlace = getBool(p, "crystalDoPlace", true);
@@ -1085,9 +1093,11 @@ public final class ModConfig {
 
         hudEnabled = getBool(p, "hudEnabled", false);
         arrayListEnabled = getBool(p, "arrayListEnabled", false);
+        arrayListSuffixes = getBool(p, "arrayListSuffixes", true);
         fullbrightEnabled = getBool(p, "fullbrightEnabled", false);
         zoomEnabled = getBool(p, "zoomEnabled", false);
         zoomFactorTenths = clamp(getInt(p, "zoomFactorTenths", 30), 15, 80);
+        zoomSmoothCamera = getBool(p, "zoomSmoothCamera", true);
         noRenderEnabled = getBool(p, "noRenderEnabled", false);
         noRenderFire = getBool(p, "noRenderFire", true);
         noRenderWater = getBool(p, "noRenderWater", true);
@@ -1096,8 +1106,11 @@ public final class ModConfig {
         noRenderPortal = getBool(p, "noRenderPortal", true);
         noRenderVignette = getBool(p, "noRenderVignette", true);
         noRenderPumpkin = getBool(p, "noRenderPumpkin", true);
+        noRenderTotem = getBool(p, "noRenderTotem", true);
+        noRenderBlindness = getBool(p, "noRenderBlindness", true);
         betterTooltipsEnabled = getBool(p, "betterTooltipsEnabled", false);
         tooltipsContainers = getBool(p, "tooltipsContainers", true);
+        tooltipsBundles = getBool(p, "tooltipsBundles", true);
         tooltipsEnderChest = getBool(p, "tooltipsEnderChest", true);
         tooltipsExtraInfo = getBool(p, "tooltipsExtraInfo", true);
         hudSpeedEnabled = getBool(p, "hudSpeedEnabled", true);
@@ -1162,6 +1175,7 @@ public final class ModConfig {
         clutchEnabled = getBool(p, "clutchEnabled", false);
         chorusControlEnabled = getBool(p, "chorusControlEnabled", false);
         avoidEnabled = getBool(p, "avoidEnabled", false);
+        avoidVoid = getBool(p, "avoidVoid", true);
         antiLevitationEnabled = getBool(p, "antiLevitationEnabled", false);
         noPacketKickEnabled = getBool(p, "noPacketKickEnabled", false);
         autoReconnectEnabled = getBool(p, "autoReconnectEnabled", false);
@@ -1303,6 +1317,7 @@ public final class ModConfig {
         setBool(p, "auraSwing", auraSwing);
         setBool(p, "auraThroughWalls", auraThroughWalls);
         setBool(p, "auraTpsSync", auraTpsSync);
+        setBool(p, "auraSmartCrits", auraSmartCrits);
 
         setBool(p, "crystalAuraEnabled", crystalAuraEnabled);
         setBool(p, "crystalDoPlace", crystalDoPlace);
@@ -1410,9 +1425,11 @@ public final class ModConfig {
 
         setBool(p, "hudEnabled", hudEnabled);
         setBool(p, "arrayListEnabled", arrayListEnabled);
+        setBool(p, "arrayListSuffixes", arrayListSuffixes);
         setBool(p, "fullbrightEnabled", fullbrightEnabled);
         setBool(p, "zoomEnabled", zoomEnabled);
         setInt(p, "zoomFactorTenths", zoomFactorTenths);
+        setBool(p, "zoomSmoothCamera", zoomSmoothCamera);
         setBool(p, "noRenderEnabled", noRenderEnabled);
         setBool(p, "noRenderFire", noRenderFire);
         setBool(p, "noRenderWater", noRenderWater);
@@ -1421,8 +1438,11 @@ public final class ModConfig {
         setBool(p, "noRenderPortal", noRenderPortal);
         setBool(p, "noRenderVignette", noRenderVignette);
         setBool(p, "noRenderPumpkin", noRenderPumpkin);
+        setBool(p, "noRenderTotem", noRenderTotem);
+        setBool(p, "noRenderBlindness", noRenderBlindness);
         setBool(p, "betterTooltipsEnabled", betterTooltipsEnabled);
         setBool(p, "tooltipsContainers", tooltipsContainers);
+        setBool(p, "tooltipsBundles", tooltipsBundles);
         setBool(p, "tooltipsEnderChest", tooltipsEnderChest);
         setBool(p, "tooltipsExtraInfo", tooltipsExtraInfo);
         setBool(p, "hudSpeedEnabled", hudSpeedEnabled);
@@ -1487,6 +1507,7 @@ public final class ModConfig {
         setBool(p, "clutchEnabled", clutchEnabled);
         setBool(p, "chorusControlEnabled", chorusControlEnabled);
         setBool(p, "avoidEnabled", avoidEnabled);
+        setBool(p, "avoidVoid", avoidVoid);
         setBool(p, "antiLevitationEnabled", antiLevitationEnabled);
         setBool(p, "noPacketKickEnabled", noPacketKickEnabled);
         setBool(p, "autoReconnectEnabled", autoReconnectEnabled);
@@ -1532,6 +1553,11 @@ public final class ModConfig {
                     if (code != BindManager.UNBOUND) {
                         BindManager.setBindRaw(modId, code);
                     }
+                } else if (propName.startsWith("bindhold.")) {
+                    String modId = propName.substring(9);
+                    if (getBool(p, propName, false)) {
+                        BindManager.setHoldModeRaw(modId, true);
+                    }
                 }
             }
         } catch (IOException ignored) {
@@ -1557,11 +1583,14 @@ public final class ModConfig {
                 setInt(p, "bind." + bindEntry.getKey(), bindEntry.getValue());
             }
         }
+        for (String holdMod : BindManager.getAllHoldBinds()) {
+            setBool(p, "bindhold." + holdMod, true);
+        }
 
         try {
             Files.createDirectories(CONFIG_PATH.getParent());
             try (OutputStream out = Files.newOutputStream(CONFIG_PATH)) {
-                p.store(out, "VVVariousTweaks 4.6.0 Config");
+                p.store(out, "VVVariousTweaks 4.6.1 Config");
             }
         } catch (IOException ignored) {
         }

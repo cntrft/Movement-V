@@ -1,7 +1,10 @@
 package org.lavaelytraunfix;
 
 import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.NonNullList;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.Container;
@@ -13,27 +16,36 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ItemStackTemplate;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.Bees;
+import net.minecraft.world.item.component.BundleContents;
 import net.minecraft.world.item.component.ItemContainerContents;
 import net.minecraft.world.item.component.SuspiciousStewEffects;
 import net.minecraft.world.item.component.WritableBookContent;
 import net.minecraft.world.item.component.WrittenBookContent;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ShulkerBoxBlock;
 import net.minecraft.world.level.saveddata.maps.MapId;
 import org.lavaelytraunfix.gui.ContainerTooltipComponent;
 
+import java.lang.reflect.Method;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 /**
- * BetterTooltips (в стиле Meteor 26.3):
- * - Визуальный предпросмотр сетки 9×3 для шалкеров, сундуков/бочек/раздатчиков (DataComponents.CONTAINER)
- *   и кэшированного Эндер-сундука.
- * - Расширенные подсказки в тултипе для книг (автор/текст), ульев (пчёлы/мёд),
- *   подозрительного рагу (эффекты), еды (сытость/насыщение), карт (Map ID) и точной прочности.
+ * BetterTooltips 4.6.1 (в стиле Meteor 26.3):
+ * - Точная сетка 9×3 с сохранением реальных слотов для шалкеров и контейнеров (DataComponents.CONTAINER).
+ * - Визуальный предпросмотр мешков (DataComponents.BUNDLE_CONTENTS).
+ * - Кэшированный Эндер-сундук (распознаётся как по заголовку, так и по ПКМ по блоку ENDER_CHEST).
+ * - Расширенные подсказки: точная прочность %, сытость/насыщение еды, эффекты подозрительного рагу,
+ *   1-я страница книг, число пчёл в улье и ID карт.
  */
 public final class BetterTooltips {
     private static final ItemStack[] ENDER_CHEST_CACHE = new ItemStack[27];
     private static boolean hasEnderChestCache = false;
+    private static long lastEnderChestClickMs = 0L;
+    private static boolean copyIntoLookupDone = false;
+    private static Method copyIntoMethod = null;
 
     static {
         for (int i = 0; i < 27; i++) {
@@ -45,8 +57,22 @@ public final class BetterTooltips {
 
     public static void reset() {
         hasEnderChestCache = false;
+        lastEnderChestClickMs = 0L;
         for (int i = 0; i < 27; i++) {
             ENDER_CHEST_CACHE[i] = ItemStack.EMPTY;
+        }
+    }
+
+    /**
+     * Вызывается из MultiPlayerGameModeMixin.useItemOn — фиксирует открытие Эндер-сундука
+     * даже на серверах с кастомным названием меню.
+     */
+    public static void onBlockInteract(Level level, BlockPos pos) {
+        if (!ModConfig.betterTooltipsEnabled || level == null || pos == null) {
+            return;
+        }
+        if (level.getBlockState(pos).is(Blocks.ENDER_CHEST)) {
+            lastEnderChestClickMs = System.currentTimeMillis();
         }
     }
 
@@ -58,25 +84,27 @@ public final class BetterTooltips {
             return;
         }
         if (player.containerMenu instanceof ChestMenu chestMenu && chestMenu.getRowCount() == 3) {
-            // Если это обычный 27-слотовый сундук и открыт с заголовком Ender Chest (или последний открытый 3-рядный)
             Container inv = chestMenu.getContainer();
             if (inv != null && inv.getContainerSize() == 27) {
-                var screen = net.minecraft.client.Minecraft.getInstance().gui.screen();
+                boolean recentlyClickedEchest = (System.currentTimeMillis() - lastEnderChestClickMs) <= 2500L;
+                boolean titleMatches = false;
+                var screen = Minecraft.getInstance().gui.screen();
                 if (screen != null) {
-                    String title = screen.getTitle().getString().toLowerCase();
-                    if (title.contains("ender") || title.contains("эндер")) {
-                        for (int i = 0; i < 27; i++) {
-                            ENDER_CHEST_CACHE[i] = inv.getItem(i).copy();
-                        }
-                        hasEnderChestCache = true;
+                    String title = screen.getTitle().getString().toLowerCase(Locale.ROOT);
+                    titleMatches = title.contains("ender") || title.contains("эндер");
+                }
+                if (recentlyClickedEchest || titleMatches) {
+                    for (int i = 0; i < 27; i++) {
+                        ENDER_CHEST_CACHE[i] = inv.getItem(i).copy();
                     }
+                    hasEnderChestCache = true;
                 }
             }
         }
     }
 
     /**
-     * Вызывается из ItemMixin.getTooltipImage — возвращает визуальную сетку 9×3 для контейнеров и Эндер-сундука.
+     * Вызывается из ItemMixin.getTooltipImage — возвращает визуальную сетку 9×3.
      */
     public static Optional<TooltipComponent> getCustomTooltipImage(ItemStack stack) {
         if (!ModConfig.betterTooltipsEnabled || stack == null || stack.isEmpty()) {
@@ -88,27 +116,88 @@ public final class BetterTooltips {
             return Optional.of(new ContainerTooltipComponent(ENDER_CHEST_CACHE, 0xFFAA55FF));
         }
 
-        // 2. Шалкеры и любые контейнеры с DataComponents.CONTAINER (сундуки, бочки, раздатчики, воронки)
+        // 2. Шалкеры и любые контейнеры с DataComponents.CONTAINER (с сохранением реальных слотов!)
         if (ModConfig.tooltipsContainers) {
             ItemContainerContents contents = stack.get(DataComponents.CONTAINER);
             if (contents != null) {
-                ItemStack[] items = new ItemStack[27];
-                for (int i = 0; i < 27; i++) items[i] = ItemStack.EMPTY;
-                boolean any = false;
-                int idx = 0;
-                for (ItemStackTemplate tmpl : contents.nonEmptyItems()) {
-                    if (idx >= 27) break;
-                    items[idx++] = tmpl.create();
-                    any = true;
-                }
-                if (any) {
+                ItemStack[] items = extractContainerItemsPreservingSlots(contents);
+                if (hasAnyNonEmpty(items)) {
                     int border = resolveContainerBorderColor(stack);
                     return Optional.of(new ContainerTooltipComponent(items, border));
                 }
             }
         }
 
+        // 3. Мешки (Bundle) с DataComponents.BUNDLE_CONTENTS
+        if (ModConfig.tooltipsBundles) {
+            BundleContents bundle = stack.get(DataComponents.BUNDLE_CONTENTS);
+            if (bundle != null) {
+                ItemStack[] items = new ItemStack[27];
+                for (int i = 0; i < 27; i++) items[i] = ItemStack.EMPTY;
+                int idx = 0;
+                boolean any = false;
+                for (Object elem : bundle.items()) {
+                    if (idx >= 27) break;
+                    ItemStack s = toItemStack(elem);
+                    if (!s.isEmpty()) {
+                        items[idx++] = s;
+                        any = true;
+                    }
+                }
+                if (any) {
+                    return Optional.of(new ContainerTooltipComponent(items, 0xFFD9A066));
+                }
+            }
+        }
+
         return Optional.empty();
+    }
+
+    private static ItemStack[] extractContainerItemsPreservingSlots(ItemContainerContents contents) {
+        ItemStack[] items = new ItemStack[27];
+        for (int i = 0; i < 27; i++) items[i] = ItemStack.EMPTY;
+
+        // Пробуем нативный copyInto(NonNullList<ItemStack>) для точного сохранения позиций слотов
+        if (!copyIntoLookupDone) {
+            copyIntoLookupDone = true;
+            try {
+                copyIntoMethod = ItemContainerContents.class.getMethod("copyInto", NonNullList.class);
+            } catch (Throwable ignored) {
+            }
+        }
+        if (copyIntoMethod != null) {
+            try {
+                NonNullList<ItemStack> list = NonNullList.withSize(27, ItemStack.EMPTY);
+                copyIntoMethod.invoke(contents, list);
+                for (int i = 0; i < 27; i++) {
+                    ItemStack st = list.get(i);
+                    items[i] = st != null ? st : ItemStack.EMPTY;
+                }
+                return items;
+            } catch (Throwable ignored) {
+            }
+        }
+
+        // Безопасный fallback через nonEmptyItems() (26.3 ItemStackTemplate)
+        int idx = 0;
+        for (ItemStackTemplate tmpl : contents.nonEmptyItems()) {
+            if (idx >= 27) break;
+            items[idx++] = tmpl.create();
+        }
+        return items;
+    }
+
+    private static ItemStack toItemStack(Object elem) {
+        if (elem instanceof ItemStack st) return st;
+        if (elem instanceof ItemStackTemplate tmpl) return tmpl.create();
+        return ItemStack.EMPTY;
+    }
+
+    private static boolean hasAnyNonEmpty(ItemStack[] items) {
+        for (ItemStack s : items) {
+            if (s != null && !s.isEmpty()) return true;
+        }
+        return false;
     }
 
     /**

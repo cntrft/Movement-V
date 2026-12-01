@@ -777,22 +777,25 @@ public class ConfigScreen extends Screen {
             }
         }
 
+        int holdW = 46;
         int bindX = stX + halfW + topGap;
+        int bindW = Math.max(40, halfW - holdW - 4);
+        int holdX = bindX + bindW + 4;
         int curBind = BindManager.getBind(mod.id);
-        boolean bindHov = mx >= bindX && mx < bindX + halfW && my >= toggleY && my < toggleY + 18;
+        boolean bindHov = mx >= bindX && mx < bindX + bindW && my >= toggleY && my < toggleY + 18;
         boolean hasBind = curBind != BindManager.UNBOUND;
-        GuiDraw.fill(g, bindX, toggleY, bindX + halfW, toggleY + 18,
+        GuiDraw.fill(g, bindX, toggleY, bindX + bindW, toggleY + 18,
                 this.listeningForBind ? GuiDraw.withAlpha(accent, 0x6A)
                         : (hasBind ? GuiDraw.withAlpha(accent, 0x32) : (bindHov ? ROW_HOVER : ROW_BG)));
-        GuiDraw.border(g, bindX, toggleY, bindX + halfW, toggleY + 18,
+        GuiDraw.border(g, bindX, toggleY, bindX + bindW, toggleY + 18,
                 (this.listeningForBind || hasBind || bindHov) ? accent : BORDER_DARK);
         String bindText = this.listeningForBind
-                ? "Нажмите клавишу..."
+                ? "Клавиша..."
                 : ("Бинд: [" + BindManager.formatKey(curBind) + "]");
-        GuiDraw.textCentered(g, this.font, GuiDraw.trimToWidth(this.font, bindText, halfW - 8),
-                bindX + halfW / 2, toggleY + 5, this.listeningForBind || hasBind ? TEXT_MAIN : TEXT_MUTED);
+        GuiDraw.textCentered(g, this.font, GuiDraw.trimToWidth(this.font, bindText, bindW - 6),
+                bindX + bindW / 2, toggleY + 5, this.listeningForBind || hasBind ? TEXT_MAIN : TEXT_MUTED);
         if (bindHov) {
-            this.hoveredDesc = "ЛКМ — назначить клавишу или боковую кнопку мыши (MB4/MB5) • ПКМ / Del / Backspace — снять бинд";
+            this.hoveredDesc = "ЛКМ — назначить клавишу/кнопку мыши (MB4/MB5) • ПКМ / Del — снять бинд";
             this.hoveredBlocked = false;
             if (lmbClick) {
                 this.listeningForBind = !this.listeningForBind;
@@ -805,6 +808,21 @@ public class ConfigScreen extends Screen {
                 this.listeningForBind = false;
                 BindManager.stopListening();
                 BindManager.setBind(mod.id, BindManager.UNBOUND);
+            }
+        }
+
+        boolean isHold = BindManager.isHoldMode(mod.id);
+        boolean holdHov = mx >= holdX && mx < holdX + holdW && my >= toggleY && my < toggleY + 18;
+        GuiDraw.fill(g, holdX, toggleY, holdX + holdW, toggleY + 18,
+                isHold ? GuiDraw.withAlpha(accent, 0x45) : (holdHov ? ROW_HOVER : ROW_BG));
+        GuiDraw.border(g, holdX, toggleY, holdX + holdW, toggleY + 18, (isHold || holdHov) ? accent : BORDER_DARK);
+        GuiDraw.textCentered(g, this.font, isHold ? "Hold" : "Toggle", holdX + holdW / 2, toggleY + 5,
+                isHold ? TEXT_MAIN : TEXT_MUTED);
+        if (holdHov) {
+            this.hoveredDesc = "Режим бинда: Toggle (нажатие вкл/выкл) или Hold (работает, пока зажата клавиша — удобно для Zoom/Blink).";
+            this.hoveredBlocked = false;
+            if (lmbClick) {
+                BindManager.setHoldMode(mod.id, !isHold);
             }
         }
 
@@ -1135,6 +1153,8 @@ public class ConfigScreen extends Screen {
                 "Отправлять анимацию взмаха рукой.");
         aura.toggle("TPS-синк", () -> ModConfig.auraTpsSync, () -> ModConfig.auraTpsSync = !ModConfig.auraTpsSync,
                 "Синхронизировать заряд удара с реальным TPS сервера (TickManager).");
+        aura.toggle("Smart Crits", () -> ModConfig.auraSmartCrits, () -> ModConfig.auraSmartCrits = !ModConfig.auraSmartCrits,
+                "Если вы уже в прыжке — ждёт начала падения для гарантированного критического удара.");
         aura.toggle("Гуманиз. рот.", () -> ModConfig.rotHumanizeEnabled, () -> ModConfig.rotHumanizeEnabled = !ModConfig.rotHumanizeEnabled,
                 "Плавное нелинейное сглаживание и анти-паттерн дельт в RotationManager (идеи Nurik).");
         aura.slider("Скор. рот.", 15, 90, () -> ModConfig.rotSmoothSpeed, v -> ModConfig.rotSmoothSpeed = v,
@@ -1634,8 +1654,10 @@ public class ConfigScreen extends Screen {
         hud.toggle("FPS/Пинг/TPS", () -> ModConfig.hudFpsPingEnabled, () -> ModConfig.hudFpsPingEnabled = !ModConfig.hudFpsPingEnabled, "Отображение FPS, пинга и реального TPS сервера.");
         hud.toggle("Зелья", () -> ModConfig.hudPotionsEnabled, () -> ModConfig.hudPotionsEnabled = !ModConfig.hudPotionsEnabled, "Активные эффекты с таймерами.");
 
-        c.add("arraylist", "ArrayList", "Список активных модулей в правом верхнем углу в стиле ClickGUI.", () -> false,
+        ModuleEntry al = c.add("arraylist", "ArrayList", "Список активных модулей в правом верхнем углу в стиле ClickGUI.", () -> false,
                 () -> ModConfig.arrayListEnabled, () -> ModConfig.arrayListEnabled = !ModConfig.arrayListEnabled);
+        al.toggle("Режимы [tag]", () -> ModConfig.arrayListSuffixes, () -> ModConfig.arrayListSuffixes = !ModConfig.arrayListSuffixes,
+                "Показывать активный режим/значение рядом с модулем (Velocity [Mio Grim], SpeedMine [95%]).");
         c.add("fullbright", "Fullbright", "Максимальная яркость в темноте и пещерах (ночное зрение без мерцания).", () -> false,
                 () -> ModConfig.fullbrightEnabled, () -> ModConfig.fullbrightEnabled = !ModConfig.fullbrightEnabled);
 
@@ -1643,6 +1665,8 @@ public class ConfigScreen extends Screen {
                 () -> ModConfig.zoomEnabled, () -> ModConfig.zoomEnabled = !ModConfig.zoomEnabled);
         zm.slider("Кратность", 15, 80, () -> ModConfig.zoomFactorTenths, v -> ModConfig.zoomFactorTenths = v,
                 v -> String.format("Зум: %.1fx", v / 10.0), "Сила приближения камеры.");
+        zm.toggle("Плавн. сенса", () -> ModConfig.zoomSmoothCamera, () -> ModConfig.zoomSmoothCamera = !ModConfig.zoomSmoothCamera,
+                "Включать плавную кинематографичную камеру при приближении.");
 
         ModuleEntry nr = c.add("norender", "NoRender", "Отключает мешающие эффекты экрана (огонь, вода, тряска от урона, тошнота, портал, виньетка).", () -> false,
                 () -> ModConfig.noRenderEnabled, () -> ModConfig.noRenderEnabled = !ModConfig.noRenderEnabled);
@@ -1653,11 +1677,15 @@ public class ConfigScreen extends Screen {
         nr.toggle("Без портала", () -> ModConfig.noRenderPortal, () -> ModConfig.noRenderPortal = !ModConfig.noRenderPortal, "Убирает фиолетовый оверлей портала Незера.");
         nr.toggle("Без виньетки", () -> ModConfig.noRenderVignette, () -> ModConfig.noRenderVignette = !ModConfig.noRenderVignette, "Убирает затемнение по краям экрана.");
         nr.toggle("Без трубы", () -> ModConfig.noRenderPumpkin, () -> ModConfig.noRenderPumpkin = !ModConfig.noRenderPumpkin, "Убирает рамку подзорной трубы.");
+        nr.toggle("Без тотема", () -> ModConfig.noRenderTotem, () -> ModConfig.noRenderTotem = !ModConfig.noRenderTotem, "Убирает анимацию срабатывания тотема на весь экран.");
+        nr.toggle("Без слепоты", () -> ModConfig.noRenderBlindness, () -> ModConfig.noRenderBlindness = !ModConfig.noRenderBlindness, "Убирает туман Слепоты и Тьмы (Blindness / Darkness).");
 
         ModuleEntry bt = c.add("bettertooltips", "BetterTooltips", "Предпросмотр шалкеров, сундуков, Эндер-сундука (сетка 9×3), книг, пчёл, еды, рагу, карт и прочности (как в Meteor).", () -> false,
                 () -> ModConfig.betterTooltipsEnabled, () -> ModConfig.betterTooltipsEnabled = !ModConfig.betterTooltipsEnabled);
         bt.toggle("Контейнеры", () -> ModConfig.tooltipsContainers, () -> ModConfig.tooltipsContainers = !ModConfig.tooltipsContainers,
-                "Визуальная сетка 9×3 для шалкеров, сундуков, бочек и раздатчиков.");
+                "Визуальная сетка 9×3 с точными слотами для шалкеров, сундуков, бочек и раздатчиков.");
+        bt.toggle("Мешки (Bundle)", () -> ModConfig.tooltipsBundles, () -> ModConfig.tooltipsBundles = !ModConfig.tooltipsBundles,
+                "Визуальный предпросмотр содержимого мешков (Bundle).");
         bt.toggle("Эндер-сундук", () -> ModConfig.tooltipsEnderChest, () -> ModConfig.tooltipsEnderChest = !ModConfig.tooltipsEnderChest,
                 "Показывать кэшированное содержимое Эндер-сундука при наведении.");
         bt.toggle("Доп. инфо", () -> ModConfig.tooltipsExtraInfo, () -> ModConfig.tooltipsExtraInfo = !ModConfig.tooltipsExtraInfo,
@@ -1764,8 +1792,10 @@ public class ConfigScreen extends Screen {
                     ModConfig.chorusControlEnabled = !ModConfig.chorusControlEnabled;
                     if (!ModConfig.chorusControlEnabled) UtilityModules.releaseChorus(true);
                 });
-        c.add("avoid", "Avoid", "Не даёт зайти в огонь, костры, магму, кактусы, ягоды и розы визера.", () -> false,
+        ModuleEntry av = c.add("avoid", "Avoid", "Не даёт зайти в огонь, костры, магму, кактусы, ягоды, розы визера и падать в пустоту.", () -> false,
                 () -> ModConfig.avoidEnabled, () -> ModConfig.avoidEnabled = !ModConfig.avoidEnabled);
+        av.toggle("Без пустоты", () -> ModConfig.avoidVoid, () -> ModConfig.avoidVoid = !ModConfig.avoidVoid,
+                "Останавливаться на краю, если под ногами пустота до самого низа мира.");
         c.add("antilevitation", "AntiLevitation", "Отменяет эффект левитации от шалкеров.", () -> false,
                 () -> ModConfig.antiLevitationEnabled, () -> ModConfig.antiLevitationEnabled = !ModConfig.antiLevitationEnabled);
         c.add("nopacketkick", "NoPacketKick", "Защита от вылета с сервера при битых или некорректных пакетах.", () -> false,

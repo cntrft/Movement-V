@@ -29,6 +29,7 @@ public final class KillAura {
     public static final String ROT_OWNER = "KillAura";
     public static Entity currentTarget = null;
     private static int ticksSinceAttack = 100;
+    private static int smartCritWaitTicks = 0;
     private static int lastTrackedSlot = -1;
 
     private KillAura() {}
@@ -36,6 +37,7 @@ public final class KillAura {
     public static void reset() {
         currentTarget = null;
         ticksSinceAttack = 100;
+        smartCritWaitTicks = 0;
         lastTrackedSlot = -1;
         RotationManager.clearOwner(ROT_OWNER);
     }
@@ -146,8 +148,22 @@ public final class KillAura {
         }
 
         if (!skipCooldown && currentCharge < requiredCharge) {
+            smartCritWaitTicks = 0;
             return;
         }
+
+        // Smart Crits: если игрок в прыжке и ещё набирает высоту — ждём до 6 тиков до спада для крита
+        if (ModConfig.auraSmartCrits && !skipCooldown && !player.onGround()
+                && !player.isInWater() && !player.isInLava()
+                && !player.onClimbable() && !player.isFallFlying()
+                && !player.hasEffect(net.minecraft.world.effect.MobEffects.BLINDNESS)) {
+            boolean risingOrApex = player.fallDistance <= 0.0F && player.getDeltaMovement().y > -0.05;
+            if (risingOrApex && smartCritWaitTicks < 6) {
+                smartCritWaitTicks++;
+                return;
+            }
+        }
+        smartCritWaitTicks = 0;
 
         if (rotMode == 2) {
             executeAttack(player, mc.gameMode, target);

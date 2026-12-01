@@ -5,7 +5,9 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import com.mojang.blaze3d.platform.InputConstants;
 import org.lavaelytraunfix.core.SlotManager;
+import org.lavaelytraunfix.gui.GuiDraw;
 
 public final class AutoEat {
     private static boolean eating = false;
@@ -23,7 +25,7 @@ public final class AutoEat {
         if (eating) {
             Minecraft mc = Minecraft.getInstance();
             if (mc != null && mc.options != null) {
-                mc.options.keyUse.setDown(false);
+                mc.options.keyUse.setDown(GuiDraw.isMouseDown(InputConstants.MOUSE_BUTTON_RIGHT));
             }
         }
         eating = false;
@@ -105,7 +107,7 @@ public final class AutoEat {
         eatingOffhand = false;
         eatingTicks = 0;
         if (mc != null && mc.options != null) {
-            mc.options.keyUse.setDown(false);
+            mc.options.keyUse.setDown(GuiDraw.isMouseDown(InputConstants.MOUSE_BUTTON_RIGHT));
         }
         if (player != null && prevSlot >= 0 && prevSlot <= 8
                 && player.getInventory().getSelectedSlot() != prevSlot) {

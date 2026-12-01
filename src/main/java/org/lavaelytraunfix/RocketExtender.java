@@ -70,6 +70,15 @@ public final class RocketExtender {
         return ModConfig.rocketExtenderEnabled && trackedRocketId != -1;
     }
 
+    public static double getRemainingSeconds() {
+        if (!isExtending() || extensionStartMs == 0L) {
+            return 0.0;
+        }
+        long timeoutMs = ModConfig.clamp(ModConfig.rocketExtenderTimeoutSec, 3, 55) * 1000L;
+        long rem = Math.max(0L, timeoutMs - (System.currentTimeMillis() - extensionStartMs));
+        return rem / 1000.0;
+    }
+
     public static void onOutgoingPacket(Packet<?> packet) {
         if (!ModConfig.rocketExtenderEnabled || ModConfig.antiMovedWronglyEnabled || packet == null) {
             return;

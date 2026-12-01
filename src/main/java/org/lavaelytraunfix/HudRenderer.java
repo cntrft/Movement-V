@@ -7,6 +7,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -131,7 +132,7 @@ public final class HudRenderer {
     }
 
     public static void render(Object graphics) {
-        if (!ModConfig.hudEnabled && !ModConfig.arrayListEnabled && !BlinkState.active && !AirFreezeState.active && !BedrockBreaker.isActive() && !AutoXP.isActiveNow()) {
+        if (!ModConfig.hudEnabled && !ModConfig.arrayListEnabled && !BlinkState.active && !AirFreezeState.active && !BedrockBreaker.isActive() && !AutoXP.isActiveNow() && !UtilityModules.isChorusHolding() && !RocketExtender.isExtending()) {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
@@ -193,6 +194,12 @@ public final class HudRenderer {
         }
         if (AutoXP.isActiveNow()) {
             lines.add("§a§l[AUTO-XP] §fПочинка брони...");
+        }
+        if (UtilityModules.isChorusHolding()) {
+            lines.add("§d§l[CHORUS] §fТелепорт удержан (Shift)");
+        }
+        if (RocketExtender.isExtending()) {
+            lines.add(String.format(Locale.US, "§b§l[ROCKET] §fОсталось: %.1fс", RocketExtender.getRemainingSeconds()));
         }
         if (BlinkState.active) {
             double dist = player.position().distanceTo(BlinkState.startPos);
@@ -263,6 +270,9 @@ public final class HudRenderer {
             for (MobEffectInstance inst : effects) {
                 if (shown >= 6) {
                     break;
+                }
+                if (UtilityModules.isFullbrightSyntheticEffect() && inst.getEffect().equals(MobEffects.NIGHT_VISION)) {
+                    continue;
                 }
                 String name = inst.getEffect().value().getDisplayName().getString();
                 int amp = inst.getAmplifier();
@@ -371,7 +381,8 @@ public final class HudRenderer {
         List<String> active = new ArrayList<>();
         for (BindManager.ModuleBind mb : BindManager.getAllModules()) {
             if (!mb.oneShot && !mb.blocked.getAsBoolean() && mb.state.getAsBoolean()) {
-                active.add(mb.displayName);
+                String suffix = ModConfig.arrayListSuffixes ? getArrayListSuffix(mb.id) : null;
+                active.add(suffix != null ? (mb.displayName + " §7[" + suffix + "]") : mb.displayName);
             }
         }
         if (active.isEmpty()) return;
@@ -397,6 +408,37 @@ public final class HudRenderer {
             lastNativeRenderNs = System.nanoTime();
         } catch (Throwable ignored) {
         }
+    }
+
+    private static String getArrayListSuffix(String id) {
+        return switch (id) {
+            case "killaura" -> String.format(Locale.US, "%.1f", ModConfig.auraRangeTenths / 10.0);
+            case "crystalaura" -> String.format(Locale.US, "%.1f", ModConfig.crystalPlaceRangeTenths / 10.0);
+            case "velocity" -> switch (ModConfig.clamp(ModConfig.velocityMode, 0, 4)) {
+                case 0 -> ModConfig.velocityPercent + "%";
+                case 1 -> "Grim 2.3.71";
+                case 2 -> "GRIM_SKIP";
+                case 3 -> "Mio Grim";
+                default -> "JumpReset";
+            };
+            case "noslow" -> switch (ModConfig.clamp(ModConfig.noSlowMode, 0, 4)) {
+                case 0 -> "Обычн.";
+                case 1 -> "Grim 2.3.71";
+                case 2 -> "DutyCycle";
+                case 3 -> "Mio Grim";
+                default -> "2b2t";
+            };
+            case "nofall" -> ModConfig.noFallMode == 1 ? "Grim" : "Пакет";
+            case "speedmine" -> ModConfig.speedMineMode == 0 ? (ModConfig.speedMinePercent + "%") : "Долом";
+            case "backtrack" -> ModConfig.backtrackDelayMs + "ms";
+            case "zoom" -> String.format(Locale.US, "%.1fx", ModConfig.zoomFactorTenths / 10.0);
+            case "rocketextender" -> RocketExtender.isExtending()
+                    ? String.format(Locale.US, "%.1fс", RocketExtender.getRemainingSeconds())
+                    : (ModConfig.rocketExtenderTimeoutSec + "с");
+            case "spearkill" -> ModConfig.spearBoostMode ? "Boost" : (ModConfig.spearMaxRange + "м");
+            case "fireworkspeed" -> ModConfig.maxFireworkSpeedBps <= 0 ? "MAX" : (ModConfig.maxFireworkSpeedBps + " бл/с");
+            default -> null;
+        };
     }
 
     private static String toRoman(int n) {

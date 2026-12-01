@@ -16,6 +16,7 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
+import org.lavaelytraunfix.core.PostRotationExecutor;
 import org.lavaelytraunfix.core.RotationManager;
 import org.lavaelytraunfix.core.SetbackTracker;
 import org.lavaelytraunfix.core.SlotManager;
@@ -142,16 +143,7 @@ public final class AnchorAura {
         if (!st.is(Blocks.RESPAWN_ANCHOR)) {
             BlockHitResult hit = Surround.findSupportHit(level, bestPos);
             if (hit == null) return;
-            if (!aimIfNeeded(player, hit.getLocation(), new AABB(hit.getBlockPos()), range)) return;
-            if (SlotManager.acquireSilent(player, ROT_OWNER, anchorSlot)) {
-                try {
-                    gm.useItemOn(player, InteractionHand.MAIN_HAND, hit);
-                    player.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, false);
-                    actionDelay = ModConfig.clamp(ModConfig.anchorDelayTicks, 0, 8);
-                } finally {
-                    SlotManager.release(player);
-                }
-            }
+            executeWithOptionalRotation(player, gm, hit, new AABB(hit.getBlockPos()), anchorSlot, range);
             return;
         }
 
@@ -159,30 +151,45 @@ public final class AnchorAura {
                 ? st.getValue(BlockStateProperties.RESPAWN_ANCHOR_CHARGES)
                 : 0;
         BlockHitResult anchorHit = new BlockHitResult(Vec3.atCenterOf(bestPos), Direction.UP, bestPos, false);
-        if (!aimIfNeeded(player, anchorHit.getLocation(), new AABB(bestPos), range)) return;
-
         int useSlot = (charges == 0) ? glowSlot : detonateSlot;
-        if (SlotManager.acquireSilent(player, ROT_OWNER, useSlot)) {
-            try {
-                gm.useItemOn(player, InteractionHand.MAIN_HAND, anchorHit);
-                player.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, false);
-                actionDelay = ModConfig.clamp(ModConfig.anchorDelayTicks, 0, 8);
-            } finally {
-                SlotManager.release(player);
-            }
-        }
+        executeWithOptionalRotation(player, gm, anchorHit, new AABB(bestPos), useSlot, range);
     }
 
-    private static boolean aimIfNeeded(LocalPlayer player, Vec3 aimPos, AABB box, double range) {
-        if (!ModConfig.anchorRotate) return true;
-        Vec3 eye = player.getEyePosition();
-        RotationManager.request(
-                ROT_OWNER, RotationManager.PRIO_CRYSTAL - 1,
-                RotationManager.getYawTo(eye, aimPos),
-                RotationManager.getPitchTo(eye, aimPos),
-                3, false
-        );
-        return !ModConfig.moveFixEnabled || RotationManager.isServerAimedAtBox(eye, box, range + 0.35);
+    private static void executeWithOptionalRotation(
+            LocalPlayer player, MultiPlayerGameMode gm, BlockHitResult hit, AABB box, int useSlot, double range
+    ) {
+        Runnable action = () -> {
+            Minecraft m = Minecraft.getInstance();
+            LocalPlayer lp = m.player;
+            MultiPlayerGameMode mgm = m.gameMode;
+            if (!ModConfig.anchorAuraEnabled || lp == null || mgm == null || !lp.isAlive()) return;
+            if (ModConfig.anchorRotate && ModConfig.moveFixEnabled
+                    && !RotationManager.isServerAimedAtBox(lp.getEyePosition(), box, range + 0.35)) {
+                return;
+            }
+            if (SlotManager.acquireSilent(lp, ROT_OWNER, useSlot)) {
+                try {
+                    mgm.useItemOn(lp, InteractionHand.MAIN_HAND, hit);
+                    lp.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, false);
+                    actionDelay = ModConfig.clamp(ModConfig.anchorDelayTicks, 0, 8);
+                } finally {
+                    SlotManager.release(lp);
+                }
+            }
+        };
+
+        if (ModConfig.anchorRotate) {
+            Vec3 eye = player.getEyePosition();
+            RotationManager.request(
+                    ROT_OWNER, RotationManager.PRIO_CRYSTAL - 1,
+                    RotationManager.getYawTo(eye, hit.getLocation()),
+                    RotationManager.getPitchTo(eye, hit.getLocation()),
+                    3, false
+            );
+            PostRotationExecutor.schedule(action);
+        } else {
+            action.run();
+        }
     }
 
     private static int findSlot(LocalPlayer player, net.minecraft.world.item.Item item) {
