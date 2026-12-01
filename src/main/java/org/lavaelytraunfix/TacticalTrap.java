@@ -61,7 +61,9 @@ public final class TacticalTrap {
         // Игнорируем собственный бросок жемчуга
         if (spawn.distanceToSqr(player.getEyePosition()) <= 4.0) return;
 
-        Vec3 vel = new Vec3(packet.getXa(), packet.getYa(), packet.getZa());
+        Entity spawned = mc.level.getEntity(packet.getId());
+        Vec3 vel = spawned != null ? spawned.getDeltaMovement() : Vec3.ZERO;
+        if (vel.lengthSqr() <= 1.0e-5) return;
         predictAndQueuePearlBlock(mc.level, player, spawn, vel);
     }
 

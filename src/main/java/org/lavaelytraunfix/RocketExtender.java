@@ -79,7 +79,7 @@ public final class RocketExtender {
         if (player == null) return;
 
         if (packet instanceof ServerboundUseItemPacket useItem) {
-            if (player.getItemInHand(useItem.getHand()).is(Items.FIREWORK_ROCKET)) {
+            if (player.getItemInHand(useItem.hand()).is(Items.FIREWORK_ROCKET)) {
                 launchPosition = player.position();
                 serverRemovalReceived = false;
             }
