@@ -10,6 +10,7 @@ import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.inventory.tooltip.TooltipComponent;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.ItemStackTemplate;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.Bees;
 import net.minecraft.world.item.component.ItemContainerContents;
@@ -95,9 +96,9 @@ public final class BetterTooltips {
                 for (int i = 0; i < 27; i++) items[i] = ItemStack.EMPTY;
                 boolean any = false;
                 int idx = 0;
-                for (ItemStack s : contents.nonEmptyItems()) {
+                for (ItemStackTemplate tmpl : contents.nonEmptyItems()) {
                     if (idx >= 27) break;
-                    items[idx++] = s;
+                    items[idx++] = tmpl.create();
                     any = true;
                 }
                 if (any) {
