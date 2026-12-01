@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "id": "lavaelytraunfix",
-  "version": "4.5.0",
+  "version": "4.6.0",
   "name": "VVVariousTweaks",
-  "description": "VVVariousTweaks 4.5: Chat Commands Fix + Tab Autocomplete, SpearKill/SpearBoost (26.3 KineticWeapon), WindHop (AutoWindCharge), RocketExtender, ElytraRecast, AnchorAura, HoleSnap, AutoTrap, SelfTrap, HoleFiller, AntiPhase, AntiPearl, AutoBowRelease, AutoMace Elytra-Dive for 26.3.",
+  "description": "VVVariousTweaks 4.6: BetterTooltips (Shulkers/Containers/EnderChest/Books/Bees/Food/Stew/Maps/Durability), Fullbright, NoRender, Zoom, ArrayList, Clutch (MLG), ChorusControl, Avoid, AntiLevitation, NoPacketKick, AutoReconnect, AutoRespawn, AntiAFK, AutoWalk, LockSlots for 26.3.",
   "environment": "client",
   "entrypoints": {
     "client": [

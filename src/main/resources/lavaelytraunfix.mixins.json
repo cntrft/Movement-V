@@ -29,7 +29,13 @@
     "PowderSnowBlockMixin",
     "ChatScreenMixin",
     "CommandSuggestionsMixin",
-    "ClientLevelMixin"
+    "ClientLevelMixin",
+    "ItemMixin",
+    "ItemStackMixin",
+    "ClientTooltipComponentMixin",
+    "ScreenEffectRendererMixin",
+    "HudMixin",
+    "GameRendererMixin"
   ],
   "server": []
 }
