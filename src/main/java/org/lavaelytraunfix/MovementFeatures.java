@@ -572,7 +572,7 @@ public final class MovementFeatures {
         Backtrack.tick(player);
         GrimModules.tick(player);
         UtilityModules.tick(player);
-        RotationManager.refreshLateRequest(player);
+        RotationManager.onPostTravel(player);
 
         boolean jumpDown = player.input != null && player.input.keyPresses.jump();
         boolean jumpPressed = jumpDown && !LavaSpoofState.wasJumping;

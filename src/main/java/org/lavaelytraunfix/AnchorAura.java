@@ -13,7 +13,6 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import org.lavaelytraunfix.core.PostRotationExecutor;
@@ -25,12 +24,12 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * AnchorAura 4.7.0:
- * - Мульти-целевая оценка урона по всем врагам в радиусе + Target Hysteresis
- * - NoFriendPop (защита друзей от сплеша) + NoSelfPop с прогнозом скорости
- * - StrictDirection (выбор видимой грани якоря под GrimAC)
- * - Синхронизация с Surround и Blocker (не ставит в их блоки)
- * - PostRotationExecutor (исполнение без задержки в 1 тик)
+ * AnchorAura 4.7.1:
+ * - Post-Travel дорасчёт угла и строгий серверный Raycast по грани блока (независимо от MoveFix)
+ * - NoSelfPop с прогнозом собственной скорости (CrystalAura.calcSelfCrystalDamage)
+ * - Точная проверка дистанции и видимости до реальной опорной грани при установке якоря
+ * - Точка клика строго на поверхности (0.50), StrictDirection через canSeeBlockFace()
+ * - Мульти-целевая оценка + Target Hysteresis + NoFriendPop + синхронизация с Surround/Blocker
  */
 public final class AnchorAura {
     public static final String ROT_OWNER = "AnchorAura";
@@ -105,6 +104,8 @@ public final class AnchorAura {
         Vec3 eye = player.getEyePosition();
 
         BlockPos bestPos = null;
+        BlockHitResult bestHit = null;
+        boolean bestIsAnchor = false;
         Player bestTarget = null;
         double bestScore = -1.0;
 
@@ -114,21 +115,29 @@ public final class AnchorAura {
                 for (int dy = -1; dy <= 2; dy++) {
                     for (int dz = -3; dz <= 3; dz++) {
                         BlockPos bp = center.offset(dx, dy, dz);
-                        if (eye.distanceTo(Vec3.atCenterOf(bp)) > range) continue;
                         if (Surround.isPlacingAt(bp) || Blocker.isPlacingAt(bp)) continue;
 
                         BlockState st = level.getBlockState(bp);
                         boolean isAnchor = st.is(Blocks.RESPAWN_ANCHOR);
+                        BlockHitResult candidateHit;
+
                         if (!isAnchor) {
                             if (anchorSlot == -1 || !st.canBeReplaced() || Surround.hasBlockingEntity(level, bp)) {
                                 continue;
                             }
-                            if (Surround.findSupportHit(level, bp) == null) continue;
+                            candidateHit = findAnchorSupportHit(player, level, eye, bp, range);
+                            if (candidateHit == null) continue;
+                        } else {
+                            Direction face = pickAnchorFace(player, eye, bp);
+                            if (face == null) continue;
+                            Vec3 hitVec = Vec3.atCenterOf(bp).add(face.getStepX() * 0.5, face.getStepY() * 0.5, face.getStepZ() * 0.5);
+                            if (eye.distanceTo(hitVec) > range) continue;
+                            candidateHit = new BlockHitResult(hitVec, face, bp, false);
                         }
 
                         Vec3 boomPos = Vec3.atCenterOf(bp);
-                        // Якорь имеет силу взрыва 5.0 (против 6.0 у кристалла -> ~0.85x коэффициент)
-                        double selfDmg = CrystalAura.calcCrystalDamage(level, boomPos, player, false) * 0.85;
+                        // Якорь имеет силу взрыва 5.0 (против 6.0 у кристалла -> ~0.85x), с прогнозом своей скорости!
+                        double selfDmg = CrystalAura.calcSelfCrystalDamage(level, boomPos, player) * 0.85;
                         if (selfDmg > maxSelf || (ModConfig.crystalNoSelfPop && selfDmg >= selfHp - 1.5)) {
                             continue;
                         }
@@ -146,6 +155,8 @@ public final class AnchorAura {
                         if (score > bestScore) {
                             bestScore = score;
                             bestPos = bp;
+                            bestHit = candidateHit;
+                            bestIsAnchor = isAnchor;
                             bestTarget = target;
                         }
                     }
@@ -153,28 +164,55 @@ public final class AnchorAura {
             }
         }
 
-        if (bestPos == null) {
+        if (bestPos == null || bestHit == null) {
             RotationManager.clearOwner(ROT_OWNER);
             return;
         }
         lastTarget = bestTarget;
 
         MultiPlayerGameMode gm = mc.gameMode;
-        BlockState st = level.getBlockState(bestPos);
-        if (!st.is(Blocks.RESPAWN_ANCHOR)) {
-            BlockHitResult hit = Surround.findSupportHit(level, bestPos);
-            if (hit == null) return;
-            executeWithOptionalRotation(player, gm, hit, new AABB(hit.getBlockPos()), anchorSlot, range);
+        if (!bestIsAnchor) {
+            executeWithOptionalRotation(player, gm, bestHit, anchorSlot, range);
             return;
         }
 
+        BlockState st = level.getBlockState(bestPos);
         int charges = st.hasProperty(BlockStateProperties.RESPAWN_ANCHOR_CHARGES)
                 ? st.getValue(BlockStateProperties.RESPAWN_ANCHOR_CHARGES) : 0;
-        Direction face = pickAnchorFace(player, eye, bestPos);
-        Vec3 hitVec = Vec3.atCenterOf(bestPos).add(face.getStepX() * 0.48, face.getStepY() * 0.48, face.getStepZ() * 0.48);
-        BlockHitResult anchorHit = new BlockHitResult(hitVec, face, bestPos, false);
         int useSlot = (charges == 0) ? glowSlot : detonateSlot;
-        executeWithOptionalRotation(player, gm, anchorHit, new AABB(bestPos), useSlot, range);
+        executeWithOptionalRotation(player, gm, bestHit, useSlot, range);
+    }
+
+    /**
+     * Подбирает опорную грань соседнего блока в пределах range (и с проверкой видимости при StrictDirection).
+     */
+    private static BlockHitResult findAnchorSupportHit(
+            LocalPlayer player, Level level, Vec3 eye, BlockPos targetPos, double range
+    ) {
+        double rangeSq = range * range;
+        BlockHitResult best = null;
+        double bestDistSq = Double.MAX_VALUE;
+        for (Direction d : Direction.values()) {
+            BlockPos neighbor = targetPos.relative(d);
+            if (level.getBlockState(neighbor).canBeReplaced()) continue;
+            Direction face = d.getOpposite();
+            Vec3 hitVec = Vec3.atCenterOf(neighbor).add(
+                    face.getStepX() * 0.5,
+                    face.getStepY() * 0.5,
+                    face.getStepZ() * 0.5
+            );
+            double dSq = eye.distanceToSqr(hitVec);
+            if (dSq > rangeSq) continue;
+            if (ModConfig.anchorStrictDirection
+                    && !RotationManager.canSeeBlockFace(player, eye, neighbor, hitVec)) {
+                continue;
+            }
+            if (dSq < bestDistSq) {
+                bestDistSq = dSq;
+                best = new BlockHitResult(hitVec, face, neighbor, false);
+            }
+        }
+        return best;
     }
 
     private static Direction pickAnchorFace(LocalPlayer player, Vec3 eye, BlockPos bp) {
@@ -183,34 +221,33 @@ public final class AnchorAura {
         }
         Direction bestVisible = null;
         double bestVisDist = Double.MAX_VALUE;
-        Direction bestAny = Direction.UP;
-        double bestAnyDist = Double.MAX_VALUE;
 
         for (Direction dir : Direction.values()) {
             Vec3 facePt = Vec3.atCenterOf(bp).add(dir.getStepX() * 0.5, dir.getStepY() * 0.5, dir.getStepZ() * 0.5);
-            double dSq = eye.distanceToSqr(facePt);
-            if (dSq < bestAnyDist) {
-                bestAnyDist = dSq;
-                bestAny = dir;
+            if (!RotationManager.canSeeBlockFace(player, eye, bp, facePt)) {
+                continue;
             }
-            if (RotationManager.canSeePoint(player, eye, facePt) && dSq < bestVisDist) {
+            double dSq = eye.distanceToSqr(facePt);
+            if (dSq < bestVisDist) {
                 bestVisDist = dSq;
                 bestVisible = dir;
             }
         }
-        return bestVisible != null ? bestVisible : bestAny;
+        return bestVisible;
     }
 
     private static void executeWithOptionalRotation(
-            LocalPlayer player, MultiPlayerGameMode gm, BlockHitResult hit, AABB box, int useSlot, double range
+            LocalPlayer player, MultiPlayerGameMode gm, BlockHitResult hit, int useSlot, double range
     ) {
         Runnable action = () -> {
             Minecraft m = Minecraft.getInstance();
             LocalPlayer lp = m.player;
             MultiPlayerGameMode mgm = m.gameMode;
             if (!ModConfig.anchorAuraEnabled || lp == null || mgm == null || !lp.isAlive()) return;
-            if (ModConfig.anchorRotate && ModConfig.moveFixEnabled
-                    && !RotationManager.isServerAimedAtBox(lp.getEyePosition(), box, range + 0.35)) {
+            Vec3 postEye = lp.getEyePosition();
+            if (postEye.distanceTo(hit.getLocation()) > range + 0.08) return;
+            if (ModConfig.anchorRotate
+                    && !RotationManager.isServerAimedAtBlock(lp, postEye, hit.getBlockPos(), range, !ModConfig.anchorStrictDirection)) {
                 return;
             }
             if (SlotManager.acquireSilent(lp, ROT_OWNER, useSlot)) {
@@ -228,7 +265,14 @@ public final class AnchorAura {
             Vec3 eye = player.getEyePosition();
             float yaw = RotationManager.getYawTo(eye, hit.getLocation());
             float pitch = RotationManager.getPitchTo(eye, hit.getLocation());
-            RotationManager.request(ROT_OWNER, RotationManager.PRIO_CRYSTAL - 1, yaw, pitch, 3, false);
+            RotationManager.request(ROT_OWNER, RotationManager.PRIO_CRYSTAL - 1, yaw, pitch, 3, false, lp -> {
+                Vec3 postEye = lp.getEyePosition();
+                if (postEye.distanceTo(hit.getLocation()) > range + 0.08) return null;
+                return new float[]{
+                        RotationManager.getYawTo(postEye, hit.getLocation()),
+                        RotationManager.getPitchTo(postEye, hit.getLocation())
+                };
+            });
             PostRotationExecutor.schedule(action);
         } else {
             action.run();

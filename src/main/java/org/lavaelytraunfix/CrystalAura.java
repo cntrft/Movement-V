@@ -47,13 +47,13 @@ import java.util.Map;
 import java.util.SortedSet;
 
 /**
- * CrystalAura 4.7.0 (Nami + Shoreline + OpenHachimi + LiquidBounce 26.3):
- * - Мульти-целевая оценка по всем врагам в радиусе + Target Hysteresis
- * - Sequential Instant Re-Place сразу после взрыва кристалла (без потери темпа)
- * - NoFriendPop (защита друзей от сплеша в радиусе 12 бл.) + NoSelfPop с прогнозом своей скорости
- * - Armor-Break FacePlace (автоснижение мин. урона до 2.0, если у врага ломается броня)
- * - Синхронизация с Surround и Blocker (не мешает их постановке блоков)
- * - Instant Spawn Break, Block Update Trigger, Extrapolation, BasePlace, MineIgnore, DamageRatio
+ * CrystalAura 4.7.1:
+ * - Post-Travel дорасчёт углов для взрыва, установки и BasePlace (0 промахов на бегу)
+ * - Строгий серверный Raycast для взрыва и установки (включая Sequential и onEntitySpawn)
+ * - Умный Sequential: при взрыве целится в нижнюю видимую точку кристалла так, чтобы луч
+ *   одновременно попадал и в кристалл, и в верхнюю грань обсидиана для легитной перестановки под GrimAC
+ * - BasePlace переведён на PostRotationExecutor (больше не ставит обсидиан со старым углом)
+ * - StrictDirection проверяет реальную видимость грани через canSeeBlockFace()
  */
 public final class CrystalAura {
     public static final String ROT_OWNER = "CrystalAura";
@@ -163,15 +163,17 @@ public final class CrystalAura {
         }
         if (!valuable) return;
 
-        if (ModConfig.crystalRotate && ModConfig.moveFixEnabled
-                && !RotationManager.isServerAimedAtBox(eye, crystalBox, breakRange)) {
-            Vec3 aim = RotationManager.clampPointToBox(eye, RotationManager.shrinkBox(crystalBox, 0.06));
-            RotationManager.request(
-                    ROT_OWNER, RotationManager.PRIO_CRYSTAL,
-                    RotationManager.getYawTo(eye, aim),
-                    RotationManager.getPitchTo(eye, aim),
-                    3, false
-            );
+        // Если включены повороты — проверяем, смотрит ли серверный взгляд уже на кристалл (независимо от MoveFix)
+        if (ModConfig.crystalRotate && !RotationManager.isServerAimedAtBox(eye, crystalBox, breakRange)) {
+            Vec3 aim = pickCrystalAimPoint(player, eye, crystalBox, BlockPos.containing(boomPos.x, boomPos.y - 1.0, boomPos.z), breakRange);
+            if (aim != null) {
+                RotationManager.request(
+                        ROT_OWNER, RotationManager.PRIO_CRYSTAL,
+                        RotationManager.getYawTo(eye, aim),
+                        RotationManager.getPitchTo(eye, aim),
+                        3, false
+                );
+            }
             return;
         }
 
@@ -292,6 +294,25 @@ public final class CrystalAura {
         }
     }
 
+    /**
+     * Выбирает устойчивую точку наведения на кристалл.
+     * Если включён Sequential и игрок выше опоры — целится в точку над верхней гранью обсидиана,
+     * чтобы ОДИН серверный луч прошёл и через кристалл, и попал в опору под ним!
+     */
+    private static Vec3 pickCrystalAimPoint(
+            LocalPlayer player, Vec3 eye, AABB crystalBox, BlockPos basePos, double range
+    ) {
+        if (ModConfig.crystalSequential && basePos != null && eye.y >= basePos.getY() + 1.05) {
+            Vec3 dualPt = new Vec3(basePos.getX() + 0.5, basePos.getY() + 1.02, basePos.getZ() + 0.5);
+            if (eye.distanceTo(dualPt) <= range
+                    && RotationManager.canSeeBlockFace(player, eye, basePos, dualPt)) {
+                return dualPt;
+            }
+        }
+        Vec3 best = RotationManager.findBestAimPoint(player, eye, crystalBox, range, range);
+        return best != null ? best : RotationManager.clampPointToBox(eye, RotationManager.shrinkBox(crystalBox, 0.15));
+    }
+
     private static BlockPos tryBreakBestCrystal(LocalPlayer player, MultiPlayerGameMode gm, List<Player> enemies) {
         double breakRange = ModConfig.clamp(ModConfig.crystalBreakRangeTenths, 20, 60) / 10.0;
         Vec3 eye = player.getEyePosition();
@@ -340,22 +361,34 @@ public final class CrystalAura {
         activeThisTick = true;
         lastTarget = bestTarget;
         BlockPos crystalBase = BlockPos.containing(bestCrystal.getX(), bestCrystal.getY() - 1.0, bestCrystal.getZ());
-        Vec3 aim = RotationManager.clampPointToBox(eye, RotationManager.shrinkBox(bestCrystal.getBoundingBox(), 0.06));
+        Vec3 aim = pickCrystalAimPoint(player, eye, bestCrystal.getBoundingBox(), crystalBase, breakRange);
 
         if (ModConfig.crystalRotate) {
             float yaw;
             float pitch;
-            if (RotationManager.isDeadzoneHolding(player, eye, bestCrystal.getBoundingBox(), breakRange, breakRange)) {
+            if (!ModConfig.crystalSequential
+                    && RotationManager.isDeadzoneHolding(player, eye, bestCrystal.getBoundingBox(), breakRange, breakRange)) {
                 yaw = RotationManager.getLastSentYaw();
                 pitch = RotationManager.getLastSentPitch();
             } else {
                 yaw = RotationManager.getYawTo(eye, aim);
                 pitch = RotationManager.getPitchTo(eye, aim);
             }
-            RotationManager.request(ROT_OWNER, RotationManager.PRIO_CRYSTAL, yaw, pitch, 4, false);
 
             final Entity crystal = bestCrystal;
+            final BlockPos baseRef = crystalBase;
             final double bRange = breakRange;
+            RotationManager.request(ROT_OWNER, RotationManager.PRIO_CRYSTAL, yaw, pitch, 4, false, lp -> {
+                if (!crystal.isAlive() || crystal.isRemoved()) return null;
+                Vec3 postEye = lp.getEyePosition();
+                Vec3 postAim = pickCrystalAimPoint(lp, postEye, crystal.getBoundingBox(), baseRef, bRange);
+                if (postAim == null) return null;
+                return new float[]{
+                        RotationManager.getYawTo(postEye, postAim),
+                        RotationManager.getPitchTo(postEye, postAim)
+                };
+            });
+
             PostRotationExecutor.schedulePriority(() -> {
                 Minecraft m = Minecraft.getInstance();
                 LocalPlayer lp = m.player;
@@ -364,7 +397,7 @@ public final class CrystalAura {
                         || !crystal.isAlive() || crystal.isRemoved()) {
                     return;
                 }
-                if (!RotationManager.isServerAimedAtBox(lp.getEyePosition(), crystal.getBoundingBox(), bRange)) {
+                if (!RotationManager.isServerAimedAtEntity(lp, lp.getEyePosition(), crystal, bRange, bRange)) {
                     return;
                 }
                 executeBreakCrystal(lp, mgm, crystal);
@@ -431,11 +464,11 @@ public final class CrystalAura {
         Player bestTarget = null;
         double bestScore = -1.0;
 
-        // Sequential режим: если только что взорвали кристалл — проверяем мгновенную перестановку на ту же опору
+        // Sequential режим: проверяем мгновенную перестановку на ту же опору
         if (sequentialBase != null) {
             if (!Surround.isPlacingAt(sequentialBase) && !Blocker.isPlacingAt(sequentialBase)
                     && canPlaceCrystalAt(level, sequentialBase, true)) {
-                Direction dir = pickPlaceDirection(eye, sequentialBase);
+                Direction dir = pickPlaceDirection(player, eye, sequentialBase);
                 if (dir != null) {
                     Vec3 hitVec = getFaceCenter(sequentialBase, dir);
                     if (eye.distanceTo(hitVec) <= placeRange) {
@@ -474,7 +507,7 @@ public final class CrystalAura {
                             if (Surround.isPlacingAt(bp) || Blocker.isPlacingAt(bp)) continue;
                             if (!canPlaceCrystalAt(level, bp, false)) continue;
 
-                            Direction dir = pickPlaceDirection(eye, bp);
+                            Direction dir = pickPlaceDirection(player, eye, bp);
                             if (dir == null) continue;
 
                             Vec3 hitVec = getFaceCenter(bp, dir);
@@ -517,19 +550,26 @@ public final class CrystalAura {
         }
         Vec3 hitVec = getFaceCenter(bestPos, bestDir);
         if (ModConfig.crystalRotate) {
-            if (sequentialBase == null) {
-                float yaw = RotationManager.getYawTo(eye, hitVec);
-                float pitch = RotationManager.getPitchTo(eye, hitVec);
-                RotationManager.request(ROT_OWNER, RotationManager.PRIO_CRYSTAL, yaw, pitch, 4, false);
-            }
-
             final BlockPos pPos = bestPos;
             final Direction pDir = bestDir;
             final Vec3 pHit = hitVec;
             final double pRange = placeRange;
             final InteractionHand pHand = crystalHand;
             final int pSlot = crystalSlot;
-            final boolean isSequential = (sequentialBase != null);
+
+            if (sequentialBase == null) {
+                float yaw = RotationManager.getYawTo(eye, hitVec);
+                float pitch = RotationManager.getPitchTo(eye, hitVec);
+                RotationManager.request(ROT_OWNER, RotationManager.PRIO_CRYSTAL, yaw, pitch, 4, false, lp -> {
+                    Vec3 postEye = lp.getEyePosition();
+                    if (postEye.distanceTo(pHit) > pRange + 0.08) return null;
+                    return new float[]{
+                            RotationManager.getYawTo(postEye, pHit),
+                            RotationManager.getPitchTo(postEye, pHit)
+                    };
+                });
+            }
+
             PostRotationExecutor.schedule(() -> {
                 Minecraft m = Minecraft.getInstance();
                 LocalPlayer lp = m.player;
@@ -537,7 +577,12 @@ public final class CrystalAura {
                 if (!ModConfig.crystalAuraEnabled || lp == null || mgm == null || !lp.isAlive()) {
                     return;
                 }
-                if (!isSequential && !RotationManager.isServerAimedAtBox(lp.getEyePosition(), new AABB(pPos), pRange + 0.35)) {
+                Vec3 postEye = lp.getEyePosition();
+                if (postEye.distanceTo(pHit) > pRange + 0.08) {
+                    return;
+                }
+                // Всегда проверяем строгий Raycast на опору (включая Sequential — благодаря dual-hit лучу он проходит чисто!)
+                if (!RotationManager.isServerAimedAtBlock(lp, postEye, pPos, pRange, !ModConfig.crystalStrictDirection)) {
                     return;
                 }
                 executePlaceCrystal(lp, mgm, pPos, pDir, pHit, pHand, pSlot);
@@ -550,7 +595,7 @@ public final class CrystalAura {
     }
 
     /**
-     * BasePlace: если рядом с врагом нет обсидиана/бедрока для выгодного взрыва — ставит обсидиан.
+     * BasePlace: ставит обсидиан рядом с врагом строго через PostRotationExecutor (после отправки поворота).
      */
     private static void tryBasePlaceObsidian(LocalPlayer player, MultiPlayerGameMode gm, List<Player> enemies) {
         int obiSlot = findHotbarObsidianOnly(player);
@@ -582,6 +627,10 @@ public final class CrystalAura {
                         BlockHitResult hit = Surround.findSupportHit(level, bp);
                         if (hit == null) continue;
                         if (eye.distanceTo(hit.getLocation()) > placeRange) continue;
+                        if (ModConfig.crystalStrictDirection
+                                && !RotationManager.canSeeBlockFace(player, eye, hit.getBlockPos(), hit.getLocation())) {
+                            continue;
+                        }
 
                         Vec3 boomPos = new Vec3(bp.getX() + 0.5, bp.getY() + 1.0, bp.getZ() + 0.5);
                         double selfDmg = calcSelfCrystalDamage(level, boomPos, player);
@@ -606,28 +655,50 @@ public final class CrystalAura {
         if (bestBase == null || bestHit == null) return;
 
         activeThisTick = true;
+        final BlockHitResult fHit = bestHit;
+        final int fObiSlot = obiSlot;
+        final double fRange = placeRange;
+
+        Runnable placeAction = () -> {
+            Minecraft m = Minecraft.getInstance();
+            LocalPlayer lp = m.player;
+            MultiPlayerGameMode mgm = m.gameMode;
+            if (!ModConfig.crystalAuraEnabled || lp == null || mgm == null || !lp.isAlive()) return;
+            Vec3 postEye = lp.getEyePosition();
+            if (postEye.distanceTo(fHit.getLocation()) > fRange + 0.08) return;
+            if (ModConfig.crystalRotate
+                    && !RotationManager.isServerAimedAtBlock(lp, postEye, fHit.getBlockPos(), fRange, !ModConfig.crystalStrictDirection)) {
+                return;
+            }
+            if (!SlotManager.acquireSilent(lp, ROT_OWNER, fObiSlot)) return;
+            try {
+                mgm.useItemOn(lp, InteractionHand.MAIN_HAND, fHit);
+                if (ModConfig.crystalSwing) {
+                    lp.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, false);
+                }
+                basePlaceCooldown = 6;
+            } finally {
+                SlotManager.release(lp);
+            }
+        };
+
         if (ModConfig.crystalRotate) {
             RotationManager.request(
                     ROT_OWNER, RotationManager.PRIO_CRYSTAL,
-                    RotationManager.getYawTo(eye, bestHit.getLocation()),
-                    RotationManager.getPitchTo(eye, bestHit.getLocation()),
-                    3, false
+                    RotationManager.getYawTo(eye, fHit.getLocation()),
+                    RotationManager.getPitchTo(eye, fHit.getLocation()),
+                    3, false,
+                    lp -> {
+                        Vec3 postEye = lp.getEyePosition();
+                        return new float[]{
+                                RotationManager.getYawTo(postEye, fHit.getLocation()),
+                                RotationManager.getPitchTo(postEye, fHit.getLocation())
+                        };
+                    }
             );
-            if (ModConfig.moveFixEnabled
-                    && !RotationManager.isServerAimedAtBox(eye, new AABB(bestHit.getBlockPos()), placeRange + 0.35)) {
-                return;
-            }
-        }
-
-        if (!SlotManager.acquireSilent(player, ROT_OWNER, obiSlot)) return;
-        try {
-            gm.useItemOn(player, InteractionHand.MAIN_HAND, bestHit);
-            if (ModConfig.crystalSwing) {
-                player.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, false);
-            }
-            basePlaceCooldown = 6;
-        } finally {
-            SlotManager.release(player);
+            PostRotationExecutor.schedule(placeAction);
+        } else {
+            placeAction.run();
         }
     }
 
@@ -671,7 +742,6 @@ public final class CrystalAura {
         if (ModConfig.crystalFacePlace && hp <= ModConfig.crystalFacePlaceHp) {
             return 2.0F;
         }
-        // Armor-Break FacePlace: если любая часть брони цели ниже заданного % — добиваем броню
         int armorPct = ModConfig.clamp(ModConfig.crystalArmorBreakPct, 0, 30);
         if (armorPct > 0 && hasLowArmor(target, armorPct)) {
             return 2.0F;
@@ -712,13 +782,12 @@ public final class CrystalAura {
         return blocking.isEmpty();
     }
 
-    private static Direction pickPlaceDirection(Vec3 eye, BlockPos bp) {
+    private static Direction pickPlaceDirection(LocalPlayer player, Vec3 eye, BlockPos bp) {
         if (!ModConfig.crystalStrictDirection) {
             return Direction.UP;
         }
-        if (eye.y >= bp.getY() + 1.0) return Direction.UP;
-        Direction best = null;
-        double bestDist = Double.MAX_VALUE;
+        Direction bestVisible = null;
+        double bestVisDist = Double.MAX_VALUE;
         for (Direction d : Direction.values()) {
             if (d == Direction.DOWN && eye.y > bp.getY()) continue;
             if (d == Direction.UP && eye.y < bp.getY() + 1.0) continue;
@@ -726,13 +795,19 @@ public final class CrystalAura {
             if (d == Direction.SOUTH && eye.z < bp.getZ() + 1.0) continue;
             if (d == Direction.WEST && eye.x > bp.getX()) continue;
             if (d == Direction.EAST && eye.x < bp.getX() + 1.0) continue;
-            double dist = eye.distanceToSqr(getFaceCenter(bp, d));
-            if (dist < bestDist) {
-                bestDist = dist;
-                best = d;
+
+            Vec3 facePt = getFaceCenter(bp, d);
+            if (!RotationManager.canSeeBlockFace(player, eye, bp, facePt)) continue;
+
+            double dist = eye.distanceToSqr(facePt);
+            // Небольшой приоритет Direction.UP, если верхняя грань открыта
+            if (d == Direction.UP) dist *= 0.85;
+            if (dist < bestVisDist) {
+                bestVisDist = dist;
+                bestVisible = d;
             }
         }
-        return best;
+        return bestVisible;
     }
 
     private static Vec3 getFaceCenter(BlockPos bp, Direction dir) {
@@ -782,7 +857,7 @@ public final class CrystalAura {
     /**
      * Берёт максимум из урона по текущей позиции и по прогнозируемой позиции игрока на 1 тик вперёд (NoSelfPop защита на бегу).
      */
-    private static double calcSelfCrystalDamage(Level level, Vec3 explosionPos, LocalPlayer self) {
+    public static double calcSelfCrystalDamage(Level level, Vec3 explosionPos, LocalPlayer self) {
         double current = calcCrystalDamage(level, explosionPos, self, false);
         Vec3 dm = self.getDeltaMovement();
         if (dm.x * dm.x + dm.z * dm.z < 1.0e-4) {

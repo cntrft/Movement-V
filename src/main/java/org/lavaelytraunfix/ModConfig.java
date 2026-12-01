@@ -1654,7 +1654,7 @@ public final class ModConfig {
         try {
             Files.createDirectories(CONFIG_PATH.getParent());
             try (OutputStream out = Files.newOutputStream(CONFIG_PATH)) {
-                p.store(out, "VVVariousTweaks 4.7.0 Config");
+                p.store(out, "VVVariousTweaks 4.7.1 Config");
             }
         } catch (IOException ignored) {
         }

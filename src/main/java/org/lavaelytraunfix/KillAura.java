@@ -3,6 +3,7 @@ package org.lavaelytraunfix;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
@@ -22,7 +23,6 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.ShulkerBullet;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.item.component.SwingAnimation;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.lavaelytraunfix.core.PostRotationExecutor;
@@ -37,13 +37,12 @@ import java.util.Comparator;
 import java.util.List;
 
 /**
- * KillAura 4.7.0 (Meteor 26.3 + LiquidBounce + Epsilon):
- * - Мульти-цель 1..5 врагов за удар (как в Meteor)
- * - Умные фильтры 26.3: Игнор мирных нейтралов (Эндермены, Пиглины, Зомби-пиглины, Волки, NeutralMob),
- *   питомцев (OwnableEntity), мобов с именем, детёнышей, невидимых, настройка щита (Обычный/Игнор/Ломать)
- * - Ограничение по FOV (30°..360°), раздельная WallRange (0.0..4.5 бл.), Target Hysteresis
- * - 6-точечный Multi-Point Raytrace, Lead Aim, Aim-Lock Deadzone, режим поворота OnHit (На удар)
- * - Auto-Unblock своего щита на тик удара, автопауза на элитрах и в GUI, Smart Crits, TPS-синк, W-tap
+ * KillAura 4.7.1 (Meteor 26.3 + LiquidBounce 26.3 + Epsilon):
+ * - Post-Travel дорасчёт угла от финальных координат глаз (убирает промахи при стрейфе и прыжках)
+ * - Строгий Raycast по реальному хитбоксу цели перед ударом (никаких взмахов в пустоту)
+ * - Динамическое окно пре-поворота в режиме Silent (успевает довернуться даже на 180°)
+ * - Нативная поддержка 26.3 DataComponents.PIERCING_WEAPON (копьё) и getAttackAnimation()
+ * - Мульти-цель 1..5, фильтры нейтралов/питомцев/имён/детёнышей/невидимых/щита, FOV, WallRange, OnHit, Auto-Unblock
  */
 public final class KillAura {
     public static final String ROT_OWNER = "KillAura";
@@ -155,11 +154,11 @@ public final class KillAura {
 
         boolean skipCooldown = primary.entity instanceof ShulkerBullet;
         float requiredCharge = ModConfig.clamp(ModConfig.auraDelayPercent, 0, 100) / 100.0F;
+        float baseDelayTicks = Math.max(1.0F, player.getCurrentItemAttackStrengthDelay());
         float currentCharge = player.getAttackStrengthScale(0.5F);
         if (ModConfig.auraTpsSync && TickManager.hasData()) {
             float tps = Mth.clamp(TickManager.getTps(), 5.0F, 20.0F);
-            float baseDelay = Math.max(1.0F, player.getCurrentItemAttackStrengthDelay());
-            float syncedDelay = baseDelay * (20.0F / tps);
+            float syncedDelay = baseDelayTicks * (20.0F / tps);
             float syncedCharge = Mth.clamp((ticksSinceAttack + 0.5F) / syncedDelay, 0.0F, 1.0F);
             currentCharge = Math.min(currentCharge, syncedCharge);
         }
@@ -190,26 +189,58 @@ public final class KillAura {
         int rotMode = ModConfig.clamp(ModConfig.auraRotateMode, 0, 3); // 0=Silent, 1=Hold, 2=None, 3=OnHit
         boolean willAttackThisTick = chargeReady && !waitingSmartCrit;
 
+        float rawYaw = RotationManager.getYawTo(primary.eye, primary.aimPoint);
+        float rawPitch = RotationManager.getPitchTo(primary.eye, primary.aimPoint);
+
+        // Динамическое окно пре-поворота для Silent: начинаем поворачиваться заранее, чтобы успеть до удара
+        boolean silentPreRotate = false;
+        if (rotMode == 0) {
+            float yawNeed = Math.abs(Mth.wrapDegrees(rawYaw - RotationManager.getLastSentYaw()));
+            float pitchNeed = Math.abs(rawPitch - RotationManager.getLastSentPitch());
+            float maxStep = Math.max(12.0F, RotationManager.getEffectiveMaxStep());
+            int ticksToTurn = (int) Math.ceil(Math.max(yawNeed, pitchNeed) / maxStep);
+            float ticksUntilReady = Math.max(0.0F, (requiredCharge - currentCharge) * baseDelayTicks);
+            silentPreRotate = skipCooldown || willAttackThisTick || ticksUntilReady <= Math.max(2, ticksToTurn + 1);
+        }
+
         boolean readyToRotate = switch (rotMode) {
             case 1 -> true; // Hold: держим прицел постоянно
             case 2 -> false; // None: без поворотов
             case 3 -> willAttackThisTick; // OnHit: поворачиваемся строго в тик удара
-            default -> skipCooldown || currentCharge >= Math.max(0.0F, requiredCharge - 0.18F); // Silent
+            default -> silentPreRotate; // Silent (динамический пре-поворот)
         };
 
+        final Entity primaryEntity = primary.entity;
+        final double attackRange = range;
+        final double attackWallRange = wallRange;
+
         if (readyToRotate) {
-            // Aim-Lock Deadzone: если серверный луч уже внутри хитбокса цели — удерживаем текущий угол без микро-дёрганий
             float aimYaw;
             float aimPitch;
-            if (RotationManager.isDeadzoneHolding(player, primary.eye, primary.box, range, wallRange)) {
+            if (RotationManager.isDeadzoneHolding(player, primary.eye, primary.realBox, attackRange, attackWallRange)) {
                 aimYaw = RotationManager.getLastSentYaw();
                 aimPitch = RotationManager.getLastSentPitch();
             } else {
-                aimYaw = RotationManager.getYawTo(primary.eye, primary.aimPoint);
-                aimPitch = RotationManager.getPitchTo(primary.eye, primary.aimPoint);
+                aimYaw = rawYaw;
+                aimPitch = rawPitch;
             }
             int hold = (rotMode == 1) ? 4 : (rotMode == 3 ? 1 : 2);
-            RotationManager.request(ROT_OWNER, RotationManager.PRIO_AURA, aimYaw, aimPitch, hold, false);
+
+            // Post-Travel дорасчёт угла от финальных координат глаз ПОСЛЕ travel() и ПЕРЕД sendPosition()
+            RotationManager.request(ROT_OWNER, RotationManager.PRIO_AURA, aimYaw, aimPitch, hold, false, lp -> {
+                if (!primaryEntity.isAlive() || primaryEntity.isRemoved()) return null;
+                Vec3 postEye = getBestEyePos(lp, primaryEntity);
+                AABB realBox = primaryEntity.getBoundingBox();
+                if (RotationManager.isDeadzoneHolding(lp, postEye, realBox, attackRange, attackWallRange)) {
+                    return new float[]{RotationManager.getLastSentYaw(), RotationManager.getLastSentPitch()};
+                }
+                Vec3 postAim = computeAimPointForEntity(lp, postEye, primaryEntity, attackRange, attackWallRange);
+                if (postAim == null) return null;
+                return new float[]{
+                        RotationManager.getYawTo(postEye, postAim),
+                        RotationManager.getPitchTo(postEye, postAim)
+                };
+            });
         } else if (rotMode == 3) {
             RotationManager.clearOwner(ROT_OWNER);
         }
@@ -224,14 +255,11 @@ public final class KillAura {
         }
 
         if (rotMode == 2) {
-            executeMultiAttack(player, mc.gameMode, attackList);
+            executeMultiAttack(player, mc.gameMode, attackList, attackRange, attackWallRange);
             return;
         }
 
-        // PostRotationExecutor: атакуем в ЭТОМ же тике сразу ПОСЛЕ отправки пакета с новым поворотом
-        final Entity primaryEntity = primary.entity;
-        final double attackRange = range;
-        final boolean strictAimCheck = (maxTargets == 1);
+        // PostRotationExecutor: атакуем в ЭТОМ же тике сразу ПОСЛЕ отправки пакета с точным post-travel углом
         PostRotationExecutor.schedulePriority(() -> {
             Minecraft m = Minecraft.getInstance();
             LocalPlayer lp = m.player;
@@ -243,20 +271,17 @@ public final class KillAura {
                 return;
             }
             Vec3 postEye = getBestEyePos(lp, primaryEntity);
-            AABB postBox = RotationManager.predictTargetBox(primaryEntity, true);
-            if (postEye.distanceTo(RotationManager.clampPointToBox(postEye, postBox)) > attackRange + 0.12) {
+            // Строгий Raycast по РЕАЛЬНОМУ хитбоксу главной цели (никаких взмахов в пустоту!)
+            if (!RotationManager.isServerAimedAtEntity(lp, postEye, primaryEntity, attackRange, attackWallRange)) {
                 return;
             }
-            if (strictAimCheck
-                    && !RotationManager.isServerAimedAtBox(postEye, postBox, attackRange)
-                    && !RotationManager.isServerAimedAtBox(postEye, primaryEntity.getBoundingBox(), attackRange)) {
-                return;
-            }
-            executeMultiAttack(lp, gm, attackList);
+            executeMultiAttack(lp, gm, attackList, attackRange, attackWallRange);
         });
     }
 
-    private static void executeMultiAttack(LocalPlayer player, MultiPlayerGameMode gm, List<Entity> targets) {
+    private static void executeMultiAttack(
+            LocalPlayer player, MultiPlayerGameMode gm, List<Entity> targets, double range, double wallRange
+    ) {
         if (targets.isEmpty()) return;
 
         // Auto-Unblock: в 26.3 с поднятым щитом атака не проходит — опускаем его ровно на тик удара
@@ -293,13 +318,30 @@ public final class KillAura {
                 }
             }
 
+            ItemStack activeWeapon = player.getMainHandItem();
+            var piercingWeapon = activeWeapon.get(DataComponents.PIERCING_WEAPON);
             boolean hitAny = false;
-            for (Entity target : targets) {
-                if (target == null || !target.isAlive() || target.isRemoved()) continue;
-                gm.attack(player, target);
+
+            if (piercingWeapon != null && !player.isSpectator()) {
+                // Нативная 26.3 атака для копья (DataComponents.PIERCING_WEAPON)
+                gm.piercingAttack(activeWeapon.getAttackAnimation(), piercingWeapon);
                 hitAny = true;
-                if (ModConfig.auraSwing) {
-                    player.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, false);
+            } else {
+                for (Entity target : targets) {
+                    if (target == null || !target.isAlive() || target.isRemoved()) continue;
+                    // Пост-проверка реальной дистанции для каждой цели в списке (актуально при maxTargets > 1)
+                    Vec3 eye = getBestEyePos(player, target);
+                    Vec3 closest = RotationManager.clampPointToBox(eye, target.getBoundingBox());
+                    if (eye.distanceTo(closest) > range + 0.02) continue;
+                    if (wallRange <= 0.0 && !RotationManager.canSeePoint(player, eye, closest)
+                            && RotationManager.findBestAimPoint(player, eye, target.getBoundingBox(), range, 0.0) == null) {
+                        continue;
+                    }
+                    gm.attack(player, target);
+                    hitAny = true;
+                    if (ModConfig.auraSwing) {
+                        player.swing(InteractionHand.MAIN_HAND, activeWeapon.getAttackAnimation(), false);
+                    }
                 }
             }
 
@@ -317,6 +359,31 @@ public final class KillAura {
         }
     }
 
+    /**
+     * Выбирает точку наведения: проверяет реальный хитбокс на reach и видимость,
+     * затем (при включённом Lead Aim) мягко смещает прицел по вектору движения цели в пределах хитбокса.
+     */
+    private static Vec3 computeAimPointForEntity(
+            LocalPlayer player, Vec3 eye, Entity target, double range, double wallRange
+    ) {
+        AABB realBox = target.getBoundingBox();
+        Vec3 baseAim = RotationManager.findBestAimPoint(player, eye, realBox, range, wallRange);
+        if (baseAim == null) {
+            return null;
+        }
+        if (ModConfig.rotLeadAim) {
+            AABB predBox = RotationManager.predictTargetBox(target, true);
+            if (predBox != realBox) {
+                Vec3 predAim = RotationManager.findBestAimPoint(player, eye, predBox, range, wallRange);
+                // Применяем упреждение только если оно не уводит прицел за пределы реального хитбокса
+                if (predAim != null && realBox.inflate(0.05).contains(predAim)) {
+                    return predAim;
+                }
+            }
+        }
+        return baseAim;
+    }
+
     private static List<Candidate> findBestTargets(
             LocalPlayer player, double range, double wallRange, int maxTargets
     ) {
@@ -330,15 +397,15 @@ public final class KillAura {
                 continue;
             }
             Vec3 eye = getBestEyePos(player, e);
-            AABB predBox = RotationManager.predictTargetBox(e, true);
-            Vec3 aimPoint = RotationManager.findBestAimPoint(player, eye, predBox, range, wallRange);
+            AABB realBox = e.getBoundingBox();
+            // Строгий фильтр дистанции строго по РЕАЛЬНОМУ хитбоксу (никакого фантомного reach от Lead Aim!)
+            if (eye.distanceTo(RotationManager.clampPointToBox(eye, realBox)) > range) {
+                continue;
+            }
+
+            Vec3 aimPoint = computeAimPointForEntity(player, eye, e, range, wallRange);
             if (aimPoint == null) {
-                // Fallback на текущий (не прогнозируемый) хитбокс, если цель на самом краю дистанции
-                predBox = e.getBoundingBox();
-                aimPoint = RotationManager.findBestAimPoint(player, eye, predBox, range, wallRange);
-                if (aimPoint == null) {
-                    continue;
-                }
+                continue;
             }
 
             if (fov < 360 && !RotationManager.isWithinFov(player, eye, aimPoint, fov)) {
@@ -356,12 +423,12 @@ public final class KillAura {
                 default -> Math.sqrt(dSq);
             };
 
-            // Target Hysteresis: небольшой бонус удержания текущей цели, чтобы аура не металась между 2 врагами
+            // Target Hysteresis: небольшой бонус удержания текущей цели
             if (e == currentTarget) {
                 score -= (ModConfig.auraSortMode == 2 ? 6.0 : 0.35);
             }
 
-            list.add(new Candidate(e, eye, predBox, aimPoint, score));
+            list.add(new Candidate(e, eye, realBox, aimPoint, score));
         }
 
         if (list.size() > 1) {
@@ -382,7 +449,6 @@ public final class KillAura {
             return false;
         }
 
-        // Общие фильтры (как в Meteor 26.3 и CheatUtils 26.3)
         if (ModConfig.auraIgnoreNamed && e.hasCustomName()) {
             return false;
         }
@@ -409,13 +475,13 @@ public final class KillAura {
             return ModConfig.auraTargetMode != 2;
         }
 
-        // Умный фильтр нейтральных мобов без агрессии на игрока (Эндермены, Пиглины, Зомби-пиглины, Волки, NeutralMob)
+        // Умный фильтр нейтральных мобов без агрессии на игрока
         boolean neutralCalm = false;
         if (ModConfig.auraIgnorePassive) {
             if (e instanceof Enderman enderman) {
                 if (!enderman.isCreepy()) return false;
             } else if (e instanceof PiglinBrute) {
-                // Пиглин-брут всегда враждебен!
+                // Пиглин-брут всегда враждебен
             } else if (e instanceof Piglin || e instanceof ZombifiedPiglin || e instanceof Wolf) {
                 if (!((Mob) e).isAggressive()) return false;
             } else if (e instanceof NeutralMob) {
@@ -463,6 +529,8 @@ public final class KillAura {
         if (st == null || st.isEmpty()) return false;
         return st.is(ItemTags.SWORDS)
                 || st.is(ItemTags.AXES)
+                || st.is(ItemTags.SPEARS)
+                || st.has(DataComponents.PIERCING_WEAPON)
                 || st.is(Items.MACE)
                 || st.is(Items.TRIDENT);
     }
@@ -506,9 +574,10 @@ public final class KillAura {
         if (st.is(Items.DIAMOND_AXE)) return 65;
         if (st.is(Items.TRIDENT)) return 60;
         if (st.is(ItemTags.SWORDS)) return 50;
+        if (st.is(ItemTags.SPEARS) || st.has(DataComponents.PIERCING_WEAPON)) return 45;
         if (st.is(ItemTags.AXES)) return 40;
         return 0;
     }
 
-    private record Candidate(Entity entity, Vec3 eye, AABB box, Vec3 aimPoint, double score) {}
+    private record Candidate(Entity entity, Vec3 eye, AABB realBox, Vec3 aimPoint, double score) {}
 }
