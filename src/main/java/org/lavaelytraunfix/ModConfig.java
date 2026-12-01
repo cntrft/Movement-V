@@ -90,8 +90,12 @@ public final class ModConfig {
 
     public static boolean antiMovedWronglyEnabled = false;
     public static boolean moveFixEnabled = true;
+    public static int moveFixMode = 0; // 0=Silent (WASD), 1=Strict (По серверу)
     public static boolean rotHumanizeEnabled = false;
     public static int rotSmoothSpeed = 42;
+    public static boolean rotVisualSync = true;
+    public static boolean rotLeadAim = true;
+    public static boolean rotDeadzone = true;
     public static boolean packetLimiterEnabled = false;
     public static int packetLimiterMaxPerSec = 280;
     public static boolean noServerSlotEnabled = false;
@@ -225,6 +229,18 @@ public final class ModConfig {
     public static boolean auraMultitask = true;
     public static boolean auraSwing = true;
     public static boolean auraThroughWalls = false;
+    public static int auraWallRangeTenths = 0;
+    public static int auraMaxTargets = 1;
+    public static int auraFov = 360;
+    public static boolean auraIgnorePassive = true;
+    public static boolean auraIgnoreTamed = true;
+    public static boolean auraIgnoreNamed = true;
+    public static boolean auraIgnoreBabies = false;
+    public static boolean auraIgnoreInvisible = false;
+    public static int auraShieldMode = 0; // 0=Обычный, 1=Игнор, 2=Ломать топором
+    public static boolean auraAutoUnblock = true;
+    public static boolean auraPauseElytra = true;
+    public static boolean auraPauseGui = true;
     public static boolean auraTpsSync = true;
     public static boolean auraSmartCrits = false;
 
@@ -253,6 +269,9 @@ public final class ModConfig {
     public static boolean crystalBasePlace = false;
     public static boolean crystalMineIgnore = true;
     public static int crystalMinRatioTenths = 10;
+    public static boolean crystalNoFriendPop = true;
+    public static int crystalArmorBreakPct = 15;
+    public static boolean crystalSequential = true;
 
     // === Surround / FeetTrap ===
     public static boolean surroundEnabled = false;
@@ -303,6 +322,8 @@ public final class ModConfig {
     public static int anchorMaxSelfDmg = 10;
     public static int anchorDelayTicks = 1;
     public static boolean anchorRotate = true;
+    public static boolean anchorNoFriendPop = true;
+    public static boolean anchorStrictDirection = true;
 
     public static boolean holeSnapEnabled = false;
     public static int holeSnapRange = 5;
@@ -857,8 +878,12 @@ public final class ModConfig {
     public static void readFeatureSettings(Properties p) {
         antiMovedWronglyEnabled = getBool(p, "antiMovedWronglyEnabled", false);
         moveFixEnabled = getBool(p, "moveFixEnabled", true);
+        moveFixMode = clamp(getInt(p, "moveFixMode", 0), 0, 1);
         rotHumanizeEnabled = getBool(p, "rotHumanizeEnabled", false);
         rotSmoothSpeed = clamp(getInt(p, "rotSmoothSpeed", 42), 15, 90);
+        rotVisualSync = getBool(p, "rotVisualSync", true);
+        rotLeadAim = getBool(p, "rotLeadAim", true);
+        rotDeadzone = getBool(p, "rotDeadzone", true);
         packetLimiterEnabled = getBool(p, "packetLimiterEnabled", false);
         packetLimiterMaxPerSec = clamp(getInt(p, "packetLimiterMaxPerSec", 280), 120, 450);
         noServerSlotEnabled = getBool(p, "noServerSlotEnabled", false);
@@ -977,13 +1002,26 @@ public final class ModConfig {
         auraDelayPercent = clamp(getInt(p, "auraDelayPercent", 92), 0, 100);
         auraTargetMode = clamp(getInt(p, "auraTargetMode", 0), 0, 3);
         auraSortMode = clamp(getInt(p, "auraSortMode", 0), 0, 2);
-        auraRotateMode = clamp(getInt(p, "auraRotateMode", 0), 0, 2);
+        auraRotateMode = clamp(getInt(p, "auraRotateMode", 0), 0, 3);
         auraSwapMode = clamp(getInt(p, "auraSwapMode", 1), 0, 3);
         auraSprintMode = clamp(getInt(p, "auraSprintMode", 0), 0, 1);
         auraStanceAbuse = getBool(p, "auraStanceAbuse", false);
         auraMultitask = getBool(p, "auraMultitask", true);
         auraSwing = getBool(p, "auraSwing", true);
         auraThroughWalls = getBool(p, "auraThroughWalls", false);
+        int defWall = auraThroughWalls ? 30 : 0;
+        auraWallRangeTenths = clamp(getInt(p, "auraWallRangeTenths", defWall), 0, 45);
+        auraMaxTargets = clamp(getInt(p, "auraMaxTargets", 1), 1, 5);
+        auraFov = clamp(getInt(p, "auraFov", 360), 30, 360);
+        auraIgnorePassive = getBool(p, "auraIgnorePassive", true);
+        auraIgnoreTamed = getBool(p, "auraIgnoreTamed", true);
+        auraIgnoreNamed = getBool(p, "auraIgnoreNamed", true);
+        auraIgnoreBabies = getBool(p, "auraIgnoreBabies", false);
+        auraIgnoreInvisible = getBool(p, "auraIgnoreInvisible", false);
+        auraShieldMode = clamp(getInt(p, "auraShieldMode", 0), 0, 2);
+        auraAutoUnblock = getBool(p, "auraAutoUnblock", true);
+        auraPauseElytra = getBool(p, "auraPauseElytra", true);
+        auraPauseGui = getBool(p, "auraPauseGui", true);
         auraTpsSync = getBool(p, "auraTpsSync", true);
         auraSmartCrits = getBool(p, "auraSmartCrits", false);
 
@@ -1011,6 +1049,9 @@ public final class ModConfig {
         crystalBasePlace = getBool(p, "crystalBasePlace", false);
         crystalMineIgnore = getBool(p, "crystalMineIgnore", true);
         crystalMinRatioTenths = clamp(getInt(p, "crystalMinRatioTenths", 10), 0, 30);
+        crystalNoFriendPop = getBool(p, "crystalNoFriendPop", true);
+        crystalArmorBreakPct = clamp(getInt(p, "crystalArmorBreakPct", 15), 0, 30);
+        crystalSequential = getBool(p, "crystalSequential", true);
 
         surroundEnabled = getBool(p, "surroundEnabled", false);
         surroundAutoCenter = getBool(p, "surroundAutoCenter", true);
@@ -1057,6 +1098,8 @@ public final class ModConfig {
         anchorMaxSelfDmg = clamp(getInt(p, "anchorMaxSelfDmg", 10), 1, 36);
         anchorDelayTicks = clamp(getInt(p, "anchorDelayTicks", 1), 0, 8);
         anchorRotate = getBool(p, "anchorRotate", true);
+        anchorNoFriendPop = getBool(p, "anchorNoFriendPop", true);
+        anchorStrictDirection = getBool(p, "anchorStrictDirection", true);
 
         holeSnapEnabled = getBool(p, "holeSnapEnabled", false);
         holeSnapRange = clamp(getInt(p, "holeSnapRange", 5), 2, 8);
@@ -1192,8 +1235,12 @@ public final class ModConfig {
     public static void writeFeatureSettings(Properties p) {
         setBool(p, "antiMovedWronglyEnabled", antiMovedWronglyEnabled);
         setBool(p, "moveFixEnabled", moveFixEnabled);
+        setInt(p, "moveFixMode", moveFixMode);
         setBool(p, "rotHumanizeEnabled", rotHumanizeEnabled);
         setInt(p, "rotSmoothSpeed", rotSmoothSpeed);
+        setBool(p, "rotVisualSync", rotVisualSync);
+        setBool(p, "rotLeadAim", rotLeadAim);
+        setBool(p, "rotDeadzone", rotDeadzone);
         setBool(p, "packetLimiterEnabled", packetLimiterEnabled);
         setInt(p, "packetLimiterMaxPerSec", packetLimiterMaxPerSec);
         setBool(p, "noServerSlotEnabled", noServerSlotEnabled);
@@ -1315,7 +1362,19 @@ public final class ModConfig {
         setBool(p, "auraStanceAbuse", auraStanceAbuse);
         setBool(p, "auraMultitask", auraMultitask);
         setBool(p, "auraSwing", auraSwing);
-        setBool(p, "auraThroughWalls", auraThroughWalls);
+        setBool(p, "auraThroughWalls", auraWallRangeTenths > 0);
+        setInt(p, "auraWallRangeTenths", auraWallRangeTenths);
+        setInt(p, "auraMaxTargets", auraMaxTargets);
+        setInt(p, "auraFov", auraFov);
+        setBool(p, "auraIgnorePassive", auraIgnorePassive);
+        setBool(p, "auraIgnoreTamed", auraIgnoreTamed);
+        setBool(p, "auraIgnoreNamed", auraIgnoreNamed);
+        setBool(p, "auraIgnoreBabies", auraIgnoreBabies);
+        setBool(p, "auraIgnoreInvisible", auraIgnoreInvisible);
+        setInt(p, "auraShieldMode", auraShieldMode);
+        setBool(p, "auraAutoUnblock", auraAutoUnblock);
+        setBool(p, "auraPauseElytra", auraPauseElytra);
+        setBool(p, "auraPauseGui", auraPauseGui);
         setBool(p, "auraTpsSync", auraTpsSync);
         setBool(p, "auraSmartCrits", auraSmartCrits);
 
@@ -1343,6 +1402,9 @@ public final class ModConfig {
         setBool(p, "crystalBasePlace", crystalBasePlace);
         setBool(p, "crystalMineIgnore", crystalMineIgnore);
         setInt(p, "crystalMinRatioTenths", crystalMinRatioTenths);
+        setBool(p, "crystalNoFriendPop", crystalNoFriendPop);
+        setInt(p, "crystalArmorBreakPct", crystalArmorBreakPct);
+        setBool(p, "crystalSequential", crystalSequential);
 
         setBool(p, "surroundEnabled", surroundEnabled);
         setBool(p, "surroundAutoCenter", surroundAutoCenter);
@@ -1389,6 +1451,8 @@ public final class ModConfig {
         setInt(p, "anchorMaxSelfDmg", anchorMaxSelfDmg);
         setInt(p, "anchorDelayTicks", anchorDelayTicks);
         setBool(p, "anchorRotate", anchorRotate);
+        setBool(p, "anchorNoFriendPop", anchorNoFriendPop);
+        setBool(p, "anchorStrictDirection", anchorStrictDirection);
 
         setBool(p, "holeSnapEnabled", holeSnapEnabled);
         setInt(p, "holeSnapRange", holeSnapRange);
@@ -1590,7 +1654,7 @@ public final class ModConfig {
         try {
             Files.createDirectories(CONFIG_PATH.getParent());
             try (OutputStream out = Files.newOutputStream(CONFIG_PATH)) {
-                p.store(out, "VVVariousTweaks 4.6.1 Config");
+                p.store(out, "VVVariousTweaks 4.7.0 Config");
             }
         } catch (IOException ignored) {
         }

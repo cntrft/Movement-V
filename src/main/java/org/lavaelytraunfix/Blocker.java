@@ -28,12 +28,25 @@ import java.util.SortedSet;
 public final class Blocker {
     public static final String ROT_OWNER = "Blocker";
     private static int placeDelay = 0;
+    private static BlockPos lastPlacedPos = null;
+    private static long lastPlacedMs = 0L;
 
     private Blocker() {}
 
     public static void reset() {
         placeDelay = 0;
+        lastPlacedPos = null;
+        lastPlacedMs = 0L;
         RotationManager.clearOwner(ROT_OWNER);
+    }
+
+    public static boolean isPlacingAt(BlockPos pos) {
+        if (pos == null || lastPlacedPos == null) return false;
+        if (System.currentTimeMillis() - lastPlacedMs > 250L) {
+            lastPlacedPos = null;
+            return false;
+        }
+        return lastPlacedPos.equals(pos) || lastPlacedPos.equals(pos.above());
     }
 
     public static void toggle() {
@@ -138,6 +151,8 @@ public final class Blocker {
             try {
                 gm.useItemOn(player, InteractionHand.MAIN_HAND, hit);
                 player.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, false);
+                lastPlacedPos = targetPos.immutable();
+                lastPlacedMs = System.currentTimeMillis();
                 placed++;
             } finally {
                 SlotManager.release(player);

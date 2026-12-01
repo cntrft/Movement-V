@@ -412,7 +412,7 @@ public final class HudRenderer {
 
     private static String getArrayListSuffix(String id) {
         return switch (id) {
-            case "killaura" -> String.format(Locale.US, "%.1f", ModConfig.auraRangeTenths / 10.0);
+            case "killaura" -> (ModConfig.auraMaxTargets > 1 ? ("x" + ModConfig.auraMaxTargets + " ") : "") + String.format(Locale.US, "%.1f", ModConfig.auraRangeTenths / 10.0);
             case "crystalaura" -> String.format(Locale.US, "%.1f", ModConfig.crystalPlaceRangeTenths / 10.0);
             case "velocity" -> switch (ModConfig.clamp(ModConfig.velocityMode, 0, 4)) {
                 case 0 -> ModConfig.velocityPercent + "%";

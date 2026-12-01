@@ -39,6 +39,7 @@ import org.lavaelytraunfix.core.RotationManager;
 import org.lavaelytraunfix.core.SetbackTracker;
 import org.lavaelytraunfix.core.SlotManager;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -46,13 +47,13 @@ import java.util.Map;
 import java.util.SortedSet;
 
 /**
- * CrystalAura (обновлённая по Open-Zio AutoCrystal + LiquidBounce 26.3 CrystalAura):
- * - Instant Spawn Break (мгновенный взрыв по ClientboundAddEntityPacket)
- * - Block Update Trigger (мгновенная постановка при разрушении стены врага)
- * - Extrapolation (прогноз движения цели на 0..4 тика)
- * - BasePlace (автоподставка обсидиана, если рядом нет опоры)
- * - MineIgnore / BlockDestruction (расчёт урона сквозь доламываемые SpeedMine / чужие блоки)
- * - DamageRatio (защита от невыгодных разменов)
+ * CrystalAura 4.7.0 (Nami + Shoreline + OpenHachimi + LiquidBounce 26.3):
+ * - Мульти-целевая оценка по всем врагам в радиусе + Target Hysteresis
+ * - Sequential Instant Re-Place сразу после взрыва кристалла (без потери темпа)
+ * - NoFriendPop (защита друзей от сплеша в радиусе 12 бл.) + NoSelfPop с прогнозом своей скорости
+ * - Armor-Break FacePlace (автоснижение мин. урона до 2.0, если у врага ломается броня)
+ * - Синхронизация с Surround и Blocker (не мешает их постановке блоков)
+ * - Instant Spawn Break, Block Update Trigger, Extrapolation, BasePlace, MineIgnore, DamageRatio
  */
 public final class CrystalAura {
     public static final String ROT_OWNER = "CrystalAura";
@@ -61,6 +62,7 @@ public final class CrystalAura {
     private static int breakDelayTicks = 0;
     private static int basePlaceCooldown = 0;
     private static boolean activeThisTick = false;
+    private static Player lastTarget = null;
     private static final Map<Integer, Integer> INHIBIT_MAP = new HashMap<>();
 
     private CrystalAura() {}
@@ -70,6 +72,7 @@ public final class CrystalAura {
         breakDelayTicks = 0;
         basePlaceCooldown = 0;
         activeThisTick = false;
+        lastTarget = null;
         INHIBIT_MAP.clear();
         RotationManager.clearOwner(ROT_OWNER);
     }
@@ -88,8 +91,27 @@ public final class CrystalAura {
     }
 
     /**
-     * Instant Spawn Break (LiquidBounce CrystalSpawnTrigger + Open-Zio):
-     * вызывается из ClientPacketListenerMixin.handleAddEntity (RETURN).
+     * Защита друзей от сплеша (NoFriendPop): проверяет, не убьёт ли / не снесёт ли тотем другу.
+     */
+    public static boolean wouldHarmFriend(Level level, LocalPlayer self, Vec3 boomPos, double scale) {
+        if (level == null || self == null || ModConfig.getFriends().isEmpty()) {
+            return false;
+        }
+        for (Player p : level.players()) {
+            if (p == self || !p.isAlive() || p.isSpectator() || p.isCreative()) continue;
+            if (!ModConfig.isFriend(p.getScoreboardName())) continue;
+            if (p.position().distanceToSqr(boomPos) > 144.0) continue;
+            double dmg = calcCrystalDamage(level, boomPos, p, false) * scale;
+            float friendHp = p.getHealth() + p.getAbsorptionAmount();
+            if (dmg >= friendHp - 2.0 || dmg >= 10.0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Instant Spawn Break: вызывается из ClientPacketListenerMixin.handleAddEntity (RETURN).
      */
     public static void onEntitySpawn(ClientboundAddEntityPacket packet) {
         if (!ModConfig.crystalAuraEnabled || !ModConfig.crystalDoBreak || !ModConfig.crystalInstantBreak
@@ -119,29 +141,31 @@ public final class CrystalAura {
             return;
         }
 
-        Player target = findBestEnemy(player, 11.0);
-        if (target == null) return;
+        List<Player> enemies = findEnemies(player, 11.5);
+        if (enemies.isEmpty()) return;
 
-        float minDmg = resolveMinDamage(target);
         float maxSelf = ModConfig.clamp(ModConfig.crystalMaxSelfDmg, 1, 36);
         float selfHp = player.getHealth() + player.getAbsorptionAmount();
-
-        double selfDmg = calcCrystalDamage(mc.level, boomPos, player, false);
+        double selfDmg = calcSelfCrystalDamage(mc.level, boomPos, player);
         if (selfDmg > maxSelf) return;
         if (ModConfig.crystalNoSelfPop && selfDmg >= selfHp - 1.0) return;
+        if (ModConfig.crystalNoFriendPop && wouldHarmFriend(mc.level, player, boomPos, 1.0)) return;
 
-        double enemyDmg = calcCrystalDamage(mc.level, boomPos, target, true);
-        if (enemyDmg < minDmg && enemyDmg < (target.getHealth() + target.getAbsorptionAmount())) {
-            return;
+        boolean valuable = false;
+        for (Player target : enemies) {
+            float minDmg = resolveMinDamage(target);
+            double enemyDmg = calcCrystalDamage(mc.level, boomPos, target, true);
+            if ((enemyDmg >= minDmg || enemyDmg >= (target.getHealth() + target.getAbsorptionAmount()))
+                    && passesDamageRatio(enemyDmg, selfDmg, target)) {
+                valuable = true;
+                break;
+            }
         }
-        if (!passesDamageRatio(enemyDmg, selfDmg, target)) {
-            return;
-        }
+        if (!valuable) return;
 
-        // Если включены строгие повороты с MoveFix и мы не смотрим на кристалл — оставим тиковому обработчику
         if (ModConfig.crystalRotate && ModConfig.moveFixEnabled
                 && !RotationManager.isServerAimedAtBox(eye, crystalBox, breakRange)) {
-            Vec3 aim = RotationManager.clampPointToBox(eye, crystalBox);
+            Vec3 aim = RotationManager.clampPointToBox(eye, RotationManager.shrinkBox(crystalBox, 0.06));
             RotationManager.request(
                     ROT_OWNER, RotationManager.PRIO_CRYSTAL,
                     RotationManager.getYawTo(eye, aim),
@@ -173,8 +197,7 @@ public final class CrystalAura {
     }
 
     /**
-     * Block Update Trigger (LiquidBounce BlockChangeTrigger):
-     * если рядом с врагом только что сломался блок — сразу пробуем поставить кристалл.
+     * Block Update Trigger: если рядом с врагом только что сломался блок — сразу пробуем поставить кристалл.
      */
     public static void onBlockUpdate(BlockPos pos, BlockState newState) {
         if (!ModConfig.crystalAuraEnabled || !ModConfig.crystalDoPlace || !ModConfig.crystalInstantBreak
@@ -194,9 +217,9 @@ public final class CrystalAura {
         if (player.getEyePosition().distanceToSqr(Vec3.atCenterOf(pos)) > (placeRange + 1.5) * (placeRange + 1.5)) {
             return;
         }
-        Player target = findBestEnemy(player, 11.0);
-        if (target != null) {
-            tryPlaceBestCrystal(player, mc.gameMode, target);
+        List<Player> enemies = findEnemies(player, 11.5);
+        if (!enemies.isEmpty()) {
+            tryPlaceBestCrystal(player, mc.gameMode, enemies, null);
         }
     }
 
@@ -232,6 +255,7 @@ public final class CrystalAura {
                 || !player.isAlive()
                 || player.isSpectator()
                 || LavaSpoofState.isActive()) {
+            lastTarget = null;
             RotationManager.clearOwner(ROT_OWNER);
             return;
         }
@@ -245,73 +269,89 @@ public final class CrystalAura {
             return;
         }
 
-        Player target = findBestEnemy(player, 11.0);
-        if (target == null) {
+        List<Player> enemies = findEnemies(player, 11.5);
+        if (enemies.isEmpty()) {
+            lastTarget = null;
             RotationManager.clearOwner(ROT_OWNER);
             return;
         }
 
-        boolean didBreak = false;
+        BlockPos brokenCrystalBase = null;
         if (ModConfig.crystalDoBreak && breakDelayTicks <= 0) {
-            didBreak = tryBreakBestCrystal(player, mc.gameMode, target);
+            brokenCrystalBase = tryBreakBestCrystal(player, mc.gameMode, enemies);
         }
 
+        boolean didBreak = brokenCrystalBase != null;
+        boolean allowSequentialPlace = didBreak && ModConfig.crystalSequential && placeDelayTicks <= 0;
         if (ModConfig.crystalDoPlace && placeDelayTicks <= 0
-                && (!didBreak || (!ModConfig.moveFixEnabled && !ModConfig.crystalRotate))) {
-            boolean placed = tryPlaceBestCrystal(player, mc.gameMode, target);
-            if (!placed && ModConfig.crystalBasePlace && basePlaceCooldown <= 0) {
-                tryBasePlaceObsidian(player, mc.gameMode, target);
+                && (!didBreak || allowSequentialPlace || (!ModConfig.moveFixEnabled && !ModConfig.crystalRotate))) {
+            boolean placed = tryPlaceBestCrystal(player, mc.gameMode, enemies, allowSequentialPlace ? brokenCrystalBase : null);
+            if (!placed && !didBreak && ModConfig.crystalBasePlace && basePlaceCooldown <= 0) {
+                tryBasePlaceObsidian(player, mc.gameMode, enemies);
             }
         }
     }
 
-    private static boolean tryBreakBestCrystal(LocalPlayer player, MultiPlayerGameMode gm, Player target) {
+    private static BlockPos tryBreakBestCrystal(LocalPlayer player, MultiPlayerGameMode gm, List<Player> enemies) {
         double breakRange = ModConfig.clamp(ModConfig.crystalBreakRangeTenths, 20, 60) / 10.0;
-
         Vec3 eye = player.getEyePosition();
         AABB search = player.getBoundingBox().inflate(breakRange + 1.5);
         Entity bestCrystal = null;
-        double bestDmg = 0.0;
+        Player bestTarget = null;
+        double bestScore = -1.0;
 
-        float minDmg = resolveMinDamage(target);
         float maxSelf = ModConfig.clamp(ModConfig.crystalMaxSelfDmg, 1, 36);
         float selfHp = player.getHealth() + player.getAbsorptionAmount();
 
         for (Entity e : player.level().getEntities(player, search, CrystalAura::isEndCrystal)) {
-            if (!e.isAlive()) continue;
-            if (INHIBIT_MAP.containsKey(e.getId())) continue;
+            if (!e.isAlive() || INHIBIT_MAP.containsKey(e.getId())) continue;
 
             Vec3 closest = RotationManager.clampPointToBox(eye, e.getBoundingBox());
             if (eye.distanceTo(closest) > breakRange) continue;
 
             Vec3 boomPos = new Vec3(e.getX(), e.getY(), e.getZ());
-            double selfDmg = calcCrystalDamage(player.level(), boomPos, player, false);
+            double selfDmg = calcSelfCrystalDamage(player.level(), boomPos, player);
             if (selfDmg > maxSelf) continue;
             if (ModConfig.crystalNoSelfPop && selfDmg >= selfHp - 1.0) continue;
+            if (ModConfig.crystalNoFriendPop && wouldHarmFriend(player.level(), player, boomPos, 1.0)) continue;
 
-            double enemyDmg = calcCrystalDamage(player.level(), boomPos, target, true);
-            if (enemyDmg < minDmg && enemyDmg < (target.getHealth() + target.getAbsorptionAmount())) {
-                continue;
-            }
-            if (!passesDamageRatio(enemyDmg, selfDmg, target)) {
-                continue;
-            }
-
-            if (enemyDmg > bestDmg) {
-                bestDmg = enemyDmg;
-                bestCrystal = e;
+            for (Player target : enemies) {
+                float minDmg = resolveMinDamage(target);
+                double enemyDmg = calcCrystalDamage(player.level(), boomPos, target, true);
+                if (enemyDmg < minDmg && enemyDmg < (target.getHealth() + target.getAbsorptionAmount())) {
+                    continue;
+                }
+                if (!passesDamageRatio(enemyDmg, selfDmg, target)) {
+                    continue;
+                }
+                double score = enemyDmg - selfDmg * 0.4 + (target == lastTarget ? 1.0 : 0.0);
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestCrystal = e;
+                    bestTarget = target;
+                }
             }
         }
 
         if (bestCrystal == null) {
-            return false;
+            return null;
         }
 
         activeThisTick = true;
-        Vec3 aim = RotationManager.clampPointToBox(eye, bestCrystal.getBoundingBox());
+        lastTarget = bestTarget;
+        BlockPos crystalBase = BlockPos.containing(bestCrystal.getX(), bestCrystal.getY() - 1.0, bestCrystal.getZ());
+        Vec3 aim = RotationManager.clampPointToBox(eye, RotationManager.shrinkBox(bestCrystal.getBoundingBox(), 0.06));
+
         if (ModConfig.crystalRotate) {
-            float yaw = RotationManager.getYawTo(eye, aim);
-            float pitch = RotationManager.getPitchTo(eye, aim);
+            float yaw;
+            float pitch;
+            if (RotationManager.isDeadzoneHolding(player, eye, bestCrystal.getBoundingBox(), breakRange, breakRange)) {
+                yaw = RotationManager.getLastSentYaw();
+                pitch = RotationManager.getLastSentPitch();
+            } else {
+                yaw = RotationManager.getYawTo(eye, aim);
+                pitch = RotationManager.getPitchTo(eye, aim);
+            }
             RotationManager.request(ROT_OWNER, RotationManager.PRIO_CRYSTAL, yaw, pitch, 4, false);
 
             final Entity crystal = bestCrystal;
@@ -329,11 +369,11 @@ public final class CrystalAura {
                 }
                 executeBreakCrystal(lp, mgm, crystal);
             });
-            return true;
+            return crystalBase;
         }
 
         executeBreakCrystal(player, gm, bestCrystal);
-        return true;
+        return crystalBase;
     }
 
     private static void executeBreakCrystal(LocalPlayer player, MultiPlayerGameMode gm, Entity crystal) {
@@ -359,7 +399,9 @@ public final class CrystalAura {
         }
     }
 
-    private static boolean tryPlaceBestCrystal(LocalPlayer player, MultiPlayerGameMode gm, Player target) {
+    private static boolean tryPlaceBestCrystal(
+            LocalPlayer player, MultiPlayerGameMode gm, List<Player> enemies, BlockPos sequentialBase
+    ) {
         InteractionHand crystalHand = null;
         int crystalSlot = -1;
 
@@ -373,56 +415,93 @@ public final class CrystalAura {
                 crystalHand = InteractionHand.MAIN_HAND;
             }
         }
-
         if (crystalHand == null) {
             return false;
         }
 
         double placeRange = ModConfig.clamp(ModConfig.crystalPlaceRangeTenths, 20, 60) / 10.0;
-
-        float minDmg = resolveMinDamage(target);
         float maxSelf = ModConfig.clamp(ModConfig.crystalMaxSelfDmg, 1, 36);
         float selfHp = player.getHealth() + player.getAbsorptionAmount();
 
         Level level = player.level();
         Vec3 eye = player.getEyePosition();
-        BlockPos center = target.blockPosition();
 
         BlockPos bestPos = null;
         Direction bestDir = Direction.UP;
+        Player bestTarget = null;
         double bestScore = -1.0;
 
-        int r = 4;
-        for (int dx = -r; dx <= r; dx++) {
-            for (int dy = -2; dy <= 2; dy++) {
-                for (int dz = -r; dz <= r; dz++) {
-                    BlockPos bp = center.offset(dx, dy, dz);
-                    if (!canPlaceCrystalAt(level, bp)) continue;
-
-                    Direction dir = pickPlaceDirection(eye, bp);
-                    if (dir == null) continue;
-
-                    Vec3 hitVec = getFaceCenter(bp, dir);
-                    if (eye.distanceTo(hitVec) > placeRange) continue;
-
-                    Vec3 boomPos = new Vec3(bp.getX() + 0.5, bp.getY() + 1.0, bp.getZ() + 0.5);
-                    double selfDmg = calcCrystalDamage(level, boomPos, player, false);
-                    if (selfDmg > maxSelf) continue;
-                    if (ModConfig.crystalNoSelfPop && selfDmg >= selfHp - 1.0) continue;
-
-                    double enemyDmg = calcCrystalDamage(level, boomPos, target, true);
-                    if (enemyDmg < minDmg && enemyDmg < (target.getHealth() + target.getAbsorptionAmount())) {
-                        continue;
+        // Sequential режим: если только что взорвали кристалл — проверяем мгновенную перестановку на ту же опору
+        if (sequentialBase != null) {
+            if (!Surround.isPlacingAt(sequentialBase) && !Blocker.isPlacingAt(sequentialBase)
+                    && canPlaceCrystalAt(level, sequentialBase, true)) {
+                Direction dir = pickPlaceDirection(eye, sequentialBase);
+                if (dir != null) {
+                    Vec3 hitVec = getFaceCenter(sequentialBase, dir);
+                    if (eye.distanceTo(hitVec) <= placeRange) {
+                        Vec3 boomPos = new Vec3(sequentialBase.getX() + 0.5, sequentialBase.getY() + 1.0, sequentialBase.getZ() + 0.5);
+                        double selfDmg = calcSelfCrystalDamage(level, boomPos, player);
+                        if (selfDmg <= maxSelf
+                                && (!ModConfig.crystalNoSelfPop || selfDmg < selfHp - 1.0)
+                                && (!ModConfig.crystalNoFriendPop || !wouldHarmFriend(level, player, boomPos, 1.0))) {
+                            for (Player target : enemies) {
+                                float minDmg = resolveMinDamage(target);
+                                double enemyDmg = calcCrystalDamage(level, boomPos, target, true);
+                                if ((enemyDmg >= minDmg || enemyDmg >= (target.getHealth() + target.getAbsorptionAmount()))
+                                        && passesDamageRatio(enemyDmg, selfDmg, target)) {
+                                    bestPos = sequentialBase;
+                                    bestDir = dir;
+                                    bestTarget = target;
+                                    bestScore = enemyDmg - selfDmg * 0.45;
+                                    break;
+                                }
+                            }
+                        }
                     }
-                    if (!passesDamageRatio(enemyDmg, selfDmg, target)) {
-                        continue;
-                    }
+                }
+            }
+        }
 
-                    double score = enemyDmg - selfDmg * 0.45;
-                    if (score > bestScore) {
-                        bestScore = score;
-                        bestPos = bp;
-                        bestDir = dir;
+        if (bestPos == null && sequentialBase == null) {
+            int r = 4;
+            for (Player target : enemies) {
+                BlockPos center = target.blockPosition();
+                float minDmg = resolveMinDamage(target);
+                for (int dx = -r; dx <= r; dx++) {
+                    for (int dy = -2; dy <= 2; dy++) {
+                        for (int dz = -r; dz <= r; dz++) {
+                            BlockPos bp = center.offset(dx, dy, dz);
+                            if (Surround.isPlacingAt(bp) || Blocker.isPlacingAt(bp)) continue;
+                            if (!canPlaceCrystalAt(level, bp, false)) continue;
+
+                            Direction dir = pickPlaceDirection(eye, bp);
+                            if (dir == null) continue;
+
+                            Vec3 hitVec = getFaceCenter(bp, dir);
+                            if (eye.distanceTo(hitVec) > placeRange) continue;
+
+                            Vec3 boomPos = new Vec3(bp.getX() + 0.5, bp.getY() + 1.0, bp.getZ() + 0.5);
+                            double selfDmg = calcSelfCrystalDamage(level, boomPos, player);
+                            if (selfDmg > maxSelf) continue;
+                            if (ModConfig.crystalNoSelfPop && selfDmg >= selfHp - 1.0) continue;
+                            if (ModConfig.crystalNoFriendPop && wouldHarmFriend(level, player, boomPos, 1.0)) continue;
+
+                            double enemyDmg = calcCrystalDamage(level, boomPos, target, true);
+                            if (enemyDmg < minDmg && enemyDmg < (target.getHealth() + target.getAbsorptionAmount())) {
+                                continue;
+                            }
+                            if (!passesDamageRatio(enemyDmg, selfDmg, target)) {
+                                continue;
+                            }
+
+                            double score = enemyDmg - selfDmg * 0.45 + (target == lastTarget ? 1.0 : 0.0);
+                            if (score > bestScore) {
+                                bestScore = score;
+                                bestPos = bp;
+                                bestDir = dir;
+                                bestTarget = target;
+                            }
+                        }
                     }
                 }
             }
@@ -433,11 +512,16 @@ public final class CrystalAura {
         }
 
         activeThisTick = true;
+        if (bestTarget != null) {
+            lastTarget = bestTarget;
+        }
         Vec3 hitVec = getFaceCenter(bestPos, bestDir);
         if (ModConfig.crystalRotate) {
-            float yaw = RotationManager.getYawTo(eye, hitVec);
-            float pitch = RotationManager.getPitchTo(eye, hitVec);
-            RotationManager.request(ROT_OWNER, RotationManager.PRIO_CRYSTAL, yaw, pitch, 4, false);
+            if (sequentialBase == null) {
+                float yaw = RotationManager.getYawTo(eye, hitVec);
+                float pitch = RotationManager.getPitchTo(eye, hitVec);
+                RotationManager.request(ROT_OWNER, RotationManager.PRIO_CRYSTAL, yaw, pitch, 4, false);
+            }
 
             final BlockPos pPos = bestPos;
             final Direction pDir = bestDir;
@@ -445,6 +529,7 @@ public final class CrystalAura {
             final double pRange = placeRange;
             final InteractionHand pHand = crystalHand;
             final int pSlot = crystalSlot;
+            final boolean isSequential = (sequentialBase != null);
             PostRotationExecutor.schedule(() -> {
                 Minecraft m = Minecraft.getInstance();
                 LocalPlayer lp = m.player;
@@ -452,7 +537,7 @@ public final class CrystalAura {
                 if (!ModConfig.crystalAuraEnabled || lp == null || mgm == null || !lp.isAlive()) {
                     return;
                 }
-                if (!RotationManager.isServerAimedAtBox(lp.getEyePosition(), new AABB(pPos), pRange + 0.35)) {
+                if (!isSequential && !RotationManager.isServerAimedAtBox(lp.getEyePosition(), new AABB(pPos), pRange + 0.35)) {
                     return;
                 }
                 executePlaceCrystal(lp, mgm, pPos, pDir, pHit, pHand, pSlot);
@@ -467,48 +552,52 @@ public final class CrystalAura {
     /**
      * BasePlace: если рядом с врагом нет обсидиана/бедрока для выгодного взрыва — ставит обсидиан.
      */
-    private static void tryBasePlaceObsidian(LocalPlayer player, MultiPlayerGameMode gm, Player target) {
+    private static void tryBasePlaceObsidian(LocalPlayer player, MultiPlayerGameMode gm, List<Player> enemies) {
         int obiSlot = findHotbarObsidianOnly(player);
         if (obiSlot == -1) return;
 
         double placeRange = ModConfig.clamp(ModConfig.crystalPlaceRangeTenths, 20, 60) / 10.0;
-        float minDmg = resolveMinDamage(target) + 1.0F;
         float maxSelf = ModConfig.clamp(ModConfig.crystalMaxSelfDmg, 1, 36);
         float selfHp = player.getHealth() + player.getAbsorptionAmount();
 
         Level level = player.level();
         Vec3 eye = player.getEyePosition();
-        BlockPos center = target.blockPosition();
 
         BlockPos bestBase = null;
         BlockHitResult bestHit = null;
         double bestScore = -1.0;
 
-        for (int dx = -3; dx <= 3; dx++) {
-            for (int dy = -2; dy <= 0; dy++) {
-                for (int dz = -3; dz <= 3; dz++) {
-                    BlockPos bp = center.offset(dx, dy, dz);
-                    if (!level.getBlockState(bp).canBeReplaced()) continue;
-                    if (!level.getBlockState(bp.above()).isAir()) continue;
-                    if (Surround.hasBlockingEntity(level, bp)) continue;
+        for (Player target : enemies) {
+            BlockPos center = target.blockPosition();
+            float minDmg = resolveMinDamage(target) + 1.0F;
+            for (int dx = -3; dx <= 3; dx++) {
+                for (int dy = -2; dy <= 0; dy++) {
+                    for (int dz = -3; dz <= 3; dz++) {
+                        BlockPos bp = center.offset(dx, dy, dz);
+                        if (Surround.isPlacingAt(bp) || Blocker.isPlacingAt(bp)) continue;
+                        if (!level.getBlockState(bp).canBeReplaced()) continue;
+                        if (!level.getBlockState(bp.above()).isAir()) continue;
+                        if (Surround.hasBlockingEntity(level, bp)) continue;
 
-                    BlockHitResult hit = Surround.findSupportHit(level, bp);
-                    if (hit == null) continue;
-                    if (eye.distanceTo(hit.getLocation()) > placeRange) continue;
+                        BlockHitResult hit = Surround.findSupportHit(level, bp);
+                        if (hit == null) continue;
+                        if (eye.distanceTo(hit.getLocation()) > placeRange) continue;
 
-                    Vec3 boomPos = new Vec3(bp.getX() + 0.5, bp.getY() + 1.0, bp.getZ() + 0.5);
-                    double selfDmg = calcCrystalDamage(level, boomPos, player, false);
-                    if (selfDmg > maxSelf || (ModConfig.crystalNoSelfPop && selfDmg >= selfHp - 1.0)) continue;
+                        Vec3 boomPos = new Vec3(bp.getX() + 0.5, bp.getY() + 1.0, bp.getZ() + 0.5);
+                        double selfDmg = calcSelfCrystalDamage(level, boomPos, player);
+                        if (selfDmg > maxSelf || (ModConfig.crystalNoSelfPop && selfDmg >= selfHp - 1.0)) continue;
+                        if (ModConfig.crystalNoFriendPop && wouldHarmFriend(level, player, boomPos, 1.0)) continue;
 
-                    double enemyDmg = calcCrystalDamage(level, boomPos, target, true);
-                    if (enemyDmg < minDmg) continue;
-                    if (!passesDamageRatio(enemyDmg, selfDmg, target)) continue;
+                        double enemyDmg = calcCrystalDamage(level, boomPos, target, true);
+                        if (enemyDmg < minDmg) continue;
+                        if (!passesDamageRatio(enemyDmg, selfDmg, target)) continue;
 
-                    double score = enemyDmg - selfDmg * 0.5;
-                    if (score > bestScore) {
-                        bestScore = score;
-                        bestBase = bp;
-                        bestHit = hit;
+                        double score = enemyDmg - selfDmg * 0.5 + (target == lastTarget ? 1.0 : 0.0);
+                        if (score > bestScore) {
+                            bestScore = score;
+                            bestBase = bp;
+                            bestHit = hit;
+                        }
                     }
                 }
             }
@@ -568,7 +657,7 @@ public final class CrystalAura {
 
     private static boolean passesDamageRatio(double enemyDmg, double selfDmg, Player target) {
         if (enemyDmg >= target.getHealth() + target.getAbsorptionAmount()) {
-            return true; // Летальный добив всегда разрешён
+            return true;
         }
         int ratioTenths = ModConfig.clamp(ModConfig.crystalMinRatioTenths, 0, 30);
         if (ratioTenths <= 0 || selfDmg <= 0.5) {
@@ -582,10 +671,28 @@ public final class CrystalAura {
         if (ModConfig.crystalFacePlace && hp <= ModConfig.crystalFacePlaceHp) {
             return 2.0F;
         }
+        // Armor-Break FacePlace: если любая часть брони цели ниже заданного % — добиваем броню
+        int armorPct = ModConfig.clamp(ModConfig.crystalArmorBreakPct, 0, 30);
+        if (armorPct > 0 && hasLowArmor(target, armorPct)) {
+            return 2.0F;
+        }
         return ModConfig.clamp(ModConfig.crystalMinDmg, 1, 36);
     }
 
-    private static boolean canPlaceCrystalAt(Level level, BlockPos base) {
+    private static boolean hasLowArmor(Player target, int thresholdPct) {
+        EquipmentSlot[] slots = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
+        for (EquipmentSlot slot : slots) {
+            ItemStack st = target.getItemBySlot(slot);
+            if (st.isEmpty() || !st.isDamageableItem() || st.getMaxDamage() <= 0) continue;
+            int rem = Math.max(0, st.getMaxDamage() - st.getDamageValue());
+            if ((rem * 100) / st.getMaxDamage() <= thresholdPct) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean canPlaceCrystalAt(Level level, BlockPos base, boolean ignoreExistingCrystal) {
         BlockState baseState = level.getBlockState(base);
         if (!baseState.is(Blocks.OBSIDIAN) && !baseState.is(Blocks.BEDROCK)) {
             return false;
@@ -598,7 +705,10 @@ public final class CrystalAura {
                 above.getX(), above.getY(), above.getZ(),
                 above.getX() + 1.0, above.getY() + 2.0, above.getZ() + 1.0
         );
-        List<Entity> blocking = level.getEntities((Entity) null, crystalSpace, e -> e != null && e.isAlive());
+        List<Entity> blocking = level.getEntities((Entity) null, crystalSpace, e -> {
+            if (e == null || !e.isAlive()) return false;
+            return !ignoreExistingCrystal || !isEndCrystal(e);
+        });
         return blocking.isEmpty();
     }
 
@@ -633,19 +743,17 @@ public final class CrystalAura {
         );
     }
 
-    private static Player findBestEnemy(LocalPlayer self, double maxRange) {
-        double bestDistSq = maxRange * maxRange;
-        Player best = null;
+    private static List<Player> findEnemies(LocalPlayer self, double maxRange) {
+        double maxSq = maxRange * maxRange;
+        List<Player> list = new ArrayList<>();
         for (Player p : self.level().players()) {
             if (p == self || !p.isAlive() || p.isSpectator() || p.isCreative()) continue;
             if (ModConfig.friendProtectEnabled && ModConfig.isFriend(p.getScoreboardName())) continue;
-            double dSq = self.distanceToSqr(p);
-            if (dSq < bestDistSq) {
-                bestDistSq = dSq;
-                best = p;
+            if (self.distanceToSqr(p) <= maxSq) {
+                list.add(p);
             }
         }
-        return best;
+        return list;
     }
 
     public static boolean isEndCrystal(Entity e) {
@@ -671,6 +779,19 @@ public final class CrystalAura {
         return -1;
     }
 
+    /**
+     * Берёт максимум из урона по текущей позиции и по прогнозируемой позиции игрока на 1 тик вперёд (NoSelfPop защита на бегу).
+     */
+    private static double calcSelfCrystalDamage(Level level, Vec3 explosionPos, LocalPlayer self) {
+        double current = calcCrystalDamage(level, explosionPos, self, false);
+        Vec3 dm = self.getDeltaMovement();
+        if (dm.x * dm.x + dm.z * dm.z < 1.0e-4) {
+            return current;
+        }
+        double predicted = calcCrystalDamage(level, explosionPos, self, true);
+        return Math.max(current, predicted);
+    }
+
     public static double calcCrystalDamage(Level level, Vec3 explosionPos, LivingEntity entity) {
         return calcCrystalDamage(level, explosionPos, entity, false);
     }
@@ -681,8 +802,10 @@ public final class CrystalAura {
         AABB targetBox = entity.getBoundingBox();
         Vec3 targetPos = entity.position();
 
-        // Extrapolation: прогнозируем позицию врага на 1..4 тика вперёд с проверкой коллизии
         int extrapTicks = allowExtrapolateAndIgnoreMine ? ModConfig.clamp(ModConfig.crystalExtrapolateTicks, 0, 4) : 0;
+        if (entity instanceof LocalPlayer && allowExtrapolateAndIgnoreMine) {
+            extrapTicks = Math.min(1, Math.max(1, extrapTicks));
+        }
         if (extrapTicks > 0) {
             double vx = entity.getX() - entity.xo;
             double vy = entity.getY() - entity.yo;
@@ -702,7 +825,7 @@ public final class CrystalAura {
         double dist = targetPos.distanceTo(explosionPos);
         if (dist > radius) return 0.0;
 
-        boolean ignoreMining = allowExtrapolateAndIgnoreMine && ModConfig.crystalMineIgnore;
+        boolean ignoreMining = allowExtrapolateAndIgnoreMine && !(entity instanceof LocalPlayer) && ModConfig.crystalMineIgnore;
         double exposure = estimateExposure(level, explosionPos, entity, targetBox, ignoreMining);
         double impact = (1.0 - dist / radius) * exposure;
         double raw = (impact * impact + impact) / 2.0 * 7.0 * radius + 1.0;

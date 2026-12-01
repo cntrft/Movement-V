@@ -443,9 +443,39 @@ public final class MovementFeatures {
     }
 
     public static void onAiStepHead(LocalPlayer player) {
-        SprintController.onAiStepHead(player);
         Minecraft mc = Minecraft.getInstance();
         Screen screen = mc.gui != null ? mc.gui.screen() : null;
+
+        // Пре-тиковая синергия ДО KeyboardInput.tick(), jumpFromGround() и travel():
+        // убирает 1-тиковый рассинхрон между поворотами аур/строительства и MoveFix под GrimAC.
+        InventoryActionManager.beginTick();
+        if (player != null && player.isAlive() && mc.level != null) {
+            NamiModules.tick(player);
+            ElytraReplace.tick(player);
+            AutoArmor.tick(player);
+            AutoEat.tick(player);
+            AutoXP.tick(player);
+            Replenish.tick(player);
+            ToolHelper.tick(player);
+            InventoryActionManager.tickResync(player);
+            GhostBlockFixer.tick(player);
+
+            BedrockBreaker.tick(player);
+            Blocker.tick(player);
+            Surround.tick(player);
+            TacticalTrap.tick(player);
+            AutoMine.tick(player);
+            SpeedMine.tick(player);
+            AnchorAura.tick(player);
+            CrystalAura.tick(player);
+            KillAura.tick(player);
+            TriggerBot.tick(player);
+            RotationManager.tick(player);
+        } else {
+            RotationManager.reset();
+        }
+
+        SprintController.onAiStepHead(player);
 
         // Легитный SafeWalk для GrimAC: зажимает настоящий Shift на самом краю блока
         if (ModConfig.safeWalkEnabled
@@ -532,30 +562,7 @@ public final class MovementFeatures {
 
         BindManager.tick(player, currentScreen != null);
 
-        // Порядок синергии за тик:
-        // 0. Единый арбитр инвентарных действий
-        InventoryActionManager.beginTick();
-        // 1. Выживание, броня и инвентарь: AutoLog v2, AutoTotem v2, ElytraReplace, AutoArmor, AutoEat, AutoXP, Replenish, ToolHelper, InvResync, GhostBlockFixer
-        NamiModules.tick(player);
-        ElytraReplace.tick(player);
-        AutoArmor.tick(player);
-        AutoEat.tick(player);
-        AutoXP.tick(player);
-        Replenish.tick(player);
-        ToolHelper.tick(player);
-        InventoryActionManager.tickResync(player);
-        GhostBlockFixer.tick(player);
-        // 2. Строительство, пакетная добыча и бой:
-        BedrockBreaker.tick(player);
-        Blocker.tick(player);
-        Surround.tick(player);
-        TacticalTrap.tick(player);
-        AutoMine.tick(player);
-        SpeedMine.tick(player);
-        AnchorAura.tick(player);
-        CrystalAura.tick(player);
-        KillAura.tick(player);
-        TriggerBot.tick(player);
+        // Пост-вводные модули (зависящие от обновлённого player.input) + доприменение поздних ротаций
         SpearKill.tick(player);
         AutoBowRelease.tick(player);
         AutoWindCharge.tick(player);
@@ -565,8 +572,7 @@ public final class MovementFeatures {
         Backtrack.tick(player);
         GrimModules.tick(player);
         UtilityModules.tick(player);
-        // 3. Финальный тик единого менеджера ротаций: приоритеты, GCD, плавный шаг
-        RotationManager.tick(player);
+        RotationManager.refreshLateRequest(player);
 
         boolean jumpDown = player.input != null && player.input.keyPresses.jump();
         boolean jumpPressed = jumpDown && !LavaSpoofState.wasJumping;

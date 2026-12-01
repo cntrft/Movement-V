@@ -21,19 +21,27 @@ import org.lavaelytraunfix.core.RotationManager;
 import org.lavaelytraunfix.core.SetbackTracker;
 import org.lavaelytraunfix.core.SlotManager;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
- * AnchorAura (из Open-Zio / Meteor 26.3):
- * Автоматически ставит якорь возрождения, заряжает его светящимся камнем и взрывает
- * (вне Незера), проверяя минимальный урон по врагу, максимальный себе и NoSelfPop.
+ * AnchorAura 4.7.0:
+ * - Мульти-целевая оценка урона по всем врагам в радиусе + Target Hysteresis
+ * - NoFriendPop (защита друзей от сплеша) + NoSelfPop с прогнозом скорости
+ * - StrictDirection (выбор видимой грани якоря под GrimAC)
+ * - Синхронизация с Surround и Blocker (не ставит в их блоки)
+ * - PostRotationExecutor (исполнение без задержки в 1 тик)
  */
 public final class AnchorAura {
     public static final String ROT_OWNER = "AnchorAura";
     private static int actionDelay = 0;
+    private static Player lastTarget = null;
 
     private AnchorAura() {}
 
     public static void reset() {
         actionDelay = 0;
+        lastTarget = null;
         RotationManager.clearOwner(ROT_OWNER);
     }
 
@@ -48,7 +56,6 @@ public final class AnchorAura {
 
     public static void tick(LocalPlayer player) {
         if (actionDelay > 0) actionDelay--;
-
         Minecraft mc = Minecraft.getInstance();
         if (!ModConfig.anchorAuraEnabled
                 || player == null
@@ -67,8 +74,11 @@ public final class AnchorAura {
             return;
         }
 
-        if (actionDelay > 0 || !SetbackTracker.hasPassed(220L)
-                || BedrockBreaker.isActive() || AutoXP.isActiveNow() || AutoEat.isEatingNow()) {
+        if (actionDelay > 0
+                || !SetbackTracker.hasPassed(220L)
+                || BedrockBreaker.isActive()
+                || AutoXP.isActiveNow()
+                || AutoEat.isEatingNow()) {
             return;
         }
 
@@ -79,8 +89,9 @@ public final class AnchorAura {
             return;
         }
 
-        Player target = findBestEnemy(player, 10.0);
-        if (target == null) {
+        List<Player> enemies = findEnemies(player, 10.5);
+        if (enemies.isEmpty()) {
+            lastTarget = null;
             RotationManager.clearOwner(ROT_OWNER);
             return;
         }
@@ -92,41 +103,51 @@ public final class AnchorAura {
 
         Level level = mc.level;
         Vec3 eye = player.getEyePosition();
-        BlockPos center = target.blockPosition();
 
         BlockPos bestPos = null;
+        Player bestTarget = null;
         double bestScore = -1.0;
 
-        for (int dx = -3; dx <= 3; dx++) {
-            for (int dy = -1; dy <= 2; dy++) {
-                for (int dz = -3; dz <= 3; dz++) {
-                    BlockPos bp = center.offset(dx, dy, dz);
-                    if (eye.distanceTo(Vec3.atCenterOf(bp)) > range) continue;
+        for (Player target : enemies) {
+            BlockPos center = target.blockPosition();
+            for (int dx = -3; dx <= 3; dx++) {
+                for (int dy = -1; dy <= 2; dy++) {
+                    for (int dz = -3; dz <= 3; dz++) {
+                        BlockPos bp = center.offset(dx, dy, dz);
+                        if (eye.distanceTo(Vec3.atCenterOf(bp)) > range) continue;
+                        if (Surround.isPlacingAt(bp) || Blocker.isPlacingAt(bp)) continue;
 
-                    BlockState st = level.getBlockState(bp);
-                    boolean isAnchor = st.is(Blocks.RESPAWN_ANCHOR);
-                    if (!isAnchor) {
-                        if (anchorSlot == -1 || !st.canBeReplaced() || Surround.hasBlockingEntity(level, bp)) {
+                        BlockState st = level.getBlockState(bp);
+                        boolean isAnchor = st.is(Blocks.RESPAWN_ANCHOR);
+                        if (!isAnchor) {
+                            if (anchorSlot == -1 || !st.canBeReplaced() || Surround.hasBlockingEntity(level, bp)) {
+                                continue;
+                            }
+                            if (Surround.findSupportHit(level, bp) == null) continue;
+                        }
+
+                        Vec3 boomPos = Vec3.atCenterOf(bp);
+                        // Якорь имеет силу взрыва 5.0 (против 6.0 у кристалла -> ~0.85x коэффициент)
+                        double selfDmg = CrystalAura.calcCrystalDamage(level, boomPos, player, false) * 0.85;
+                        if (selfDmg > maxSelf || (ModConfig.crystalNoSelfPop && selfDmg >= selfHp - 1.5)) {
                             continue;
                         }
-                        if (Surround.findSupportHit(level, bp) == null) continue;
-                    }
+                        if (ModConfig.anchorNoFriendPop && CrystalAura.wouldHarmFriend(level, player, boomPos, 0.85)) {
+                            continue;
+                        }
 
-                    Vec3 boomPos = Vec3.atCenterOf(bp);
-                    // Якорь имеет силу взрыва 5.0 (против 6.0 у кристалла -> ~0.83x коэффициент)
-                    double selfDmg = CrystalAura.calcCrystalDamage(level, boomPos, player, false) * 0.85;
-                    if (selfDmg > maxSelf || (ModConfig.crystalNoSelfPop && selfDmg >= selfHp - 1.5)) {
-                        continue;
-                    }
-                    double enemyDmg = CrystalAura.calcCrystalDamage(level, boomPos, target, true) * 0.85;
-                    if (enemyDmg < minDmg && enemyDmg < (target.getHealth() + target.getAbsorptionAmount())) {
-                        continue;
-                    }
+                        double enemyDmg = CrystalAura.calcCrystalDamage(level, boomPos, target, true) * 0.85;
+                        if (enemyDmg < minDmg && enemyDmg < (target.getHealth() + target.getAbsorptionAmount())) {
+                            continue;
+                        }
 
-                    double score = enemyDmg - selfDmg * 0.5 + (isAnchor ? 3.0 : 0.0);
-                    if (score > bestScore) {
-                        bestScore = score;
-                        bestPos = bp;
+                        double hyst = (target == lastTarget) ? 1.0 : 0.0;
+                        double score = enemyDmg - selfDmg * 0.5 + (isAnchor ? 3.5 : 0.0) + hyst;
+                        if (score > bestScore) {
+                            bestScore = score;
+                            bestPos = bp;
+                            bestTarget = target;
+                        }
                     }
                 }
             }
@@ -136,10 +157,10 @@ public final class AnchorAura {
             RotationManager.clearOwner(ROT_OWNER);
             return;
         }
+        lastTarget = bestTarget;
 
         MultiPlayerGameMode gm = mc.gameMode;
         BlockState st = level.getBlockState(bestPos);
-
         if (!st.is(Blocks.RESPAWN_ANCHOR)) {
             BlockHitResult hit = Surround.findSupportHit(level, bestPos);
             if (hit == null) return;
@@ -148,11 +169,36 @@ public final class AnchorAura {
         }
 
         int charges = st.hasProperty(BlockStateProperties.RESPAWN_ANCHOR_CHARGES)
-                ? st.getValue(BlockStateProperties.RESPAWN_ANCHOR_CHARGES)
-                : 0;
-        BlockHitResult anchorHit = new BlockHitResult(Vec3.atCenterOf(bestPos), Direction.UP, bestPos, false);
+                ? st.getValue(BlockStateProperties.RESPAWN_ANCHOR_CHARGES) : 0;
+        Direction face = pickAnchorFace(player, eye, bestPos);
+        Vec3 hitVec = Vec3.atCenterOf(bestPos).add(face.getStepX() * 0.48, face.getStepY() * 0.48, face.getStepZ() * 0.48);
+        BlockHitResult anchorHit = new BlockHitResult(hitVec, face, bestPos, false);
         int useSlot = (charges == 0) ? glowSlot : detonateSlot;
         executeWithOptionalRotation(player, gm, anchorHit, new AABB(bestPos), useSlot, range);
+    }
+
+    private static Direction pickAnchorFace(LocalPlayer player, Vec3 eye, BlockPos bp) {
+        if (!ModConfig.anchorStrictDirection) {
+            return Direction.UP;
+        }
+        Direction bestVisible = null;
+        double bestVisDist = Double.MAX_VALUE;
+        Direction bestAny = Direction.UP;
+        double bestAnyDist = Double.MAX_VALUE;
+
+        for (Direction dir : Direction.values()) {
+            Vec3 facePt = Vec3.atCenterOf(bp).add(dir.getStepX() * 0.5, dir.getStepY() * 0.5, dir.getStepZ() * 0.5);
+            double dSq = eye.distanceToSqr(facePt);
+            if (dSq < bestAnyDist) {
+                bestAnyDist = dSq;
+                bestAny = dir;
+            }
+            if (RotationManager.canSeePoint(player, eye, facePt) && dSq < bestVisDist) {
+                bestVisDist = dSq;
+                bestVisible = dir;
+            }
+        }
+        return bestVisible != null ? bestVisible : bestAny;
     }
 
     private static void executeWithOptionalRotation(
@@ -180,12 +226,9 @@ public final class AnchorAura {
 
         if (ModConfig.anchorRotate) {
             Vec3 eye = player.getEyePosition();
-            RotationManager.request(
-                    ROT_OWNER, RotationManager.PRIO_CRYSTAL - 1,
-                    RotationManager.getYawTo(eye, hit.getLocation()),
-                    RotationManager.getPitchTo(eye, hit.getLocation()),
-                    3, false
-            );
+            float yaw = RotationManager.getYawTo(eye, hit.getLocation());
+            float pitch = RotationManager.getPitchTo(eye, hit.getLocation());
+            RotationManager.request(ROT_OWNER, RotationManager.PRIO_CRYSTAL - 1, yaw, pitch, 3, false);
             PostRotationExecutor.schedule(action);
         } else {
             action.run();
@@ -208,18 +251,16 @@ public final class AnchorAura {
         return -1;
     }
 
-    private static Player findBestEnemy(LocalPlayer self, double maxRange) {
-        double bestSq = maxRange * maxRange;
-        Player best = null;
+    private static List<Player> findEnemies(LocalPlayer self, double maxRange) {
+        double maxSq = maxRange * maxRange;
+        List<Player> list = new ArrayList<>();
         for (Player p : self.level().players()) {
             if (p == self || !p.isAlive() || p.isSpectator() || p.isCreative()) continue;
             if (ModConfig.friendProtectEnabled && ModConfig.isFriend(p.getScoreboardName())) continue;
-            double dSq = self.distanceToSqr(p);
-            if (dSq < bestSq) {
-                bestSq = dSq;
-                best = p;
+            if (self.distanceToSqr(p) <= maxSq) {
+                list.add(p);
             }
         }
-        return best;
+        return list;
     }
 }

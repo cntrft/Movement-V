@@ -487,11 +487,21 @@ public class ConfigScreen extends Screen {
                     ModConfig.save();
                 });
 
-        // MoveFix
-        x = drawChip(g, x, y, h, "MoveFix", ModConfig.moveFixEnabled, accent, mx, my, click, rightLimit,
-                "Коррекция движения и прыжка (StrafeFix + PlayerInput) при скрытых поворотах KillAura/CrystalAura.",
+        // MoveFix (3-ступенчатый цикл: Silent -> Strict -> Выкл)
+        String mfLabel = !ModConfig.moveFixEnabled ? "MoveFix: Выкл"
+                : (ModConfig.moveFixMode == 0 ? "MoveFix: Silent" : "MoveFix: Strict");
+        x = drawChip(g, x, y, h, mfLabel, ModConfig.moveFixEnabled, accent, mx, my, click, rightLimit,
+                "MoveFix 4.7 (нативный ремап WASD в KeyboardInput): Silent (идёте по камере) / Strict (по серверу) / Выкл.",
                 () -> {
-                    ModConfig.moveFixEnabled = !ModConfig.moveFixEnabled;
+                    if (!ModConfig.moveFixEnabled) {
+                        ModConfig.moveFixEnabled = true;
+                        ModConfig.moveFixMode = 0;
+                    } else if (ModConfig.moveFixMode == 0) {
+                        ModConfig.moveFixMode = 1;
+                    } else {
+                        ModConfig.moveFixEnabled = false;
+                        ModConfig.moveFixMode = 0;
+                    }
                     ModConfig.save();
                 });
 
@@ -1134,17 +1144,40 @@ public class ConfigScreen extends Screen {
         String[] sortNames = {"Ближайший", "Мин. ХП", "По прицелу"};
         aura.cycle(() -> "Сорт.: " + sortNames[ModConfig.clamp(ModConfig.auraSortMode, 0, 2)],
                 () -> ModConfig.auraSortMode = (ModConfig.auraSortMode + 1) % 3, "Приоритет выбора цели.");
-        String[] rotNames = {"Silent", "Hold", "Выкл"};
-        aura.cycle(() -> "Поворот: " + rotNames[ModConfig.clamp(ModConfig.auraRotateMode, 0, 2)],
-                () -> ModConfig.auraRotateMode = (ModConfig.auraRotateMode + 1) % 3, "Режим серверных поворотов.");
+        aura.slider("Макс. целей", 1, 5, () -> ModConfig.auraMaxTargets, v -> ModConfig.auraMaxTargets = v,
+                v -> "Целей: " + v, "Сколько врагов атаковать за 1 удар (1 — строго GrimAC, 2–5 — мультиатака как в Meteor).");
+        aura.slider("FOV угла", 30, 360, () -> ModConfig.auraFov, v -> ModConfig.auraFov = v,
+                v -> v >= 360 ? "FOV: 360°" : "FOV: " + v + "°", "Максимальный угол обзора поиска целей (чтобы не дёргало за спину).");
+        aura.slider("Сквозь стены", 0, 45, () -> ModConfig.auraWallRangeTenths, v -> ModConfig.auraWallRangeTenths = v,
+                v -> v == 0 ? "Стены: выкл" : String.format("Стены: %.1f бл.", v / 10.0), "Отдельная дистанция атаки сквозь стены (0 = выкл, безопасно для GrimAC).");
+        String[] rotNames = {"Silent", "Hold", "Выкл", "На удар"};
+        aura.cycle(() -> "Поворот: " + rotNames[ModConfig.clamp(ModConfig.auraRotateMode, 0, 3)],
+                () -> ModConfig.auraRotateMode = (ModConfig.auraRotateMode + 1) % 4, "Silent / Hold / Выкл / На удар (OnHit — поворот только в тик атаки).");
         String[] swapNames = {"Выкл", "С оружием", "Обычный", "Silent"};
         aura.cycle(() -> "Оружие: " + swapNames[ModConfig.clamp(ModConfig.auraSwapMode, 0, 3)],
                 () -> ModConfig.auraSwapMode = (ModConfig.auraSwapMode + 1) % 4, "Автовыбор оружия из хотбара.");
         String[] sprintNames = {"Выкл", "W-tap"};
         aura.cycle(() -> "Стоп спринт: " + sprintNames[ModConfig.clamp(ModConfig.auraSprintMode, 0, 1)],
                 () -> ModConfig.auraSprintMode = (ModConfig.auraSprintMode + 1) % 2, "Мягкий сброс спринта через SprintController.");
-        aura.toggle("Сквозь стены", () -> ModConfig.auraThroughWalls, () -> ModConfig.auraThroughWalls = !ModConfig.auraThroughWalls,
-                "Разрешить атаку сквозь блоки (для GrimAC держите ВЫКЛ).");
+        String[] shieldNames = {"Обычный", "Игнор", "Ломать"};
+        aura.cycle(() -> "Щит цели: " + shieldNames[ModConfig.clamp(ModConfig.auraShieldMode, 0, 2)],
+                () -> ModConfig.auraShieldMode = (ModConfig.auraShieldMode + 1) % 3, "Поведение против игрока с поднятым щитом (Ломать — скрытый свап на топор).");
+        aura.toggle("Без нейтралов", () -> ModConfig.auraIgnorePassive, () -> ModConfig.auraIgnorePassive = !ModConfig.auraIgnorePassive,
+                "Не бить Эндерменов, Пиглинов, Зомби-пиглинов, Волков и NeutralMob без агрессии на вас.");
+        aura.toggle("Без питомцев", () -> ModConfig.auraIgnoreTamed, () -> ModConfig.auraIgnoreTamed = !ModConfig.auraIgnoreTamed,
+                "Не атаковать приручённых животных (OwnableEntity).");
+        aura.toggle("Без имён", () -> ModConfig.auraIgnoreNamed, () -> ModConfig.auraIgnoreNamed = !ModConfig.auraIgnoreNamed,
+                "Не атаковать мобов с биркой (CustomName).");
+        aura.toggle("Без детёнышей", () -> ModConfig.auraIgnoreBabies, () -> ModConfig.auraIgnoreBabies = !ModConfig.auraIgnoreBabies,
+                "Игнорировать детёнышей мобов и животных.");
+        aura.toggle("Без невидимых", () -> ModConfig.auraIgnoreInvisible, () -> ModConfig.auraIgnoreInvisible = !ModConfig.auraIgnoreInvisible,
+                "Не атаковать невидимых игроков и мобов.");
+        aura.toggle("Auto-Unblock", () -> ModConfig.auraAutoUnblock, () -> ModConfig.auraAutoUnblock = !ModConfig.auraAutoUnblock,
+                "Опускать собственный щит на тик удара, чтобы атака проходила в 26.3.");
+        aura.toggle("Пауза Элитры", () -> ModConfig.auraPauseElytra, () -> ModConfig.auraPauseElytra = !ModConfig.auraPauseElytra,
+                "Не атаковать во время полёта на элитрах.");
+        aura.toggle("Пауза в GUI", () -> ModConfig.auraPauseGui, () -> ModConfig.auraPauseGui = !ModConfig.auraPauseGui,
+                "Не атаковать, пока открыт инвентарь или сундук.");
         aura.toggle("StanceAbuse", () -> ModConfig.auraStanceAbuse, () -> ModConfig.auraStanceAbuse = !ModConfig.auraStanceAbuse,
                 "Проверять альтернативные высоты глаз для лучшего доставания.");
         aura.toggle("Multitask", () -> ModConfig.auraMultitask, () -> ModConfig.auraMultitask = !ModConfig.auraMultitask,
@@ -1155,8 +1188,14 @@ public class ConfigScreen extends Screen {
                 "Синхронизировать заряд удара с реальным TPS сервера (TickManager).");
         aura.toggle("Smart Crits", () -> ModConfig.auraSmartCrits, () -> ModConfig.auraSmartCrits = !ModConfig.auraSmartCrits,
                 "Если вы уже в прыжке — ждёт начала падения для гарантированного критического удара.");
+        aura.toggle("Lead Aim", () -> ModConfig.rotLeadAim, () -> ModConfig.rotLeadAim = !ModConfig.rotLeadAim,
+                "Упреждение скорости цели на 1 тик вперёд (меньше промахов на стрейфах).");
+        aura.toggle("Deadzone", () -> ModConfig.rotDeadzone, () -> ModConfig.rotDeadzone = !ModConfig.rotDeadzone,
+                "Не дёргать камеру лишними микроповоротами, если серверный луч уже в хитбоксе цели.");
+        aura.toggle("Голова F5", () -> ModConfig.rotVisualSync, () -> ModConfig.rotVisualSync = !ModConfig.rotVisualSync,
+                "Визуально синхронизировать поворот головы/тела в 3-м лице (F5) с RotationManager.");
         aura.toggle("Гуманиз. рот.", () -> ModConfig.rotHumanizeEnabled, () -> ModConfig.rotHumanizeEnabled = !ModConfig.rotHumanizeEnabled,
-                "Плавное нелинейное сглаживание и анти-паттерн дельт в RotationManager (идеи Nurik).");
+                "Плавное нелинейное сглаживание и анти-паттерн дельт в RotationManager.");
         aura.slider("Скор. рот.", 15, 90, () -> ModConfig.rotSmoothSpeed, v -> ModConfig.rotSmoothSpeed = v,
                 v -> "Скор. рот.: " + v + "°", "Максимальный шаг гуманизированного поворота за тик.");
 
@@ -1200,6 +1239,12 @@ public class ConfigScreen extends Screen {
                 "Считать доламываемые SpeedMine / чужие блоки прозрачными при расчёте урона.");
         ca.slider("DamageRatio", 0, 30, () -> ModConfig.crystalMinRatioTenths, v -> ModConfig.crystalMinRatioTenths = v,
                 v -> v == 0 ? "Ratio: выкл" : String.format("Ratio: %.1fx", v / 10.0), "Минимальное отношение урона врагу к урону по себе.");
+        ca.toggle("NoFriendPop", () -> ModConfig.crystalNoFriendPop, () -> ModConfig.crystalNoFriendPop = !ModConfig.crystalNoFriendPop,
+                "Защита друзей от сплеша кристаллов (не ставить/взрывать, если заденет друга).");
+        ca.slider("ArmorBreak %", 0, 30, () -> ModConfig.crystalArmorBreakPct, v -> ModConfig.crystalArmorBreakPct = v,
+                v -> v == 0 ? "ArmorFP: выкл" : "ArmorFP: <=" + v + "%", "Авто-FacePlace (мин. урон 2.0), если любая часть брони цели ниже % прочности.");
+        ca.toggle("Sequential", () -> ModConfig.crystalSequential, () -> ModConfig.crystalSequential = !ModConfig.crystalSequential,
+                "Мгновенно переставлять новый кристалл сразу после взрыва старого в тот же тик.");
 
         ModuleEntry sur = c.add("surround", "Surround", "Обстройка ног (Mio FeetPlace): Sequential Pre-Replace, сбивание кристаллов, Extend и DoubleHeight (.surround).",
                 () -> false, () -> ModConfig.surroundEnabled, Surround::toggle);
@@ -1281,6 +1326,10 @@ public class ConfigScreen extends Screen {
                 v -> "Пауза: " + v + "т", "Пауза в тиках между действиями AnchorAura.");
         aa.toggle("Повороты", () -> ModConfig.anchorRotate, () -> ModConfig.anchorRotate = !ModConfig.anchorRotate,
                 "Серверные повороты на якорь через RotationManager.");
+        aa.toggle("NoFriendPop", () -> ModConfig.anchorNoFriendPop, () -> ModConfig.anchorNoFriendPop = !ModConfig.anchorNoFriendPop,
+                "Защита друзей от взрыва якоря возрождения.");
+        aa.toggle("StrictDir", () -> ModConfig.anchorStrictDirection, () -> ModConfig.anchorStrictDirection = !ModConfig.anchorStrictDirection,
+                "Выбор видимой грани якоря под GrimAC (работает и под потолком).");
 
         c.add("autotrap", "AutoTrap", "Автоматически застраивает ближайшего врага обсидианом (стены + крыша).", () -> false,
                 () -> ModConfig.autoTrapEnabled, () -> ModConfig.autoTrapEnabled = !ModConfig.autoTrapEnabled);
