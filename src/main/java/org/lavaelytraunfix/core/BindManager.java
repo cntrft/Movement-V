@@ -60,6 +60,7 @@ public final class BindManager {
     public static final int POLL_CANCEL = Integer.MIN_VALUE + 1;
 
     private static final Map<String, Integer> BINDS = new LinkedHashMap<>();
+    private static final java.util.Set<String> HOLD_BINDS = new java.util.LinkedHashSet<>();
     private static final Map<String, ModuleBind> REGISTRY = new LinkedHashMap<>();
     private static final Map<Integer, Boolean> INGAME_WAS_DOWN = new HashMap<>();
     private static boolean registryInitialized = false;
@@ -214,8 +215,30 @@ public final class BindManager {
         return Collections.unmodifiableMap(BINDS);
     }
 
+    public static void setHoldModeRaw(String id, boolean hold) {
+        if (id == null || id.isBlank()) return;
+        String key = id.trim().toLowerCase(Locale.ROOT);
+        if (hold) HOLD_BINDS.add(key);
+        else HOLD_BINDS.remove(key);
+    }
+
+    public static void setHoldMode(String id, boolean hold) {
+        setHoldModeRaw(id, hold);
+        ModConfig.save();
+    }
+
+    public static boolean isHoldMode(String id) {
+        if (id == null) return false;
+        return HOLD_BINDS.contains(id.toLowerCase(Locale.ROOT));
+    }
+
+    public static java.util.Set<String> getAllHoldBinds() {
+        return Collections.unmodifiableSet(HOLD_BINDS);
+    }
+
     public static void clearAllBinds() {
         BINDS.clear();
+        HOLD_BINDS.clear();
         ModConfig.save();
     }
 
@@ -619,20 +642,43 @@ public final class BindManager {
             return;
         }
 
-        // Собираем уникальные коды, чтобы корректно обновлять фронт нажатия даже если 2 модуля на одной клавише
+        // Собираем уникальные коды: фиксируем и нажатие (rising), и отпускание (falling) для Hold-режима
         Map<Integer, Boolean> pressedNow = new HashMap<>();
+        Map<Integer, Boolean> releasedNow = new HashMap<>();
         for (int code : BINDS.values()) {
             if (code == UNBOUND || pressedNow.containsKey(code)) continue;
             boolean now = isCodeDown(code);
             boolean was = Boolean.TRUE.equals(INGAME_WAS_DOWN.put(code, now));
             pressedNow.put(code, now && !was);
+            releasedNow.put(code, !now && was);
         }
 
         for (Map.Entry<String, Integer> entry : BINDS.entrySet()) {
+            String modId = entry.getKey();
             int code = entry.getValue();
-            if (!Boolean.TRUE.equals(pressedNow.get(code))) continue;
-            ModuleBind mb = REGISTRY.get(entry.getKey());
+            boolean pressed = Boolean.TRUE.equals(pressedNow.get(code));
+            boolean released = Boolean.TRUE.equals(releasedNow.get(code));
+            if (!pressed && !released) continue;
+
+            ModuleBind mb = REGISTRY.get(modId);
             if (mb == null) continue;
+            boolean hold = !mb.oneShot && isHoldMode(modId);
+
+            if (hold) {
+                boolean active = mb.state.getAsBoolean();
+                if (pressed && !active) {
+                    if (mb.blocked.getAsBoolean()) {
+                        ChatCommands.sendChat("§b[VVVariousTweaks] §c" + mb.displayName + " заблокирован режимом защиты.");
+                        continue;
+                    }
+                    mb.toggle.run();
+                } else if (released && active) {
+                    mb.toggle.run();
+                }
+                continue;
+            }
+
+            if (!pressed) continue;
             if (mb.blocked.getAsBoolean()) {
                 ChatCommands.sendChat("§b[VVVariousTweaks] §c" + mb.displayName + " заблокирован режимом защиты.");
                 continue;
