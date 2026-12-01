@@ -74,9 +74,9 @@ public final class SprintController {
             return input;
         }
 
-        // Если спринт на паузе (W-tap / AutoTotem) или MoveFix направлен не вперёд — снимаем sprint из ввода
-        if (pauseSprintTicks > 0
-                || (RotationManager.isMoveFixActive(player) && !RotationManager.isAdjustedForwardSprintSafe(player))) {
+        // KeyboardInputMixin уже пересчитал WASD под MoveFix: если пауза спринта или не идём вперёд по серверу — снимаем sprint
+        boolean moveFixBlocksSprint = RotationManager.isMoveFixActive(player) && (!input.forward() || input.backward());
+        if (pauseSprintTicks > 0 || moveFixBlocksSprint) {
             if (!input.sprint()) {
                 return input;
             }
