@@ -2,11 +2,13 @@ package org.lavaelytraunfix.core;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Input;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.lavaelytraunfix.FreeCameraState;
@@ -15,15 +17,17 @@ import org.lavaelytraunfix.ModConfig;
 
 import java.util.Optional;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.Function;
 
 /**
- * Единый менеджер серверных ротаций и MoveFix (4.7.0, Minecraft 26.3):
- * - Пре-тиковое обновление ДО KeyboardInput.tick(), jumpFromGround() и travel() (убирает лаг в 1 тик)
- * - Нативный MoveFix (Silent: точный 8-направленный WASD-ремап в KeyboardInputMixin; Strict: по серверу)
- *   с умными исключениями на лестницах, в воде/лаве, на элитрах и в транспорте
+ * Единый менеджер серверных ротаций и MoveFix (4.7.1, Minecraft 26.3):
+ * - Пре-тиковое обновление ДО KeyboardInput.tick(), jumpFromGround() и travel()
+ * - Post-Travel дорасчёт угла (onPostTravel в aiStep TAIL) от финальных координат глаз перед sendPosition()
+ *   — без двойного шага и без рассинхрона 10–15° при стрейфах и прыжках
+ * - Нативный MoveFix (Silent: 8-направленный ремап WASD; Strict: по серверу) с умными исключениями
  * - Точный GCD без залипания на низкой сенсе + гуманизация Ease-Out + анти-паттерн дельт
- * - Aim-Lock Deadzone + Lead Aim (упреждение скорости цели) + 6-точечный Multi-Point Raytrace по внутреннему хитбоксу
- * - Визуальная синхронизация головы/тела в 3-м лице (F5)
+ * - Центро-приоритетное наведение (торс -> голова/низ -> грани -> край), строгие Raycast и canSeePoint
+ * - Aim-Lock Deadzone по внутреннему ядру реального хитбокса + визуальная синхронизация головы F5
  */
 public final class RotationManager {
     public static final int PRIO_PEARL_PHASE = 100;
@@ -42,6 +46,7 @@ public final class RotationManager {
     private static int holdTicksLeft = 0;
     private static boolean requestInstant = false;
     private static boolean dirtyLateRequest = false;
+    private static Function<LocalPlayer, float[]> postTravelRefiner = null;
 
     private static boolean rotating = false;
     private static float currentYaw = 0.0F;
@@ -70,6 +75,7 @@ public final class RotationManager {
         holdTicksLeft = 0;
         requestInstant = false;
         dirtyLateRequest = false;
+        postTravelRefiner = null;
         rotating = false;
         hasSentRotation = false;
         visualActive = false;
@@ -82,11 +88,19 @@ public final class RotationManager {
             activeOwner = null;
             activePriority = -1;
             holdTicksLeft = 0;
+            postTravelRefiner = null;
         }
     }
 
     public static boolean request(
             String owner, int priority, float yaw, float pitch, int holdTicks, boolean instant
+    ) {
+        return request(owner, priority, yaw, pitch, holdTicks, instant, null);
+    }
+
+    public static boolean request(
+            String owner, int priority, float yaw, float pitch, int holdTicks, boolean instant,
+            Function<LocalPlayer, float[]> refiner
     ) {
         if (owner == null || Float.isNaN(yaw) || Float.isNaN(pitch)) return false;
         if (activeOwner != null && !activeOwner.equals(owner) && priority < activePriority && holdTicksLeft > 0) {
@@ -98,6 +112,7 @@ public final class RotationManager {
         targetPitch = Mth.clamp(pitch, -90.0F, 90.0F);
         holdTicksLeft = Math.max(1, holdTicks);
         requestInstant = instant && !ModConfig.moveFixEnabled;
+        postTravelRefiner = refiner;
         dirtyLateRequest = true;
         return true;
     }
@@ -122,9 +137,10 @@ public final class RotationManager {
         }
 
         if (activeOwner == null || holdTicksLeft <= 0) {
+            postTravelRefiner = null;
             if (rotating) {
-                float yawDiff = Mth.wrapDegrees(player.getYRot() - currentYaw);
-                float pitchDiff = player.getXRot() - currentPitch;
+                float yawDiff = Mth.wrapDegrees(player.getYRot() - lastSentYaw);
+                float pitchDiff = player.getXRot() - lastSentPitch;
                 float returnStep = ModConfig.rotHumanizeEnabled
                         ? Math.max(20.0F, ModConfig.clamp(ModConfig.rotSmoothSpeed, 15, 90) * 0.95F)
                         : (ModConfig.moveFixEnabled ? 58.0F : 180.0F);
@@ -133,8 +149,8 @@ public final class RotationManager {
                     currentYaw = player.getYRot();
                     currentPitch = player.getXRot();
                 } else {
-                    float nextYaw = currentYaw + computeStep(yawDiff, returnStep, false);
-                    float nextPitch = Mth.clamp(currentPitch + computeStep(pitchDiff, returnStep * 0.85F, false), -90.0F, 90.0F);
+                    float nextYaw = lastSentYaw + computeStep(yawDiff, returnStep, false);
+                    float nextPitch = Mth.clamp(lastSentPitch + computeStep(pitchDiff, returnStep * 0.85F, false), -90.0F, 90.0F);
                     applyGcdAndStore(nextYaw, nextPitch);
                 }
             } else {
@@ -147,32 +163,70 @@ public final class RotationManager {
         }
 
         holdTicksLeft--;
-        applyStepTowardTarget();
+        applyStepTowardTarget(true);
     }
 
     /**
-     * Если какой-то модуль (например, Clutch или GrimScaffold) запросил поворот в aiStep TAIL
-     * уже после пре-тикового RotationManager.tick(), применяем его до sendPosition().
+     * Вызывается в MovementFeatures.onAiStepTail() ПОСЛЕ travel() и ПЕРЕД sendPosition():
+     * 1. Если какой-то пост-вводный модуль (Clutch / WindHop / GrimScaffold) запросил поворот — применяем его.
+     * 2. Если активная аура передала postTravelRefiner — пересчитываем целевой угол от НОВОЙ позиции глаз
+     *    и перевычисляем шаг этого тика от lastSentYaw/lastSentPitch (идемпотентно, без двойного шага!).
      */
-    public static void refreshLateRequest(LocalPlayer player) {
-        if (!dirtyLateRequest || player == null || !player.isAlive() || LavaSpoofState.isActive()) {
+    public static void onPostTravel(LocalPlayer player) {
+        if (player == null || !player.isAlive() || LavaSpoofState.isActive()) {
             dirtyLateRequest = false;
+            postTravelRefiner = null;
             return;
         }
-        dirtyLateRequest = false;
-        if (activeOwner != null && holdTicksLeft > 0) {
-            applyStepTowardTarget();
+
+        if (dirtyLateRequest) {
+            dirtyLateRequest = false;
+            if (activeOwner != null && holdTicksLeft > 0) {
+                applyStepTowardTarget(true);
+            }
+            postTravelRefiner = null;
+            return;
+        }
+
+        Function<LocalPlayer, float[]> refiner = postTravelRefiner;
+        postTravelRefiner = null;
+        if (refiner != null && rotating && activeOwner != null) {
+            float[] refined = null;
+            try {
+                refined = refiner.apply(player);
+            } catch (Throwable ignored) {
+            }
+            if (refined != null && refined.length >= 2
+                    && !Float.isNaN(refined[0]) && !Float.isNaN(refined[1])) {
+                targetYaw = refined[0];
+                targetPitch = Mth.clamp(refined[1], -90.0F, 90.0F);
+                applyStepTowardTarget(false);
+            }
         }
     }
 
-    private static void applyStepTowardTarget() {
-        if (!rotating) {
-            currentYaw = lastSentYaw;
-            currentPitch = lastSentPitch;
-        }
+    /**
+     * Совместимость со старым именем вызова.
+     */
+    public static void refreshLateRequest(LocalPlayer player) {
+        onPostTravel(player);
+    }
 
-        float yawDiff = Mth.wrapDegrees(targetYaw - currentYaw);
-        float pitchDiff = targetPitch - currentPitch;
+    public static float getEffectiveMaxStep() {
+        if (ModConfig.rotHumanizeEnabled) {
+            return ModConfig.clamp(ModConfig.rotSmoothSpeed, 15, 90);
+        }
+        return ModConfig.moveFixEnabled ? 52.0F : 120.0F;
+    }
+
+    private static void applyStepTowardTarget(boolean updateAntiPattern) {
+        // Всегда шагаем от lastSentYaw/lastSentPitch (фактического угла прошлого тика),
+        // чтобы повторный вызов в onPostTravel уточнял угол, а не удваивал скорость поворота.
+        float baseYaw = lastSentYaw;
+        float basePitch = lastSentPitch;
+
+        float yawDiff = Mth.wrapDegrees(targetYaw - baseYaw);
+        float pitchDiff = targetPitch - basePitch;
 
         boolean useHumanize = ModConfig.rotHumanizeEnabled && !requestInstant;
         float maxStep;
@@ -188,7 +242,7 @@ public final class RotationManager {
         float stepPitch = computeStep(pitchDiff, useHumanize ? maxStep * 0.80F : maxStep, useHumanize);
 
         // Анти-паттерн: избегаем точного повторения одинаковой ненулевой дельты два тика подряд
-        if (useHumanize) {
+        if (useHumanize && updateAntiPattern) {
             float gcd = Math.max(0.05F, getMouseGcd());
             if (Math.abs(stepYaw) > gcd && Math.abs(stepYaw - prevDeltaYaw) < gcd * 0.5F) {
                 stepYaw += (ThreadLocalRandom.current().nextBoolean() ? gcd : -gcd);
@@ -198,12 +252,14 @@ public final class RotationManager {
             }
         }
 
-        float nextYaw = currentYaw + stepYaw;
-        float nextPitch = Mth.clamp(currentPitch + stepPitch, -90.0F, 90.0F);
+        float nextYaw = baseYaw + stepYaw;
+        float nextPitch = Mth.clamp(basePitch + stepPitch, -90.0F, 90.0F);
 
         applyGcdAndStore(nextYaw, nextPitch);
-        prevDeltaYaw = currentYaw - lastSentYaw;
-        prevDeltaPitch = currentPitch - lastSentPitch;
+        if (updateAntiPattern) {
+            prevDeltaYaw = currentYaw - lastSentYaw;
+            prevDeltaPitch = currentPitch - lastSentPitch;
+        }
         rotating = true;
     }
 
@@ -340,11 +396,7 @@ public final class RotationManager {
     }
 
     /**
-     * Нативный MoveFix для KeyboardInputMixin.tick():
-     * - Режим Silent: пересчитывает WASD в ближайший из 8 дискретных векторов, чтобы игрок двигался
-     *   туда, куда смотрит камера, но серверная физика GrimAC совпадала на 100%.
-     * - Режим Strict: оставляет WASD как есть (игрок движется строго по серверному взгляду).
-     * В обоих режимах снимает sprint, если по серверному взгляду движение идёт не вперёд.
+     * Нативный MoveFix для KeyboardInputMixin.tick().
      */
     public static Input remapKeyboardInput(LocalPlayer player, Input original) {
         if (original == null || !isMoveFixActive(player)) {
@@ -422,16 +474,20 @@ public final class RotationManager {
         return kp != null && kp.forward() && !kp.backward() && !kp.shift();
     }
 
-    // === Утилиты наведения: Lead Aim, 6-точечный Raytrace, FOV, Deadzone ===
+    // === Утилиты наведения: Мягкий Lead Aim, Центро-приоритетный Multi-Point Raytrace, строгий Raycast ===
 
+    /**
+     * Мягкий Lead Aim (0.30 тика, макс. ±0.22 бл.) — используется ТОЛЬКО для смещения точки прицеливания,
+     * но НИКОГДА для проверки дистанции удара или финального Raycast!
+     */
     public static AABB predictTargetBox(Entity target, boolean leadAim) {
         AABB box = target.getBoundingBox();
         if (!leadAim || !ModConfig.rotLeadAim) {
             return box;
         }
-        double vx = Mth.clamp(target.getX() - target.xo, -0.6, 0.6);
-        double vy = Mth.clamp((target.getY() - target.yo) * 0.5, -0.4, 0.4);
-        double vz = Mth.clamp(target.getZ() - target.zo, -0.6, 0.6);
+        double vx = Mth.clamp((target.getX() - target.xo) * 0.30, -0.22, 0.22);
+        double vy = Mth.clamp((target.getY() - target.yo) * 0.15, -0.15, 0.15);
+        double vz = Mth.clamp((target.getZ() - target.zo) * 0.30, -0.22, 0.22);
         if (vx * vx + vy * vy + vz * vz < 1.0e-5) {
             return box;
         }
@@ -449,77 +505,117 @@ public final class RotationManager {
     }
 
     /**
-     * 6-точечный Multi-Point Raytrace по сжатому внутреннему хитбоксу:
-     * ищет ближайшую видимую точку (ближняя точка, грудь, голова, низ, левый/правый край).
-     * Если цель за стеной, но в пределах wallRange > 0 — возвращает ближайшую точку.
+     * Центро-приоритетный Multi-Point Raytrace (схема LiquidBounce PointTracker):
+     * 1. Сначала проверяет центр корпуса (Y зажат по уровню глаз, грудь, голова, низ) —
+     *    дает максимальный запас от границ хитбокса, чтобы GCD и микросдвиги не давали промахов.
+     * 2. Если центр перекрыт блоком — перебирает боковые грани (для выглядывающих из-за углов).
+     * 3. Если центр чуть дальше range, но цель на краю дистанции — аккуратно смещается к ближней точке внутри бокса.
      */
     public static Vec3 findBestAimPoint(
             LocalPlayer player, Vec3 eye, AABB rawBox, double range, double wallRange
     ) {
-        AABB inner = shrinkBox(rawBox, 0.06);
+        if (rawBox.contains(eye)) {
+            return rawBox.getCenter();
+        }
+        double rangeSq = range * range;
+        Vec3 closestRaw = clampPointToBox(eye, rawBox);
+        if (eye.distanceToSqr(closestRaw) > rangeSq) {
+            return null;
+        }
+
+        AABB inner = shrinkBox(rawBox, 0.08);
         double minX = inner.minX, maxX = inner.maxX;
         double minY = inner.minY, maxY = inner.maxY;
         double minZ = inner.minZ, maxZ = inner.maxZ;
         double cx = (minX + maxX) * 0.5;
         double cz = (minZ + maxZ) * 0.5;
         double h = maxY - minY;
+        double eyeClampedY = Mth.clamp(eye.y, minY + h * 0.22, minY + h * 0.84);
 
-        Vec3 closest = clampPointToBox(eye, inner);
-        Vec3[] candidates = new Vec3[]{
-                closest,
+        // Приоритет 1: центр тела (максимальная устойчивость к GCD и стрейфам)
+        Vec3[] centerCandidates = new Vec3[]{
+                new Vec3(cx, eyeClampedY, cz),
                 new Vec3(cx, minY + h * 0.60, cz),
-                new Vec3(cx, minY + h * 0.85, cz),
-                new Vec3(cx, minY + h * 0.25, cz),
-                new Vec3(minX, minY + h * 0.60, cz),
-                new Vec3(maxX, minY + h * 0.60, cz)
+                new Vec3(cx, minY + h * 0.82, cz),
+                new Vec3(cx, minY + h * 0.28, cz)
         };
-
-        double rangeSq = range * range;
-        Vec3 bestVisible = null;
-        double bestVisDistSq = Double.MAX_VALUE;
-        for (Vec3 pt : candidates) {
-            double dSq = eye.distanceToSqr(pt);
-            if (dSq > rangeSq) continue;
-            if (canSeePoint(player, eye, pt)) {
-                if (dSq < bestVisDistSq) {
-                    bestVisDistSq = dSq;
-                    bestVisible = pt;
-                }
+        for (Vec3 pt : centerCandidates) {
+            if (eye.distanceToSqr(pt) <= rangeSq && canSeePoint(player, eye, pt)) {
+                return pt;
             }
         }
-        if (bestVisible != null) {
-            return bestVisible;
+
+        // Приоритет 2: внутренние края и ближайшая точка (если цель на максимальной дистанции или за углом)
+        Vec3 closestInner = clampPointToBox(eye, inner);
+        Vec3[] fallbackCandidates = new Vec3[]{
+                closestInner,
+                new Vec3(minX, eyeClampedY, cz),
+                new Vec3(maxX, eyeClampedY, cz),
+                new Vec3(cx, eyeClampedY, minZ),
+                new Vec3(cx, eyeClampedY, maxZ),
+                closestRaw
+        };
+        for (Vec3 pt : fallbackCandidates) {
+            if (eye.distanceToSqr(pt) <= rangeSq && canSeePoint(player, eye, pt)) {
+                return pt;
+            }
         }
 
+        // Приоритет 3: сквозь стены (только если wallRange > 0)
         if (wallRange > 0.0) {
-            double effWall = Math.min(range, wallRange);
-            if (eye.distanceToSqr(closest) <= effWall * effWall) {
-                return closest;
+            double effWallSq = Math.pow(Math.min(range, wallRange), 2);
+            Vec3 prefWall = new Vec3(cx, eyeClampedY, cz);
+            if (eye.distanceToSqr(prefWall) <= effWallSq) {
+                return prefWall;
+            }
+            if (eye.distanceToSqr(closestInner) <= effWallSq) {
+                return closestInner;
+            }
+            if (eye.distanceToSqr(closestRaw) <= effWallSq) {
+                return closestRaw;
             }
         }
         return null;
     }
 
+    /**
+     * Строгая проверка прямой видимости точки (допуск 0.05 бл. вместо 0.5 бл.).
+     */
     public static boolean canSeePoint(LocalPlayer player, Vec3 eye, Vec3 point) {
-        HitResult hit = player.level().clip(new ClipContext(
+        if (player == null || player.level() == null) return false;
+        BlockHitResult hit = player.level().clip(new ClipContext(
                 eye, point, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player
         ));
         return hit.getType() == HitResult.Type.MISS
-                || hit.getLocation().distanceToSqr(point) < 0.25;
+                || hit.getLocation().distanceToSqr(point) < 0.0025;
     }
 
     /**
-     * Aim-Lock Deadzone: проверяет, попадает ли текущий серверный луч уже внутрь хитбокса цели.
-     * Если да — ауре не нужно дёргать камеру лишними микроповоротами.
+     * Строгая проверка видимости грани конкретного блока:
+     * луч либо не встречает преград, либо упирается ровно в сам targetBlock.
      */
-    public static boolean isDeadzoneHolding(LocalPlayer player, Vec3 eye, AABB rawBox, double range, double wallRange) {
+    public static boolean canSeeBlockFace(LocalPlayer player, Vec3 eye, BlockPos targetBlock, Vec3 facePoint) {
+        if (player == null || player.level() == null || targetBlock == null) return false;
+        BlockHitResult hit = player.level().clip(new ClipContext(
+                eye, facePoint, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player
+        ));
+        return hit.getType() == HitResult.Type.MISS
+                || hit.getBlockPos().equals(targetBlock)
+                || hit.getLocation().distanceToSqr(facePoint) < 0.0025;
+    }
+
+    /**
+     * Aim-Lock Deadzone: удерживает текущий серверный угол ТОЛЬКО если он проходит через
+     * внутреннее ядро реального хитбокса (отступ 0.12 бл.), а не по самому краю.
+     */
+    public static boolean isDeadzoneHolding(LocalPlayer player, Vec3 eye, AABB realBox, double range, double wallRange) {
         if (!ModConfig.rotDeadzone || !rotating) {
             return false;
         }
-        AABB inner = shrinkBox(rawBox, 0.04);
+        AABB core = shrinkBox(realBox, 0.12);
         Vec3 look = viewVector(lastSentYaw, lastSentPitch);
         Vec3 end = eye.add(look.scale(range));
-        Optional<Vec3> hit = inner.clip(eye, end);
+        Optional<Vec3> hit = core.clip(eye, end);
         if (hit.isEmpty()) {
             return false;
         }
@@ -571,6 +667,68 @@ public final class RotationManager {
         return new Vec3(sinYaw * cosPitch, -sinPitch, cosYaw * cosPitch);
     }
 
+    /**
+     * Строгий серверный Raycast по реальной сущности (как isLookingAtEntity в LiquidBounce 26.3):
+     * проверяет пересечение отправленного луча с реальным хитбоксом цели, дистанцию и видимость сквозь блоки.
+     */
+    public static boolean isServerAimedAtEntity(
+            LocalPlayer player, Vec3 eye, Entity target, double range, double wallRange
+    ) {
+        if (player == null || target == null) return false;
+        AABB realBox = target.getBoundingBox();
+        double pick = Math.max(0.0, target.getPickRadius());
+        if (pick > 0.0) {
+            realBox = realBox.inflate(pick);
+        }
+        if (realBox.contains(eye)) {
+            return true;
+        }
+        float useYaw = lastSentYaw;
+        float usePitch = lastSentPitch;
+        Vec3 look = viewVector(useYaw, usePitch);
+        Vec3 end = eye.add(look.scale(range + 0.02));
+        Optional<Vec3> hit = realBox.clip(eye, end);
+        if (hit.isEmpty()) {
+            return false;
+        }
+        Vec3 hitPt = hit.get();
+        double dist = eye.distanceTo(hitPt);
+        if (dist > range + 0.02) {
+            return false;
+        }
+        if (canSeePoint(player, eye, hitPt)) {
+            return true;
+        }
+        return wallRange > 0.0 && dist <= Math.min(range, wallRange) + 0.02;
+    }
+
+    /**
+     * Строгий серверный Raycast по целевому блоку (для CrystalAura / AnchorAura).
+     */
+    public static boolean isServerAimedAtBlock(
+            LocalPlayer player, Vec3 eye, BlockPos blockPos, double range, boolean allowThroughWalls
+    ) {
+        if (player == null || blockPos == null) return false;
+        AABB box = new AABB(blockPos);
+        if (box.contains(eye)) {
+            return true;
+        }
+        Vec3 look = viewVector(lastSentYaw, lastSentPitch);
+        Vec3 end = eye.add(look.scale(range + 0.08));
+        Optional<Vec3> hit = box.inflate(0.01).clip(eye, end);
+        if (hit.isEmpty()) {
+            return false;
+        }
+        Vec3 hitPt = hit.get();
+        if (eye.distanceTo(hitPt) > range + 0.08) {
+            return false;
+        }
+        return allowThroughWalls || canSeeBlockFace(player, eye, blockPos, hitPt);
+    }
+
+    /**
+     * Совместимый метод для Surround / Blocker / SpeedMine / GrimScaffold (убрано раздувание +0.15 / +0.05).
+     */
     public static boolean isServerAimedAtBox(Vec3 eye, AABB box, double range) {
         if (box.contains(eye)) {
             return true;
@@ -578,8 +736,8 @@ public final class RotationManager {
         float useYaw = ModConfig.moveFixEnabled ? lastSentYaw : currentYaw;
         float usePitch = ModConfig.moveFixEnabled ? lastSentPitch : currentPitch;
         Vec3 look = viewVector(useYaw, usePitch);
-        Vec3 end = eye.add(look.scale(range + 0.15));
-        Optional<Vec3> hit = box.inflate(0.05).clip(eye, end);
+        Vec3 end = eye.add(look.scale(range + 0.05));
+        Optional<Vec3> hit = box.inflate(0.01).clip(eye, end);
         return hit.isPresent();
     }
 }
