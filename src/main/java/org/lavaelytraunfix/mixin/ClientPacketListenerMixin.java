@@ -9,9 +9,9 @@ import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundExplodePacket;
 import net.minecraft.network.protocol.game.ClientboundLevelEventPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
+import net.minecraft.network.protocol.game.ClientboundPlayerRotationPacket;
 import net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
-import net.minecraft.network.protocol.game.ClientboundSetHeldSlotPacket;
 import net.minecraft.network.protocol.game.ClientboundSoundPacket;
 import net.minecraft.world.phys.Vec3;
 import org.lavaelytraunfix.ChatCommands;
@@ -44,18 +44,14 @@ public abstract class ClientPacketListenerMixin {
     private float mv$noRotateYaw = Float.NaN;
     @Unique
     private float mv$noRotatePitch = Float.NaN;
+    @Unique
+    private float mv$rotOnlyYaw = Float.NaN;
+    @Unique
+    private float mv$rotOnlyPitch = Float.NaN;
 
     @Inject(method = "sendChat", at = @At("HEAD"), cancellable = true)
     private void interceptClientCommands(String message, CallbackInfo ci) {
         if (ChatCommands.handle(message)) {
-            ci.cancel();
-        }
-    }
-
-    @Inject(method = "handleSetHeldSlot", at = @At("HEAD"), cancellable = true, require = 0)
-    private void onHandleSetHeldSlot(ClientboundSetHeldSlotPacket packet, CallbackInfo ci) {
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.isSameThread() && GrimModules.onServerSetHeldSlot(packet)) {
             ci.cancel();
         }
     }
@@ -117,8 +113,36 @@ public abstract class ClientPacketListenerMixin {
         this.mv$noRotateYaw = Float.NaN;
         LocalPlayer player = Minecraft.getInstance().player;
         if (player != null && ModConfig.noRotateEnabled) {
-            player.setYRot(yaw);
-            player.setXRot(pitch);
+            player.setYRot(yaw + 0.000001F);
+            player.setXRot(pitch + 0.000001F);
+            player.setOldRot();
+        }
+    }
+
+    @Inject(method = "handleRotatePlayer", at = @At("HEAD"), require = 0)
+    private void beforeHandleRotatePlayerNoRotate(ClientboundPlayerRotationPacket packet, CallbackInfo ci) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.isSameThread() && mc.player != null && ModConfig.noRotateEnabled) {
+            this.mv$rotOnlyYaw = mc.player.getYRot();
+            this.mv$rotOnlyPitch = mc.player.getXRot();
+        } else {
+            this.mv$rotOnlyYaw = Float.NaN;
+        }
+    }
+
+    @Inject(method = "handleRotatePlayer", at = @At("TAIL"), require = 0)
+    private void afterHandleRotatePlayerNoRotate(ClientboundPlayerRotationPacket packet, CallbackInfo ci) {
+        if (Float.isNaN(this.mv$rotOnlyYaw)) {
+            return;
+        }
+        float yaw = this.mv$rotOnlyYaw;
+        float pitch = this.mv$rotOnlyPitch;
+        this.mv$rotOnlyYaw = Float.NaN;
+        LocalPlayer player = Minecraft.getInstance().player;
+        if (player != null && ModConfig.noRotateEnabled) {
+            player.setYRot(yaw + 0.000001F);
+            player.setXRot(pitch + 0.000001F);
+            player.setOldRot();
         }
     }
 

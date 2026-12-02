@@ -8,6 +8,7 @@ import net.minecraft.network.PacketListener;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundBundlePacket;
 import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
+import net.minecraft.network.protocol.game.ClientboundSetHeldSlotPacket;
 import net.minecraft.network.protocol.game.ClientboundSetTimePacket;
 import net.minecraft.server.RunningOnDifferentThreadException;
 import org.lavaelytraunfix.Backtrack;
@@ -42,6 +43,12 @@ public abstract class ConnectionMixin {
             return;
         }
 
+        if (packet instanceof ClientboundSetHeldSlotPacket heldSlotPkt
+                && GrimModules.onServerSetHeldSlot(heldSlotPkt)) {
+            ci.cancel();
+            return;
+        }
+
         // Трекеры TPS и TotemPop (не блокируют и не распаковывают пакеты зря)
         if (packet instanceof ClientboundSetTimePacket timePkt) {
             TickManager.onTimePacket(timePkt);
@@ -52,6 +59,8 @@ public abstract class ConnectionMixin {
         if (!GrimModules.isVelocity2371Active()
                 && !ModConfig.backtrackEnabled
                 && !RocketExtender.isExtending()
+                && !ModConfig.noServerSlotEnabled
+                && !ModConfig.chorusControlEnabled
                 && IncomingPacketQueue.isEmpty()) {
             if (packet instanceof ClientboundBundlePacket bundle) {
                 for (Packet<?> sub : bundle.subPackets()) {

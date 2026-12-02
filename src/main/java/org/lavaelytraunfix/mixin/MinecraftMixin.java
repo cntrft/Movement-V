@@ -21,7 +21,7 @@ public abstract class MinecraftMixin {
     @Shadow
     private int rightClickDelay;
 
-    @Inject(method = "pickBlock", at = @At("HEAD"), cancellable = true, require = 0)
+    @Inject(method = "pickBlockOrEntity", at = @At("HEAD"), cancellable = true, require = 0)
     private void cancelVanillaPickBlock(CallbackInfo ci) {
         Minecraft mc = (Minecraft) (Object) this;
         if (ModConfig.middleClickExtraEnabled && mc.player != null && mc.gui.screen() == null) {

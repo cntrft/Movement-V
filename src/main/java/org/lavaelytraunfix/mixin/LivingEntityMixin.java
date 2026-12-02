@@ -4,6 +4,8 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
 import org.lavaelytraunfix.ElytraRecast;
@@ -110,6 +112,25 @@ public abstract class LivingEntityMixin {
             this.mv$savedTravelPitch = player.getXRot();
             player.setXRot(MovementFeatures.BOUNCE_OPTIMAL_PITCH);
         }
+    }
+
+    @ModifyExpressionValue(
+            method = "travelInAir",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/world/entity/LivingEntity;getEffect(Lnet/minecraft/core/Holder;)Lnet/minecraft/world/effect/MobEffectInstance;",
+                    ordinal = 0
+            ),
+            require = 0
+    )
+    private MobEffectInstance cancelLevitationInAir(MobEffectInstance original) {
+        if ((Object) this instanceof LocalPlayer
+                && ModConfig.antiLevitationEnabled
+                && original != null
+                && original.getEffect() == MobEffects.LEVITATION) {
+            return null;
+        }
+        return original;
     }
 
     @Inject(method = "travel", at = @At("RETURN"))
