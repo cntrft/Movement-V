@@ -108,9 +108,13 @@ public abstract class ClientPacketListenerMixin {
     @Inject(method = "handleMovePlayer", at = @At("TAIL"), require = 0)
     private void afterHandleMovePlayerNoRotate(ClientboundPlayerPositionPacket packet, CallbackInfo ci) {
         LocalPlayer player = Minecraft.getInstance().player;
+        float serverYaw = Float.NaN;
+        float serverPitch = Float.NaN;
         if (player != null) {
+            serverYaw = player.getYRot();
+            serverPitch = player.getXRot();
             // Синхронизируем RotationManager с углом, который ванильный handleMovePlayer отправил серверу в PosRot
-            RotationManager.onSentRotation(player.getYRot(), player.getXRot());
+            RotationManager.onSentRotation(serverYaw, serverPitch);
         }
         if (Float.isNaN(this.mv$noRotateYaw)) {
             return;
@@ -119,12 +123,7 @@ public abstract class ClientPacketListenerMixin {
         float pitch = this.mv$noRotatePitch;
         this.mv$noRotateYaw = Float.NaN;
         if (player != null && ModConfig.noRotateEnabled) {
-            // Микросдвиг 1e-6F заставляет ванильный sendPosition() на следующем тике вернуть реальный угол камеры на сервер
-            float safePitch = Mth.clamp(pitch, -90.0F, 90.0F);
-            float nudgePitch = (safePitch >= 89.999F) ? (safePitch - 0.000001F) : (safePitch + 0.000001F);
-            player.setYRot(yaw + 0.000001F);
-            player.setXRot(Mth.clamp(nudgePitch, -90.0F, 90.0F));
-            player.setOldRot();
+            restoreNoRotateGcdSafe(player, yaw, pitch, serverYaw, serverPitch);
         }
     }
 
@@ -142,8 +141,12 @@ public abstract class ClientPacketListenerMixin {
     @Inject(method = "handleRotatePlayer", at = @At("TAIL"), require = 0)
     private void afterHandleRotatePlayerNoRotate(ClientboundPlayerRotationPacket packet, CallbackInfo ci) {
         LocalPlayer player = Minecraft.getInstance().player;
+        float serverYaw = Float.NaN;
+        float serverPitch = Float.NaN;
         if (player != null) {
-            RotationManager.onSentRotation(player.getYRot(), player.getXRot());
+            serverYaw = player.getYRot();
+            serverPitch = player.getXRot();
+            RotationManager.onSentRotation(serverYaw, serverPitch);
         }
         if (Float.isNaN(this.mv$rotOnlyYaw)) {
             return;
@@ -152,12 +155,29 @@ public abstract class ClientPacketListenerMixin {
         float pitch = this.mv$rotOnlyPitch;
         this.mv$rotOnlyYaw = Float.NaN;
         if (player != null && ModConfig.noRotateEnabled) {
-            float safePitch = Mth.clamp(pitch, -90.0F, 90.0F);
-            float nudgePitch = (safePitch >= 89.999F) ? (safePitch - 0.000001F) : (safePitch + 0.000001F);
-            player.setYRot(yaw + 0.000001F);
-            player.setXRot(Mth.clamp(nudgePitch, -90.0F, 90.0F));
-            player.setOldRot();
+            restoreNoRotateGcdSafe(player, yaw, pitch, serverYaw, serverPitch);
         }
+    }
+
+    @Unique
+    private static void restoreNoRotateGcdSafe(
+            LocalPlayer player, float savedYaw, float savedPitch, float serverYaw, float serverPitch
+    ) {
+        float clampedPitch = Mth.clamp(savedPitch, -90.0F, 90.0F);
+        boolean serverChangedRot = !Float.isNaN(serverYaw)
+                && (Math.abs(Mth.wrapDegrees(savedYaw - serverYaw)) > 1.0e-4F
+                || Math.abs(clampedPitch - serverPitch) > 1.0e-4F);
+        if (!serverChangedRot) {
+            // Сервер не менял угол (обычный setback): восстанавливаем точно без 1e-6F, не портим GCD в Grim AimProcessor
+            player.setYRot(savedYaw);
+            player.setXRot(clampedPitch);
+        } else {
+            // Сервер принудительно повернул камеру: сдвигаем yaw ровно на 1 шаг GCD, чтобы sendPosition() вернул угол серверу
+            float gcd = Math.max(0.05F, RotationManager.getMouseGcd());
+            player.setYRot(savedYaw + gcd);
+            player.setXRot(clampedPitch);
+        }
+        player.setOldRot();
     }
 
     @Inject(method = "handleLevelEvent", at = @At("HEAD"), require = 0)

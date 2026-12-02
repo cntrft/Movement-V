@@ -436,7 +436,8 @@ public abstract class LocalPlayerMixin {
                 || (GrimModules.isVelocityGrimSkipActive() && GrimModules.grimVelocityFreezeTicks > 0)
                 || GrimModules.isVelocity2371HoldingPosition();
         // Фиксируем фактически отправленный на сервер угол до восстановления камеры игрока
-        if (!movePacketSuppressed || GrimModules.consumeVel2371SentRotThisTick()) {
+        boolean velRotSent = GrimModules.consumeVel2371SentRotThisTick();
+        if (!movePacketSuppressed || velRotSent) {
             RotationManager.onSentRotation(player.getYRot(), player.getXRot());
         }
         if (!Float.isNaN(this.mv$savedSendYaw)) {
