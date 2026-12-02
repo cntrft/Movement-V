@@ -5,6 +5,7 @@ import net.minecraft.client.multiplayer.MultiPlayerGameMode;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.protocol.game.ServerboundPunchPacket;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
@@ -416,6 +417,9 @@ public final class KillAura {
                     hitAny = true;
                     if (ModConfig.auraSwing) {
                         player.swing(InteractionHand.MAIN_HAND, activeWeapon.getAttackAnimation(), false);
+                        if (player.connection != null) {
+                            player.connection.send(ServerboundPunchPacket.INSTANCE);
+                        }
                     }
                 }
             }

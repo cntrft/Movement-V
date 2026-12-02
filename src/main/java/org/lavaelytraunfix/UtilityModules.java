@@ -5,6 +5,7 @@ import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.gui.screens.DeathScreen;
 import net.minecraft.client.gui.screens.DisconnectedScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
@@ -12,7 +13,10 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.common.ClientboundDisconnectPacket;
+import net.minecraft.network.protocol.game.ClientboundLoginPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
+import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
 import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.world.InteractionHand;
@@ -28,19 +32,19 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import org.lavaelytraunfix.core.PostRotationExecutor;
 import org.lavaelytraunfix.core.RotationManager;
 import org.lavaelytraunfix.core.SlotManager;
 import org.lavaelytraunfix.gui.GuiDraw;
 
 import java.util.Locale;
-import java.util.concurrent.ConcurrentLinkedQueue;
 
 /**
- * Утилиты и визуал 4.6.1:
- * - Clutch / AutoBucket (MLG водой с корректным обратным сбором + паутина/снег/сено/слизь)
- * - ChorusControl (потокобезопасное удержание телепорта плода хоруса до нажатия Shift + HUD)
+ * Утилиты и визуал 4.7.4:
+ * - Clutch / AutoBucket (MLG водой/паутиной/снегом/сеном/слизью с ранним наведением 90° и PostRotationExecutor)
+ * - ChorusControl (корректный перехват и отложенное воспроизведение ClientboundPlayerPositionPacket по Shift)
  * - Avoid (огонь, лава, кактусы, ягоды, розы визера + AvoidVoid от падения в пустоту)
- * - AntiLevitation (снимает эффект левитации от шалкеров)
+ * - AntiLevitation (нативный перехват в LivingEntityMixin.travelInAir без конфликта с сервером)
  * - AutoRespawn & AutoReconnect (кэш адреса + живой таймер на DisconnectedScreen)
  * - AntiAFK & AutoWalk
  * - LockSlots (защита слотов хотбара от случайного выброса Q)
@@ -58,7 +62,8 @@ public final class UtilityModules {
     // ChorusControl state (thread-safe: Netty <-> Main)
     private static volatile boolean chorusPending = false;
     private static volatile boolean chorusHolding = false;
-    private static final ConcurrentLinkedQueue<Packet<?>> CHORUS_QUEUE = new ConcurrentLinkedQueue<>();
+    private static volatile boolean chorusReplaying = false;
+    private static volatile ClientboundPlayerPositionPacket heldChorusTeleport = null;
 
     // AutoReconnect state
     private static ServerData lastServerData = null;
@@ -135,7 +140,6 @@ public final class UtilityModules {
 
         BetterTooltips.tick(player);
         tickFullbright(player);
-        tickAntiLevitation(player);
         tickClutch(player, mc);
         tickChorusControl(player);
         tickAvoidVoid(player, mc);
@@ -221,18 +225,6 @@ public final class UtilityModules {
         }
     }
 
-    // === 2. AntiLevitation ===
-
-    private static void tickAntiLevitation(LocalPlayer player) {
-        if (ModConfig.antiLevitationEnabled && player.hasEffect(MobEffects.LEVITATION)) {
-            player.removeEffect(MobEffects.LEVITATION);
-            Vec3 dm = player.getDeltaMovement();
-            if (dm.y > 0.0) {
-                player.setDeltaMovement(dm.x, 0.0, dm.z);
-            }
-        }
-    }
-
     // === 3. Clutch / AutoBucket (MLG) ===
 
     private static void tickClutch(LocalPlayer player, Minecraft mc) {
@@ -241,56 +233,66 @@ public final class UtilityModules {
                 || LavaSpoofState.isActive()) {
             placedWaterPos = null;
             waterPickupTimeout = 0;
+            RotationManager.clearOwner(CLUTCH_OWNER);
             return;
         }
 
-        // Подбираем воду обратно после удачного MLG (с корректным поворотом камеры вниз + таймаут 40т)
+        // Подбираем воду обратно после удачного MLG строго ПОСЛЕ sendPosition() с углом 90°
         if (placedWaterPos != null) {
             waterPickupTimeout++;
             if (waterPickupTimeout > 40) {
                 placedWaterPos = null;
                 waterPickupTimeout = 0;
+                RotationManager.clearOwner(CLUTCH_OWNER);
             } else if (waterPickupTicks == 0 && (player.onGround() || player.isInWater())) {
-                int bucketSlot = findHotbarItem(player, Items.BUCKET);
-                if (bucketSlot != -1 && player.getEyePosition().distanceToSqr(Vec3.atCenterOf(placedWaterPos)) <= 20.25) {
-                    RotationManager.request(CLUTCH_OWNER, RotationManager.PRIO_PEARL_PHASE - 2, player.getYRot(), 90.0F, 2, true);
-                    if (SlotManager.acquireSilent(player, CLUTCH_OWNER, bucketSlot)) {
-                        float prevPitch = player.getXRot();
-                        try {
-                            player.setXRot(90.0F);
-                            LavaSpoofState.sendingInternalUseItem = true;
-                            try {
-                                mc.gameMode.useItem(player, InteractionHand.MAIN_HAND);
-                            } finally {
-                                LavaSpoofState.sendingInternalUseItem = false;
-                            }
-                            player.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, false);
-                        } finally {
-                            player.setXRot(prevPitch);
-                            SlotManager.release(player);
-                        }
-                    }
-                }
+                final BlockPos pickupPos = placedWaterPos;
                 placedWaterPos = null;
                 waterPickupTimeout = 0;
+                int bucketSlot = findHotbarItem(player, Items.BUCKET);
+                if (bucketSlot != -1 && player.getEyePosition().distanceToSqr(Vec3.atCenterOf(pickupPos)) <= 20.25) {
+                    RotationManager.request(CLUTCH_OWNER, RotationManager.PRIO_PEARL_PHASE - 2, player.getYRot(), 90.0F, 2, true);
+                    final int fBucketSlot = bucketSlot;
+                    PostRotationExecutor.schedulePriority(() -> {
+                        Minecraft m = Minecraft.getInstance();
+                        LocalPlayer lp = m.player;
+                        MultiPlayerGameMode gm = m.gameMode;
+                        if (lp == null || gm == null || !lp.isAlive()) return;
+                        if (SlotManager.acquireSilent(lp, CLUTCH_OWNER, fBucketSlot)) {
+                            float prevPitch = lp.getXRot();
+                            try {
+                                lp.setXRot(90.0F);
+                                LavaSpoofState.sendingInternalUseItem = true;
+                                try {
+                                    gm.useItem(lp, InteractionHand.MAIN_HAND);
+                                } finally {
+                                    LavaSpoofState.sendingInternalUseItem = false;
+                                }
+                                lp.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, false);
+                            } finally {
+                                lp.setXRot(prevPitch);
+                                SlotManager.release(lp);
+                            }
+                        }
+                    });
+                }
                 return;
             }
         }
 
         if (player.isInWater() || clutchCooldown > 0 || player.onGround()
-                || player.fallDistance < 3.2F || player.getDeltaMovement().y > -0.35) {
+                || player.fallDistance < 3.0F || player.getDeltaMovement().y > -0.32) {
             return;
         }
 
         Vec3 eye = player.getEyePosition();
         BlockHitResult hit = mc.level.clip(new ClipContext(
-                eye, eye.add(0.0, -4.8, 0.0), ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player
+                eye, eye.add(0.0, -7.2, 0.0), ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player
         ));
         if (hit.getType() != HitResult.Type.BLOCK || hit.getDirection() != Direction.UP) {
             return;
         }
         double distToFloor = player.getY() - (hit.getBlockPos().getY() + 1.0);
-        if (distToFloor > 3.6 || distToFloor < 0.0) {
+        if (distToFloor > 6.2 || distToFloor < 0.0) {
             return;
         }
 
@@ -307,35 +309,54 @@ public final class UtilityModules {
         if (clutchSlot == -1) clutchSlot = findHotbarItem(player, Items.SLIME_BLOCK);
         if (clutchSlot == -1) return;
 
+        // Заранее опускаем серверный взгляд в 90° (работает даже при активных аурах и MoveFix + гуманизации)
         RotationManager.request(CLUTCH_OWNER, RotationManager.PRIO_PEARL_PHASE - 2, player.getYRot(), 90.0F, 2, true);
-        if (!SlotManager.acquireSilent(player, CLUTCH_OWNER, clutchSlot)) return;
 
-        float prevPitch = player.getXRot();
-        try {
-            player.setXRot(90.0F);
-            MultiPlayerGameMode gm = mc.gameMode;
-            if (isWater) {
-                LavaSpoofState.sendingInternalUseItem = true;
-                try {
-                    gm.useItem(player, InteractionHand.MAIN_HAND);
-                } finally {
-                    LavaSpoofState.sendingInternalUseItem = false;
-                }
-                placedWaterPos = hit.getBlockPos().above();
-                waterPickupTicks = 6;
-                waterPickupTimeout = 0;
-            } else {
-                gm.useItemOn(player, InteractionHand.MAIN_HAND, hit);
-            }
-            player.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, false);
-            clutchCooldown = 10;
-        } finally {
-            player.setXRot(prevPitch);
-            SlotManager.release(player);
+        if (distToFloor > 3.6) {
+            return;
         }
+
+        final int fSlot = clutchSlot;
+        final boolean fIsWater = isWater;
+        final BlockHitResult fHit = hit;
+
+        // Выполняем постановку через PostRotationExecutor ПОСЛЕ sendPosition(), когда pitch=90° уже ушёл на сервер
+        PostRotationExecutor.schedulePriority(() -> {
+            Minecraft m = Minecraft.getInstance();
+            LocalPlayer lp = m.player;
+            MultiPlayerGameMode gm = m.gameMode;
+            if (!ModConfig.clutchEnabled || lp == null || gm == null || !lp.isAlive() || lp.isInWater()) {
+                return;
+            }
+            if (!SlotManager.acquireSilent(lp, CLUTCH_OWNER, fSlot)) {
+                return;
+            }
+            float prevPitch = lp.getXRot();
+            try {
+                lp.setXRot(90.0F);
+                if (fIsWater) {
+                    LavaSpoofState.sendingInternalUseItem = true;
+                    try {
+                        gm.useItem(lp, InteractionHand.MAIN_HAND);
+                    } finally {
+                        LavaSpoofState.sendingInternalUseItem = false;
+                    }
+                    placedWaterPos = fHit.getBlockPos().above();
+                    waterPickupTicks = 6;
+                    waterPickupTimeout = 0;
+                } else {
+                    gm.useItemOn(lp, InteractionHand.MAIN_HAND, fHit);
+                }
+                lp.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, false);
+                clutchCooldown = 10;
+            } finally {
+                lp.setXRot(prevPitch);
+                SlotManager.release(lp);
+            }
+        });
     }
 
-    // === 4. ChorusControl (thread-safe) ===
+    // === 4. ChorusControl (thread-safe, реальная отмена входящего телепорта до нажатия Shift) ===
 
     public static void onFinishUsingItem(ItemStack stack) {
         if (ModConfig.chorusControlEnabled && stack != null && stack.is(Items.CHORUS_FRUIT)) {
@@ -344,37 +365,45 @@ public final class UtilityModules {
     }
 
     public static boolean onChorusIncoming(Packet<?> packet) {
-        if (!ModConfig.chorusControlEnabled || !chorusPending) {
+        if (chorusReplaying || !ModConfig.chorusControlEnabled || packet == null) {
             return false;
         }
-        if (packet instanceof ClientboundPlayerPositionPacket) {
-            chorusPending = false;
-            chorusHolding = true;
-            Minecraft mc = Minecraft.getInstance();
-            if (mc != null) {
-                mc.execute(() -> ChatCommands.sendChat("§b[ChorusControl] §aТелепорт удержан — нажмите Shift, чтобы переместиться."));
-            }
+        if (packet instanceof ClientboundDisconnectPacket
+                || packet instanceof ClientboundRespawnPacket
+                || packet instanceof ClientboundLoginPacket) {
+            releaseChorus(false);
             return false;
+        }
+        if (packet instanceof ClientboundPlayerPositionPacket posPkt) {
+            if (chorusPending) {
+                chorusPending = false;
+                chorusHolding = true;
+                heldChorusTeleport = posPkt;
+                Minecraft mc = Minecraft.getInstance();
+                if (mc != null) {
+                    mc.execute(() -> ChatCommands.sendChat("§b[ChorusControl] §aТелепорт удержан — нажмите Shift, чтобы переместиться."));
+                }
+                return true;
+            }
+            if (chorusHolding) {
+                heldChorusTeleport = posPkt;
+                return true;
+            }
         }
         return false;
     }
 
     public static boolean onChorusOutgoing(Packet<?> packet) {
-        if (!ModConfig.chorusControlEnabled || !chorusHolding) {
+        if (!ModConfig.chorusControlEnabled || !chorusHolding || packet == null) {
             return false;
         }
-        if (packet instanceof ServerboundMovePlayerPacket || packet instanceof ServerboundAcceptTeleportationPacket) {
-            if (CHORUS_QUEUE.size() < 200) {
-                CHORUS_QUEUE.add(packet);
-            }
-            return true;
-        }
-        return false;
+        return packet instanceof ServerboundMovePlayerPacket
+                || packet instanceof ServerboundAcceptTeleportationPacket;
     }
 
     private static void tickChorusControl(LocalPlayer player) {
         if (!ModConfig.chorusControlEnabled) {
-            if (chorusHolding) releaseChorus(true);
+            if (chorusHolding || heldChorusTeleport != null) releaseChorus(true);
             chorusPending = false;
             return;
         }
@@ -383,23 +412,33 @@ public final class UtilityModules {
         }
     }
 
-    public static void releaseChorus(boolean sendQueued) {
+    public static void releaseChorus(boolean applyTeleport) {
         chorusPending = false;
         chorusHolding = false;
+        ClientboundPlayerPositionPacket pkt = heldChorusTeleport;
+        heldChorusTeleport = null;
+        if (!applyTeleport || pkt == null) {
+            return;
+        }
         Minecraft mc = Minecraft.getInstance();
-        LocalPlayer player = mc != null ? mc.player : null;
-        if (sendQueued && player != null && player.connection != null && !CHORUS_QUEUE.isEmpty()) {
-            LavaSpoofState.sendingInternalPacket = true;
+        if (mc == null) {
+            return;
+        }
+        Runnable replay = () -> {
+            ClientPacketListener conn = mc.getConnection();
+            if (conn == null) return;
+            chorusReplaying = true;
             try {
-                Packet<?> pkt;
-                while ((pkt = CHORUS_QUEUE.poll()) != null) {
-                    player.connection.send(pkt);
-                }
+                conn.handleMovePlayer(pkt);
+            } catch (Throwable ignored) {
             } finally {
-                LavaSpoofState.sendingInternalPacket = false;
+                chorusReplaying = false;
             }
+        };
+        if (mc.isSameThread()) {
+            replay.run();
         } else {
-            CHORUS_QUEUE.clear();
+            mc.execute(replay);
         }
     }
 

@@ -11,6 +11,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket;
 import net.minecraft.network.protocol.game.ServerboundAttackPacket;
+import net.minecraft.network.protocol.game.ServerboundPunchPacket;
 import net.minecraft.server.level.BlockDestructionProgress;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
@@ -187,7 +188,8 @@ public final class CrystalAura {
             }
             player.connection.send(new ServerboundAttackPacket(entityId));
             if (ModConfig.crystalSwing) {
-                player.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, false);
+                player.swing(InteractionHand.MAIN_HAND, player.getMainHandItem().getAttackAnimation(), false);
+                player.connection.send(ServerboundPunchPacket.INSTANCE);
             }
             INHIBIT_MAP.put(entityId, ModConfig.clamp(ModConfig.crystalInhibitTicks, 1, 15));
             breakDelayTicks = ModConfig.clamp(ModConfig.crystalBreakDelay, 0, 10);
@@ -422,7 +424,10 @@ public final class CrystalAura {
 
             gm.attack(player, crystal);
             if (ModConfig.crystalSwing) {
-                player.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, false);
+                player.swing(InteractionHand.MAIN_HAND, player.getMainHandItem().getAttackAnimation(), false);
+                if (player.connection != null) {
+                    player.connection.send(ServerboundPunchPacket.INSTANCE);
+                }
             }
             INHIBIT_MAP.put(crystal.getId(), ModConfig.clamp(ModConfig.crystalInhibitTicks, 1, 15));
             breakDelayTicks = ModConfig.clamp(ModConfig.crystalBreakDelay, 0, 10);

@@ -1,6 +1,7 @@
 package org.lavaelytraunfix;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -56,6 +57,11 @@ public class ConfigScreen extends Screen {
     private int settingsScroll = 0;
     private boolean profilesModalOpen = false;
     private int profilesScroll = 0;
+    private boolean guiModalOpen = false;
+    private boolean draggingGuiScaleSlider = false;
+    private int pendingGuiScale = -1;
+    private float renderScale = 1.0F;
+    private boolean matrixPushed = false;
     private boolean listeningForBind = false;
     private SettingEntry draggingSlider = null;
     private int draggingColIdx = -1;
@@ -80,15 +86,50 @@ public class ConfigScreen extends Screen {
         buildCatalog();
     }
 
+    private float getGuiScale() {
+        return ModConfig.clamp(ModConfig.guiScalePercent, 50, 100) / 100.0F;
+    }
+
+    private int vWidth(float scale) {
+        return Math.max(320, (int) Math.floor(this.width / scale));
+    }
+
+    private int vHeight(float scale) {
+        return Math.max(180, (int) Math.floor(this.height / scale));
+    }
+
+    private int vWidth() {
+        return vWidth(this.renderScale > 0.0F ? this.renderScale : getGuiScale());
+    }
+
+    private int vHeight() {
+        return vHeight(this.renderScale > 0.0F ? this.renderScale : getGuiScale());
+    }
+
+    private void applyGuiScale(int newScalePercent) {
+        int clamped = ModConfig.clamp(newScalePercent, 50, 100);
+        if (clamped == ModConfig.guiScalePercent) {
+            return;
+        }
+        ModConfig.guiScalePercent = clamped;
+        this.renderScale = clamped / 100.0F;
+        computeColumnWidth();
+        resetDefaultLayout(true);
+        syncEditBoxVisibility();
+        ModConfig.save();
+    }
+
     @Override
     protected void init() {
         this.clearWidgets();
-        int searchW = Math.min(124, Math.max(66, this.width / 6));
+        this.renderScale = getGuiScale();
+        int vw = vWidth(this.renderScale);
+        int searchW = Math.min(124, Math.max(66, vw / 6));
         this.searchBox = new EditBox(this.font, 8, 5, searchW, 16, Component.literal("Поиск"));
         this.searchBox.setValue(this.searchQuery);
         this.searchBox.setHint(Component.literal("Поиск модуля..."));
         this.searchBox.setResponder(s -> this.searchQuery = s == null ? "" : s.trim().toLowerCase(Locale.ROOT));
-        this.searchBox.visible = (this.openedModule == null && !this.profilesModalOpen);
+        this.searchBox.visible = (this.openedModule == null && !this.profilesModalOpen && !this.guiModalOpen);
         this.searchBox.active = this.searchBox.visible;
         this.addRenderableWidget(this.searchBox);
 
@@ -106,10 +147,12 @@ public class ConfigScreen extends Screen {
         this.pendingRmbClick = false;
         this.pendingClickX = -1;
         this.pendingClickY = -1;
+        this.draggingGuiScaleSlider = false;
+        this.pendingGuiScale = -1;
 
         computeColumnWidth();
         if (!ModConfig.guiLayoutSaved || !isLayoutOnScreen()) {
-            resetDefaultLayout();
+            resetDefaultLayout(false);
         }
     }
 
@@ -118,14 +161,16 @@ public class ConfigScreen extends Screen {
         if (event == null) {
             return super.mouseClicked(null, doubled);
         }
+        float s = getGuiScale();
         int btn = event.button();
-        double cx = event.x();
-        double cy = event.y();
+        double cx = event.x() / s;
+        double cy = event.y() / s;
+        MouseButtonEvent scaledEvent = new MouseButtonEvent(cx, cy, event.buttonInfo());
 
         boolean clickedSearch = this.searchBox != null && this.searchBox.visible && this.searchBox.isMouseOver(cx, cy);
         boolean clickedProfileBox = this.profileNameBox != null && this.profileNameBox.visible && this.profileNameBox.isMouseOver(cx, cy);
         if (clickedSearch || clickedProfileBox) {
-            return super.mouseClicked(event, doubled);
+            return super.mouseClicked(scaledEvent, doubled);
         }
 
         if (this.searchBox != null) this.searchBox.setFocused(false);
@@ -146,7 +191,7 @@ public class ConfigScreen extends Screen {
             this.pendingClickY = (int) Math.round(cy);
             return true;
         }
-        return super.mouseClicked(event, doubled);
+        return super.mouseClicked(scaledEvent, doubled);
     }
 
     @Override
@@ -158,8 +203,19 @@ public class ConfigScreen extends Screen {
             } else if (btn == InputConstants.MOUSE_BUTTON_RIGHT) {
                 this.rmbHeld = false;
             }
+            float s = getGuiScale();
+            return super.mouseReleased(new MouseButtonEvent(event.x() / s, event.y() / s, event.buttonInfo()));
         }
-        return super.mouseReleased(event);
+        return super.mouseReleased(null);
+    }
+
+    @Override
+    public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+        if (event != null) {
+            float s = getGuiScale();
+            return super.mouseDragged(new MouseButtonEvent(event.x() / s, event.y() / s, event.buttonInfo()), dx / s, dy / s);
+        }
+        return super.mouseDragged(null, dx, dy);
     }
 
     @Override
@@ -167,6 +223,7 @@ public class ConfigScreen extends Screen {
         if (scrollY == 0.0) {
             return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
         }
+        float s = getGuiScale();
         int dir = scrollY > 0.0 ? -1 : 1;
         if (this.openedModule != null) {
             this.settingsScroll = Math.max(0, this.settingsScroll + dir);
@@ -176,27 +233,37 @@ public class ConfigScreen extends Screen {
             this.profilesScroll = Math.max(0, this.profilesScroll + dir);
             return true;
         }
-        int colIdx = findTopHitColumn((int) Math.round(mouseX), (int) Math.round(mouseY));
+        if (this.guiModalOpen) {
+            return true;
+        }
+        int colIdx = findTopHitColumn((int) Math.round(mouseX / s), (int) Math.round(mouseY / s));
         if (colIdx >= 0 && colIdx < columns.size()) {
             CategoryCol col = columns.get(colIdx);
             col.scroll = Math.max(0, col.scroll + dir);
             return true;
         }
-        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+        return super.mouseScrolled(mouseX / s, mouseY / s, scrollX, scrollY);
     }
 
     private int[] computeProfileBoxBounds() {
-        int modalW = Math.min(310, this.width - 24);
-        int availH = Math.max(80, this.height - TOP_BAR_H - BOTTOM_BAR_H - 12);
+        int vw = vWidth();
+        int vh = vHeight();
+        int modalW = Math.min(310, vw - 24);
+        int availH = Math.max(80, vh - TOP_BAR_H - BOTTOM_BAR_H - 12);
         int modalH = Math.min(230, availH);
-        int mx0 = (this.width - modalW) / 2;
+        int mx0 = (vw - modalW) / 2;
         int my0 = TOP_BAR_H + 6 + (availH - modalH) / 2;
         return new int[]{mx0 + 8, my0 + 28, modalW - 92};
     }
 
     private void syncEditBoxVisibility() {
-        boolean showSearch = (this.openedModule == null && !this.profilesModalOpen);
+        int vw = vWidth();
+        boolean showSearch = (this.openedModule == null && !this.profilesModalOpen && !this.guiModalOpen);
         if (this.searchBox != null) {
+            int searchW = Math.min(124, Math.max(66, vw / 6));
+            this.searchBox.setX(8);
+            this.searchBox.setY(5);
+            this.searchBox.setWidth(searchW);
             this.searchBox.visible = showSearch;
             this.searchBox.active = showSearch;
         }
@@ -212,9 +279,22 @@ public class ConfigScreen extends Screen {
 
     @Override
     public void onClose() {
+        if (this.pendingGuiScale != -1) {
+            int commit = this.pendingGuiScale;
+            this.pendingGuiScale = -1;
+            this.draggingGuiScaleSlider = false;
+            applyGuiScale(commit);
+        }
         if (this.listeningForBind) {
             this.listeningForBind = false;
             BindManager.stopListening();
+            return;
+        }
+        if (this.guiModalOpen) {
+            this.guiModalOpen = false;
+            this.draggingGuiScaleSlider = false;
+            syncEditBoxVisibility();
+            ModConfig.save();
             return;
         }
         if (this.profilesModalOpen) {
@@ -243,17 +323,20 @@ public class ConfigScreen extends Screen {
     }
 
     private void computeColumnWidth() {
-        int usable = this.width - 16;
+        int vw = vWidth();
+        int usable = vw - 16;
         int gap = 4;
         int per = (usable - gap * (ModConfig.GUI_COL_COUNT - 1)) / ModConfig.GUI_COL_COUNT;
         this.colW = Math.max(COL_MIN_W, Math.min(COL_MAX_W, per));
     }
 
     private boolean isLayoutOnScreen() {
+        int vw = vWidth();
+        int vh = vHeight();
         for (int i = 0; i < columns.size(); i++) {
             int x = ModConfig.guiColX[i];
             int y = ModConfig.guiColY[i];
-            if (x < -colW + 20 || x > this.width - 20 || y < TOP_BAR_H || y > this.height - BOTTOM_BAR_H - 12) {
+            if (x < -colW + 20 || x > vw - 20 || y < TOP_BAR_H || y > vh - BOTTOM_BAR_H - 12) {
                 return false;
             }
         }
@@ -261,14 +344,21 @@ public class ConfigScreen extends Screen {
     }
 
     private void resetDefaultLayout() {
+        resetDefaultLayout(false);
+    }
+
+    private void resetDefaultLayout(boolean preserveCollapsed) {
         computeColumnWidth();
+        int vw = vWidth();
         int gap = 4;
         int totalW = columns.size() * colW + (columns.size() - 1) * gap;
-        int startX = Math.max(6, (this.width - totalW) / 2);
+        int startX = Math.max(6, (vw - totalW) / 2);
         for (int i = 0; i < columns.size(); i++) {
             ModConfig.guiColX[i] = startX + i * (colW + gap);
             ModConfig.guiColY[i] = TOP_BAR_H + 6;
-            ModConfig.guiColCollapsed[i] = false;
+            if (!preserveCollapsed) {
+                ModConfig.guiColCollapsed[i] = false;
+            }
             columns.get(i).scroll = 0;
         }
         ModConfig.guiLayoutSaved = true;
@@ -278,15 +368,43 @@ public class ConfigScreen extends Screen {
     // Отрисовка базы (HEAD extractRenderState) и оверлея/модалки (TAIL)
     // =========================================================================
 
-    public void renderClickGuiBase(Object g, int mx, int my) {
+    public void renderClickGuiBase(GuiGraphicsExtractor g, int rawMx, int rawMy) {
         GuiDraw.ensureGraphics(g);
-        syncEditBoxVisibility();
 
         boolean lmb = this.lmbHeld || GuiDraw.isMouseDown(InputConstants.MOUSE_BUTTON_LEFT);
         boolean rmb = this.rmbHeld || GuiDraw.isMouseDown(InputConstants.MOUSE_BUTTON_RIGHT);
         boolean hadPendingClick = this.pendingLmbClick || this.pendingRmbClick;
         boolean lmbClick = this.pendingLmbClick || (lmb && !prevLmb);
         boolean rmbClick = this.pendingRmbClick || (rmb && !prevRmb);
+
+        // Если отпустили ползунок масштаба ClickGUI — применяем новый масштаб ДО пуша матрицы этого кадра
+        if (!lmb && !lmbClick) {
+            if (this.pendingGuiScale != -1) {
+                int commit = this.pendingGuiScale;
+                this.pendingGuiScale = -1;
+                this.draggingGuiScaleSlider = false;
+                applyGuiScale(commit);
+            }
+            if (draggingColIdx != -1) {
+                ModConfig.guiLayoutSaved = true;
+                ModConfig.save();
+            }
+            draggingColIdx = -1;
+            draggingSlider = null;
+            draggingGuiScaleSlider = false;
+        }
+
+        this.renderScale = getGuiScale();
+        g.pose().pushMatrix();
+        this.matrixPushed = true;
+        if (this.renderScale != 1.0F) {
+            g.pose().scale(this.renderScale, this.renderScale);
+        }
+
+        int vw = vWidth(this.renderScale);
+        int vh = vHeight(this.renderScale);
+        int mx = (int) Math.round(rawMx / this.renderScale);
+        int my = (int) Math.round(rawMy / this.renderScale);
         if (hadPendingClick && this.pendingClickX >= 0 && this.pendingClickY >= 0) {
             mx = this.pendingClickX;
             my = this.pendingClickY;
@@ -296,14 +414,8 @@ public class ConfigScreen extends Screen {
         this.pendingClickX = -1;
         this.pendingClickY = -1;
 
-        if (!lmb && !lmbClick) {
-            if (draggingColIdx != -1) {
-                ModConfig.guiLayoutSaved = true;
-                ModConfig.save();
-            }
-            draggingColIdx = -1;
-            draggingSlider = null;
-        }
+        computeColumnWidth();
+        syncEditBoxVisibility();
 
         this.hoveredDesc = null;
         this.hoveredBlocked = false;
@@ -312,23 +424,24 @@ public class ConfigScreen extends Screen {
         int accentTint = GuiDraw.withAlpha(accent, 0x3A);
         int accentHover = GuiDraw.withAlpha(accent, 0x55);
 
-        // Тёмный полупрозрачный фон
-        GuiDraw.fill(g, 0, 0, this.width, this.height, BG_DIM);
+        // Тёмный полупрозрачный фон (с небольшим запасом +4 на округление при дробном масштабе)
+        GuiDraw.fill(g, 0, 0, vw + 4, vh + 4, BG_DIM);
 
         boolean wasProfilesOpen = this.profilesModalOpen;
         boolean wasModuleOpen = (this.openedModule != null);
-        boolean noModal = (!wasModuleOpen && !wasProfilesOpen);
+        boolean wasGuiModalOpen = this.guiModalOpen;
+        boolean noModal = (!wasModuleOpen && !wasProfilesOpen && !wasGuiModalOpen);
 
         // Верхняя панель
         drawTopBar(g, mx, my, lmbClick && noModal, accent);
 
-        // Если клик по верхней панели только что открыл «Профили», не пропускаем его в колонки и в само окно в этот же кадр
-        boolean colsInteractive = noModal && !this.profilesModalOpen;
+        // Если клик по верхней панели только что открыл модалку — не пропускаем его в колонки в этот же кадр
+        boolean colsInteractive = noModal && !this.profilesModalOpen && !this.guiModalOpen;
 
         // Колонки категорий
         if (draggingColIdx != -1 && lmb && colsInteractive) {
-            int nx = Math.max(2, Math.min(this.width - colW - 2, mx - dragOffX));
-            int ny = Math.max(TOP_BAR_H + 2, Math.min(this.height - BOTTOM_BAR_H - COL_HEADER_H - 2, my - dragOffY));
+            int nx = Math.max(2, Math.min(vw - colW - 2, mx - dragOffX));
+            int ny = Math.max(TOP_BAR_H + 2, Math.min(vh - BOTTOM_BAR_H - COL_HEADER_H - 2, my - dragOffY));
             ModConfig.guiColX[draggingColIdx] = nx;
             ModConfig.guiColY[draggingColIdx] = ny;
         }
@@ -348,8 +461,8 @@ public class ConfigScreen extends Screen {
 
         this.frameLmb = lmb;
         this.frameRmb = rmb;
-        this.frameLmbClick = wasModuleOpen && lmbClick;
-        this.frameRmbClick = wasModuleOpen && rmbClick;
+        this.frameLmbClick = (wasModuleOpen || wasGuiModalOpen) && lmbClick;
+        this.frameRmbClick = (wasModuleOpen || wasGuiModalOpen) && rmbClick;
         this.frameMx = mx;
         this.frameMy = my;
     }
@@ -361,46 +474,64 @@ public class ConfigScreen extends Screen {
     private int frameMx = 0;
     private int frameMy = 0;
 
-    public void renderClickGuiOverlay(Object g, int mx, int my) {
-        GuiDraw.ensureGraphics(g);
-        int accent = ModConfig.getGuiAccentArgb();
+    public void renderClickGuiOverlay(GuiGraphicsExtractor g, int rawMx, int rawMy) {
+        try {
+            GuiDraw.ensureGraphics(g);
+            int accent = ModConfig.getGuiAccentArgb();
+            int vw = vWidth(this.renderScale);
+            int vh = vHeight(this.renderScale);
+            int mx = (int) Math.round(rawMx / this.renderScale);
+            int my = (int) Math.round(rawMy / this.renderScale);
 
-        if (this.openedModule != null) {
-            int omx = (frameLmbClick || frameRmbClick) ? frameMx : mx;
-            int omy = (frameLmbClick || frameRmbClick) ? frameMy : my;
-            drawSettingsModal(g, this.openedModule, omx, omy, frameLmb, frameLmbClick, accent);
-        }
-
-        // Нижняя строка статуса / подсказок
-        int by = this.height - BOTTOM_BAR_H;
-        GuiDraw.fill(g, 0, by, this.width, this.height, TOP_BAR_BG);
-        GuiDraw.fill(g, 0, by, this.width, by + 1, GuiDraw.withAlpha(accent, 0xB0));
-
-        String footerText;
-        int footerColor = TEXT_MAIN;
-        if (this.hoveredDesc != null) {
-            if (this.hoveredBlocked) {
-                String reason = "[Блок: Без MW] ";
-                footerText = reason + this.hoveredDesc;
-                footerColor = 0xFFFF8A9B;
-            } else {
-                footerText = this.hoveredDesc;
+            if (this.guiModalOpen) {
+                int omx = (frameLmbClick || frameRmbClick) ? frameMx : mx;
+                int omy = (frameLmbClick || frameRmbClick) ? frameMy : my;
+                drawGuiSettingsModal(g, omx, omy, frameLmb, frameLmbClick, accent);
+            } else if (this.openedModule != null) {
+                int omx = (frameLmbClick || frameRmbClick) ? frameMx : mx;
+                int omy = (frameLmbClick || frameRmbClick) ? frameMy : my;
+                drawSettingsModal(g, this.openedModule, omx, omy, frameLmb, frameLmbClick, accent);
             }
-        } else if (this.profilesModalOpen) {
-            footerText = "Пользовательские профили  |  Введите имя и нажмите «Сохранить», чтобы запомнить текущие модули и настройки";
-            footerColor = TEXT_MUTED;
-        } else if (this.openedModule != null) {
-            footerText = "Настройки: " + this.openedModule.name + "  |  Esc или «Назад» — вернуться к колонкам";
-            footerColor = TEXT_MUTED;
-        } else {
-            footerText = "ЛКМ — вкл/выкл  •  ПКМ (или ⚙) — настройки  •  Заголовок: перетащить / ПКМ свернуть  •  Активно: "
-                    + ModConfig.countActiveFeatures();
-            footerColor = TEXT_MUTED;
-        }
-        GuiDraw.text(g, this.font, GuiDraw.trimToWidth(this.font, footerText, this.width - 16), 8, by + 7, footerColor);
 
-        prevLmb = frameLmb;
-        prevRmb = frameRmb;
+            // Нижняя строка статуса / подсказок
+            int by = vh - BOTTOM_BAR_H;
+            GuiDraw.fill(g, 0, by, vw + 4, vh + 4, TOP_BAR_BG);
+            GuiDraw.fill(g, 0, by, vw + 4, by + 1, GuiDraw.withAlpha(accent, 0xB0));
+
+            String footerText;
+            int footerColor = TEXT_MAIN;
+            if (this.hoveredDesc != null) {
+                if (this.hoveredBlocked) {
+                    String reason = "[Блок: Без MW] ";
+                    footerText = reason + this.hoveredDesc;
+                    footerColor = 0xFFFF8A9B;
+                } else {
+                    footerText = this.hoveredDesc;
+                }
+            } else if (this.guiModalOpen) {
+                footerText = "Настройки ClickGUI  |  Перетащите ползунок масштаба (50%–100%) и отпустите ЛКМ, или используйте кнопки -5% / +5%";
+                footerColor = TEXT_MUTED;
+            } else if (this.profilesModalOpen) {
+                footerText = "Пользовательские профили  |  Введите имя и нажмите «Сохранить», чтобы запомнить текущие модули и настройки";
+                footerColor = TEXT_MUTED;
+            } else if (this.openedModule != null) {
+                footerText = "Настройки: " + this.openedModule.name + "  |  Esc или «Назад» — вернуться к колонкам";
+                footerColor = TEXT_MUTED;
+            } else {
+                footerText = "ЛКМ — вкл/выкл  •  ПКМ (или ⚙) — настройки  •  Масштаб: " + ModConfig.guiScalePercent + "%  •  Активно: "
+                        + ModConfig.countActiveFeatures();
+                footerColor = TEXT_MUTED;
+            }
+            GuiDraw.text(g, this.font, GuiDraw.trimToWidth(this.font, footerText, vw - 16), 8, by + 7, footerColor);
+
+            prevLmb = frameLmb;
+            prevRmb = frameRmb;
+        } finally {
+            if (this.matrixPushed) {
+                g.pose().popMatrix();
+                this.matrixPushed = false;
+            }
+        }
     }
 
     private List<ModuleEntry> getVisibleModules(CategoryCol col) {
@@ -424,7 +555,7 @@ public class ConfigScreen extends Screen {
             if (ModConfig.guiColCollapsed[i]) continue;
             List<ModuleEntry> visible = getVisibleModules(columns.get(i));
             if (visible.isEmpty()) continue;
-            int maxBodyH = Math.max(ROW_H * 3, this.height - BOTTOM_BAR_H - (y + COL_HEADER_H) - 16);
+            int maxBodyH = Math.max(ROW_H * 3, vHeight() - BOTTOM_BAR_H - (y + COL_HEADER_H) - 16);
             int maxRows = Math.max(1, maxBodyH / ROW_H);
             boolean needsScroll = visible.size() > maxRows;
             int shownRows = needsScroll ? Math.max(1, maxRows - 1) : visible.size();
@@ -437,14 +568,15 @@ public class ConfigScreen extends Screen {
     }
 
     private void drawTopBar(Object g, int mx, int my, boolean click, int accent) {
-        GuiDraw.fill(g, 0, 0, this.width, TOP_BAR_H, TOP_BAR_BG);
-        GuiDraw.fill(g, 0, TOP_BAR_H - 1, this.width, TOP_BAR_H, GuiDraw.withAlpha(accent, 0xCC));
+        int vw = vWidth();
+        GuiDraw.fill(g, 0, 0, vw + 4, TOP_BAR_H, TOP_BAR_BG);
+        GuiDraw.fill(g, 0, TOP_BAR_H - 1, vw + 4, TOP_BAR_H, GuiDraw.withAlpha(accent, 0xCC));
 
         int y = 5;
         int h = 16;
 
         // Сначала рисуем правую часть, чтобы точно знать свободную ширину для левых чипов
-        int rx = this.width - 6;
+        int rx = vw - 6;
         rx = drawChipRight(g, rx, y, h, "Выкл (" + ModConfig.countActiveFeatures() + ")", false, 0xFFFF7A90, mx, my, click,
                 "Мгновенно отключает все функции и сбрасывает менеджеры.",
                 () -> {
@@ -455,18 +587,15 @@ public class ConfigScreen extends Screen {
                     ModConfig.save();
                 });
 
-        rx = drawChipRight(g, rx, y, h, "Сброс", false, accent, mx, my, click,
-                "Возвращает все колонки ClickGUI в ровный ряд.",
+        rx = drawChipRight(g, rx, y, h, "GUI " + ModConfig.guiScalePercent + "%", this.guiModalOpen || ModConfig.guiScalePercent != 100, accent, mx, my, click,
+                "Настройки ClickGUI: масштаб интерфейса (50%–100%), цвет акцента (" + ModConfig.getGuiAccentName() + ") и сброс колонок.",
                 () -> {
-                    resetDefaultLayout();
-                    ModConfig.save();
-                });
-
-        rx = drawChipRight(g, rx, y, h, "Цвет", true, accent, mx, my, click,
-                "Акцент ClickGUI: " + ModConfig.getGuiAccentName() + " (нажмите, чтобы сменить).",
-                () -> {
-                    ModConfig.cycleGuiAccent();
-                    ModConfig.save();
+                    this.guiModalOpen = true;
+                    this.openedModule = null;
+                    this.profilesModalOpen = false;
+                    this.listeningForBind = false;
+                    BindManager.stopListening();
+                    syncEditBoxVisibility();
                 });
 
         int rightLimit = rx - 2;
@@ -608,7 +737,7 @@ public class ConfigScreen extends Screen {
             return;
         }
 
-        int maxBodyH = Math.max(ROW_H * 3, this.height - BOTTOM_BAR_H - (y + COL_HEADER_H) - 16);
+        int maxBodyH = Math.max(ROW_H * 3, vHeight() - BOTTOM_BAR_H - (y + COL_HEADER_H) - 16);
         int maxRows = Math.max(1, maxBodyH / ROW_H);
         boolean needsScroll = visible.size() > maxRows;
         int shownRows = needsScroll ? Math.max(1, maxRows - 1) : visible.size();
@@ -701,9 +830,143 @@ public class ConfigScreen extends Screen {
     // Вариант 2: отдельное центральное окно настроек модуля (стиль Meteor)
     // =========================================================================
 
+    private void drawGuiSettingsModal(Object g, int mx, int my, boolean lmb, boolean lmbClick, int accent) {
+        int vw = vWidth();
+        int vh = vHeight();
+        GuiDraw.fill(g, 0, 0, vw + 4, vh - BOTTOM_BAR_H, 0xA80A0910);
+
+        int modalW = Math.min(286, vw - 24);
+        int modalH = 148;
+        int availH = Math.max(96, vh - TOP_BAR_H - BOTTOM_BAR_H - 12);
+        int mx0 = (vw - modalW) / 2;
+        int my0 = TOP_BAR_H + 6 + Math.max(0, (availH - modalH) / 2);
+
+        GuiDraw.fill(g, mx0, my0, mx0 + modalW, my0 + modalH, 0xF5171622);
+        GuiDraw.border(g, mx0, my0, mx0 + modalW, my0 + modalH, accent);
+
+        GuiDraw.fill(g, mx0 + 1, my0 + 1, mx0 + modalW - 1, my0 + 22, 0xFF231C2B);
+        GuiDraw.fill(g, mx0 + 1, my0 + 1, mx0 + modalW - 1, my0 + 3, accent);
+        GuiDraw.fill(g, mx0 + 1, my0 + 21, mx0 + modalW - 1, my0 + 22, GuiDraw.withAlpha(accent, 0x70));
+        GuiDraw.text(g, this.font, "Настройки ClickGUI", mx0 + 8, my0 + 8, 0xFFFFF7FB, false);
+
+        String backTxt = "← Назад";
+        int bw = this.font.width(backTxt) + 10;
+        int bx = mx0 + modalW - bw - 4;
+        int by = my0 + 4;
+        boolean backHov = mx >= bx && mx < bx + bw && my >= by && my < by + 15;
+        GuiDraw.fill(g, bx, by, bx + bw, by + 15, backHov ? 0xFF33263D : 0xFF1B1724);
+        GuiDraw.border(g, bx, by, bx + bw, by + 15, backHov ? accent : BORDER_DARK);
+        GuiDraw.text(g, this.font, backTxt, bx + 5, by + 3, TEXT_MAIN, false);
+        if (backHov && lmbClick) {
+            this.guiModalOpen = false;
+            this.draggingGuiScaleSlider = false;
+            syncEditBoxVisibility();
+            ModConfig.save();
+            return;
+        }
+
+        if (lmbClick && (mx < mx0 || mx > mx0 + modalW || my < my0 || my > my0 + modalH)) {
+            this.guiModalOpen = false;
+            this.draggingGuiScaleSlider = false;
+            syncEditBoxVisibility();
+            ModConfig.save();
+            return;
+        }
+
+        // 1. Ползунок масштаба ClickGUI (50%–100%, шаг 5%, применяется при отпускании ЛКМ чтобы не дёргалось под курсором)
+        int sx = mx0 + 10;
+        int sy = my0 + 30;
+        int sw = modalW - 20;
+        int sh = 22;
+        boolean sHov = mx >= sx && mx < sx + sw && my >= sy && my < sy + sh;
+        if (sHov) {
+            this.hoveredDesc = "Масштаб интерфейса ClickGUI (50%–100%). Перетащите и отпустите ЛКМ для применения.";
+        }
+        if (sHov && lmbClick) {
+            this.draggingGuiScaleSlider = true;
+        }
+        int shownScale = (this.pendingGuiScale != -1) ? this.pendingGuiScale : ModConfig.guiScalePercent;
+        if (this.draggingGuiScaleSlider && (lmb || lmbClick)) {
+            double frac = Math.max(0.0, Math.min(1.0, (double) (mx - sx) / (double) sw));
+            int rawVal = 50 + (int) Math.round(frac * 50.0);
+            // Привязка к шагу 5% для чёткой отрисовки шрифта
+            int snapped = ModConfig.clamp(((rawVal + 2) / 5) * 5, 50, 100);
+            this.pendingGuiScale = snapped;
+            shownScale = snapped;
+        }
+        double norm = (shownScale - 50) / 50.0;
+        GuiDraw.fill(g, sx, sy, sx + sw, sy + sh, ROW_BG);
+        int fillW = (int) Math.round((sw - 2) * norm);
+        if (fillW > 0) {
+            GuiDraw.fill(g, sx + 1, sy + 1, sx + 1 + fillW, sy + sh - 1,
+                    GuiDraw.withAlpha(accent, (sHov || this.draggingGuiScaleSlider) ? 0x72 : 0x4E));
+        }
+        GuiDraw.border(g, sx, sy, sx + sw, sy + sh, (sHov || this.draggingGuiScaleSlider) ? accent : BORDER_DARK);
+        String scaleLbl = "Масштаб GUI: " + shownScale + "%"
+                + (this.pendingGuiScale != -1 && this.pendingGuiScale != ModConfig.guiScalePercent ? " (отпустите ЛКМ)" : "");
+        GuiDraw.textCentered(g, this.font, scaleLbl, sx + sw / 2, sy + 7, TEXT_MAIN);
+
+        // 2. Быстрые кнопки масштаба: -5%, 65%, 75%, 85%, 100%, +5%
+        int qy = sy + 28;
+        int[] presets = {-5, 65, 75, 85, 100, 5};
+        String[] presetLabels = {"-5%", "65%", "75%", "85%", "100%", "+5%"};
+        int gap = 4;
+        int btnW = (sw - gap * (presets.length - 1)) / presets.length;
+        for (int i = 0; i < presets.length; i++) {
+            int qx = sx + i * (btnW + gap);
+            int val = presets[i];
+            boolean isCur = (val > 10 && ModConfig.guiScalePercent == val);
+            boolean hov = mx >= qx && mx < qx + btnW && my >= qy && my < qy + 18;
+            GuiDraw.fill(g, qx, qy, qx + btnW, qy + 18,
+                    isCur ? GuiDraw.withAlpha(accent, 0x4E) : (hov ? ROW_HOVER : ROW_BG));
+            GuiDraw.border(g, qx, qy, qx + btnW, qy + 18, (isCur || hov) ? accent : BORDER_DARK);
+            GuiDraw.textCentered(g, this.font, presetLabels[i], qx + btnW / 2, qy + 5, isCur ? TEXT_MAIN : TEXT_MUTED);
+            if (hov) {
+                this.hoveredDesc = (val == -5 || val == 5)
+                        ? "Мгновенно изменить масштаб ClickGUI на " + presetLabels[i]
+                        : "Установить масштаб ClickGUI " + val + "%";
+                if (lmbClick) {
+                    int target = (val == -5 || val == 5) ? (ModConfig.guiScalePercent + val) : val;
+                    applyGuiScale(target);
+                }
+            }
+        }
+
+        // 3. Цвет акцента
+        int cy = qy + 26;
+        boolean colHov = mx >= sx && mx < sx + sw && my >= cy && my < cy + 20;
+        GuiDraw.fill(g, sx, cy, sx + sw, cy + 20, colHov ? ROW_HOVER : ROW_BG);
+        GuiDraw.fill(g, sx + 1, cy + 1, sx + 5, cy + 19, accent);
+        GuiDraw.border(g, sx, cy, sx + sw, cy + 20, colHov ? accent : BORDER_DARK);
+        GuiDraw.text(g, this.font, "Акцент: " + ModConfig.getGuiAccentName(), sx + 10, cy + 6, TEXT_MAIN);
+        if (colHov) {
+            this.hoveredDesc = "Сменить цветовой акцент ClickGUI и HUD.";
+            if (lmbClick) {
+                ModConfig.cycleGuiAccent();
+                ModConfig.save();
+            }
+        }
+
+        // 4. Сброс раскладки колонок
+        int ry = cy + 26;
+        boolean rstHov = mx >= sx && mx < sx + sw && my >= ry && my < ry + 20;
+        GuiDraw.fill(g, sx, ry, sx + sw, ry + 20, rstHov ? ROW_HOVER : ROW_BG);
+        GuiDraw.border(g, sx, ry, sx + sw, ry + 20, rstHov ? accent : BORDER_DARK);
+        GuiDraw.textCentered(g, this.font, "Сбросить расположение колонок", sx + sw / 2, ry + 6, TEXT_MAIN);
+        if (rstHov) {
+            this.hoveredDesc = "Развернуть все колонки ClickGUI и выстроить их в ровный ряд по центру.";
+            if (lmbClick) {
+                resetDefaultLayout(false);
+                ModConfig.save();
+            }
+        }
+    }
+
     private void drawSettingsModal(Object g, ModuleEntry mod, int mx, int my, boolean lmb, boolean lmbClick, int accent) {
+        int vw = vWidth();
+        int vh = vHeight();
         // Затемнение фона за модалкой
-        GuiDraw.fill(g, 0, 0, this.width, this.height - BOTTOM_BAR_H, 0xA80A0910);
+        GuiDraw.fill(g, 0, 0, vw + 4, vh - BOTTOM_BAR_H, 0xA80A0910);
 
         if (this.listeningForBind) {
             int polled = BindManager.pollListeningKey();
@@ -718,13 +981,13 @@ public class ConfigScreen extends Screen {
             }
         }
 
-        int modalW = Math.min(340, this.width - 24);
+        int modalW = Math.min(340, vw - 24);
         int totalRows = (mod.settings.size() + 1) / 2;
-        int availH = Math.max(96, this.height - TOP_BAR_H - BOTTOM_BAR_H - 12);
+        int availH = Math.max(96, vh - TOP_BAR_H - BOTTOM_BAR_H - 12);
         int idealH = 62 + totalRows * 24 + (totalRows == 0 ? 12 : 10);
         boolean needSettingsScroll = idealH > availH && totalRows > 1;
         int modalH = Math.min(availH, idealH);
-        int mx0 = (this.width - modalW) / 2;
+        int mx0 = (vw - modalW) / 2;
         int my0 = TOP_BAR_H + 6 + (availH - modalH) / 2;
 
         GuiDraw.fill(g, mx0, my0, mx0 + modalW, my0 + modalH, 0xF5171622);
@@ -936,12 +1199,14 @@ public class ConfigScreen extends Screen {
     // =========================================================================
 
     private void drawProfilesModal(Object g, int mx, int my, boolean lmbClick, int accent) {
-        GuiDraw.fill(g, 0, 0, this.width, this.height - BOTTOM_BAR_H, 0xA80A0910);
+        int vw = vWidth();
+        int vh = vHeight();
+        GuiDraw.fill(g, 0, 0, vw + 4, vh - BOTTOM_BAR_H, 0xA80A0910);
 
-        int modalW = Math.min(310, this.width - 24);
-        int availH = Math.max(80, this.height - TOP_BAR_H - BOTTOM_BAR_H - 12);
+        int modalW = Math.min(310, vw - 24);
+        int availH = Math.max(80, vh - TOP_BAR_H - BOTTOM_BAR_H - 12);
         int modalH = Math.min(230, availH);
-        int mx0 = (this.width - modalW) / 2;
+        int mx0 = (vw - modalW) / 2;
         int my0 = TOP_BAR_H + 6 + (availH - modalH) / 2;
 
         GuiDraw.fill(g, mx0, my0, mx0 + modalW, my0 + modalH, 0xF5171622);
@@ -1664,6 +1929,20 @@ public class ConfigScreen extends Screen {
 
     private CategoryCol buildVisualCategory() {
         CategoryCol c = new CategoryCol("Визуал");
+
+        ModuleEntry guiEntry = c.add("clickgui", "ClickGUI", "Масштаб интерфейса ClickGUI (50%–100%), цвет акцента и раскладка колонок.", () -> false,
+                () -> ModConfig.guiScalePercent != 100, () -> {
+                    this.guiModalOpen = true;
+                    this.openedModule = null;
+                    this.profilesModalOpen = false;
+                    syncEditBoxVisibility();
+                });
+        guiEntry.slider("Масштаб GUI", 50, 100,
+                () -> this.pendingGuiScale != -1 ? this.pendingGuiScale : ModConfig.guiScalePercent,
+                v -> this.pendingGuiScale = ModConfig.clamp(((v + 2) / 5) * 5, 50, 100),
+                v -> "Масштаб: " + v + "%", "Масштаб интерфейса ClickGUI (50%–100%, шаг 5%). Применяется при отпускании ЛКМ.");
+        guiEntry.cycle(() -> "Акцент: " + ModConfig.getGuiAccentName(), ModConfig::cycleGuiAccent,
+                "Цветовой акцент ClickGUI и HUD.");
 
         ModuleEntry cam = c.add("freecam3p", "3-е лицо (своб.)", "Свободная камера в 3-м лице с плавным поворотом тела.", () -> false,
                 () -> ModConfig.freeThirdPersonEnabled, () -> {

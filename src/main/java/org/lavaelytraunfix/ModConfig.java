@@ -81,6 +81,7 @@ public final class ModConfig {
     };
 
     public static int guiAccentIndex = 0;
+    public static int guiScalePercent = 100;
     public static final int GUI_COL_COUNT = 7;
     public static final int[] guiColX = new int[GUI_COL_COUNT];
     public static final int[] guiColY = new int[GUI_COL_COUNT];
@@ -1592,6 +1593,7 @@ public final class ModConfig {
         try (InputStream in = Files.newInputStream(CONFIG_PATH)) {
             p.load(in);
             guiAccentIndex = clamp(getInt(p, "guiAccentIndex", 0), 0, GUI_ACCENT_COLORS.length - 1);
+            guiScalePercent = clamp(getInt(p, "guiScalePercent", 100), 50, 100);
             guiLayoutSaved = getBool(p, "guiLayoutSaved", false);
             activeProfileName = p.getProperty("activeProfileName", "").trim();
             for (int i = 0; i < GUI_COL_COUNT; i++) {
@@ -1631,6 +1633,7 @@ public final class ModConfig {
     public static void save() {
         Properties p = new Properties();
         setInt(p, "guiAccentIndex", guiAccentIndex);
+        setInt(p, "guiScalePercent", clamp(guiScalePercent, 50, 100));
         setBool(p, "guiLayoutSaved", guiLayoutSaved);
         p.setProperty("activeProfileName", activeProfileName == null ? "" : activeProfileName);
         for (int i = 0; i < GUI_COL_COUNT; i++) {
@@ -1654,7 +1657,7 @@ public final class ModConfig {
         try {
             Files.createDirectories(CONFIG_PATH.getParent());
             try (OutputStream out = Files.newOutputStream(CONFIG_PATH)) {
-                p.store(out, "VVVariousTweaks 4.7.3 Config");
+                p.store(out, "VVVariousTweaks 4.7.4 Config");
             }
         } catch (IOException ignored) {
         }

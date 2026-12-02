@@ -154,19 +154,30 @@ public final class GrimModules {
             return false;
         }
         Minecraft mc = Minecraft.getInstance();
-        LocalPlayer player = mc.player;
-        if (player == null || player.connection == null || !player.isAlive()) {
+        LocalPlayer player = mc != null ? mc.player : null;
+        if (player == null || !player.isAlive()) {
             return false;
         }
         int clientSlot = player.getInventory().getSelectedSlot();
         if (packet.slot() == clientSlot) {
             return false;
         }
-        LavaSpoofState.sendingInternalPacket = true;
-        try {
-            player.connection.send(new ServerboundSetCarriedItemPacket(clientSlot));
-        } finally {
-            LavaSpoofState.sendingInternalPacket = false;
+        Runnable resync = () -> {
+            Minecraft m = Minecraft.getInstance();
+            LocalPlayer lp = m != null ? m.player : null;
+            if (lp == null || lp.connection == null || !lp.isAlive()) return;
+            int slot = lp.getInventory().getSelectedSlot();
+            LavaSpoofState.sendingInternalPacket = true;
+            try {
+                lp.connection.send(new ServerboundSetCarriedItemPacket(slot));
+            } finally {
+                LavaSpoofState.sendingInternalPacket = false;
+            }
+        };
+        if (mc.isSameThread()) {
+            resync.run();
+        } else {
+            mc.execute(resync);
         }
         return true;
     }

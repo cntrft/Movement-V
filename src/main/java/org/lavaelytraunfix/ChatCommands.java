@@ -30,7 +30,7 @@ public final class ChatCommands {
             ".aura", ".ca", ".surround", ".blocker", ".am", ".sm", ".trigger", ".ks",
             ".spear", ".anchor", ".holesnap", ".windhop", ".rocket",
             ".bt", ".snaptap", ".xp", ".resync", ".tps", ".pops",
-            ".blink", ".freeze", ".bb", ".phase", ".vclip", ".hclip", ".speed", ".lock", ".zoom", ".fb"
+            ".blink", ".freeze", ".bb", ".phase", ".vclip", ".hclip", ".speed", ".lock", ".zoom", ".fb", ".guiscale"
     };
 
     private ChatCommands() {}
@@ -57,7 +57,7 @@ public final class ChatCommands {
             return builder.buildFuture();
         }
 
-        String[] parts = prefixToCursor.split("\s+", -1);
+        String[] parts = prefixToCursor.split("\\s+", -1);
         String cmd = parts[0].toLowerCase(Locale.ROOT);
         String currentToken = parts[parts.length - 1].toLowerCase(Locale.ROOT);
         int argStart = lastSpace + 1;
@@ -70,6 +70,7 @@ public final class ChatCommands {
                 case ".vclip" -> suggestFiltered(builder, currentToken, "up", "down", "5", "-5");
                 case ".hclip", ".dash" -> suggestFiltered(builder, currentToken, "3", "5", "10");
                 case ".speed" -> suggestFiltered(builder, currentToken, "33", "50", "80", "max");
+                case ".guiscale" -> suggestFiltered(builder, currentToken, "60", "70", "75", "80", "85", "90", "100");
                 case ".bind" -> {
                     for (BindManager.ModuleBind mb : BindManager.getAllModules()) {
                         if (mb.id.startsWith(currentToken)) {
@@ -254,6 +255,23 @@ public final class ChatCommands {
                 ModConfig.fullbrightEnabled = !ModConfig.fullbrightEnabled;
                 ModConfig.save();
                 feedback("Fullbright: " + (ModConfig.fullbrightEnabled ? "§aВКЛ" : "§7ВЫКЛ"));
+                return true;
+            }
+
+            case ".guiscale" -> {
+                if (parts.length < 2) {
+                    feedback("Текущий масштаб ClickGUI: §d" + ModConfig.guiScalePercent + "% §7(.guiscale <50-100>)");
+                    return true;
+                }
+                try {
+                    int val = ModConfig.clamp(Integer.parseInt(parts[1]), 50, 100);
+                    ModConfig.guiScalePercent = val;
+                    ModConfig.guiLayoutSaved = false;
+                    ModConfig.save();
+                    feedback("Масштаб ClickGUI: §d" + val + "%");
+                } catch (NumberFormatException e) {
+                    feedback("Укажите число от 50 до 100 (например, .guiscale 75).");
+                }
                 return true;
             }
 

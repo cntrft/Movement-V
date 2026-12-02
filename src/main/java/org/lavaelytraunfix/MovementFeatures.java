@@ -14,6 +14,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
+import net.minecraft.network.protocol.game.ServerboundPunchPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
@@ -236,7 +237,10 @@ public final class MovementFeatures {
         LavaSpoofState.inTpHit = true;
         try {
             mc.gameMode.attack(player, bestTarget);
-            player.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, false);
+            player.swing(InteractionHand.MAIN_HAND, player.getMainHandItem().getAttackAnimation(), false);
+            if (player.connection != null) {
+                player.connection.send(ServerboundPunchPacket.INSTANCE);
+            }
         } finally {
             LavaSpoofState.inTpHit = false;
         }
