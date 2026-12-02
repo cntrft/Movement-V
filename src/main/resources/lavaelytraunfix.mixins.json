@@ -40,7 +40,8 @@
     "MobEffectFogEnvironmentMixin",
     "LivingEntityRendererMixin",
     "BundleItemMixin",
-    "WebBlockMixin"
+    "WebBlockMixin",
+    "LightmapRenderStateExtractorMixin"
   ],
   "server": []
 }
