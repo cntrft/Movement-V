@@ -222,9 +222,15 @@ public final class GrimModules {
                 noSlowAllowThisTick = (noSlowDutyTick == 0);
                 noSlowDutyTick = (noSlowDutyTick + 1) % 2;
             } else if (mode == 3) {
-                // Mio Grim Offhand-Trick (Open-Zio NoSlowModule.handleGrimItemUse)
-                noSlowAllowThisTick = true;
-                handleMioGrimNoSlow(player);
+                if (ModConfig.moveFixEnabled) {
+                    // В GrimAC 2.3.75 офхэнд USE_ITEM не сбрасывает замедление -> используем безопасный цикл 1:1
+                    noSlowAllowThisTick = (noSlowDutyTick == 0);
+                    noSlowDutyTick = (noSlowDutyTick + 1) % 2;
+                } else {
+                    // Mio Grim Offhand-Trick (для старых версий Grim вне режима MoveFix)
+                    noSlowAllowThisTick = true;
+                    handleMioGrimNoSlow(player);
+                }
             } else if (mode == 4) {
                 // 2b2t Swap (Open-Zio NoSlowModule): атомарная пара SWAP туда-обратно (безопасно с MoveFix)
                 noSlowAllowThisTick = true;
@@ -537,8 +543,14 @@ public final class GrimModules {
             vel2371ShouldSkip = true;
             return false;
         }
-        if (packet instanceof ServerboundMovePlayerPacket move && move.hasPosition() && vel2371WaitForUpdate) {
-            return true;
+        if (packet instanceof ServerboundMovePlayerPacket move && vel2371WaitForUpdate) {
+            if (move.hasPosition()) {
+                return true;
+            }
+            if (packet instanceof ServerboundMovePlayerPacket.Rot) {
+                vel2371SentRotThisTick = true;
+            }
+            return false;
         }
         if (packet instanceof ServerboundPongPacket && vel2371WaitForPing) {
             vel2371WaitForPing = false;
