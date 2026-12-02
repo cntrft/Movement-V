@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "id": "lavaelytraunfix",
-  "version": "4.7.3",
+  "version": "4.7.4",
   "name": "VVVariousTweaks",
-  "description": "VVVariousTweaks 4.7.3: KillAura MoveFix-clean Silent mode (no ScanRange drift, 1-tick hit turn), PostRotationExecutor attack for Rotate=None after sendPosition, 26.3 cannotAttackWithItem + pre-charge Normal weapon swap, and mob-velocity/interpolation boundary reach check for 26.3.",
+  "description": "VVVariousTweaks 4.7.4: ClickGUI scaling (50%-100% slider & presets), 26.3 ServerboundPunchPacket attack swing, fixed ChorusControl teleport hold, Tab argument completion, MiddleClick pickBlockOrEntity, Bundle tooltips, WebBlock NoSlow, native AntiLevitation, Clutch PostRotation, NoServerSlot & NoRotate handleRotatePlayer.",
   "environment": "client",
   "entrypoints": {
     "client": [
