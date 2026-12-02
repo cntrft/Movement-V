@@ -41,6 +41,7 @@ public final class PacketRateLimiter {
         }
         if (packet instanceof ServerboundMovePlayerPacket
                 || packet instanceof ServerboundKeepAlivePacket
+                || packet instanceof ServerboundPongPacket
                 || packet instanceof ServerboundAcceptTeleportationPacket
                 || packet instanceof ServerboundContainerClosePacket) {
             return false;
@@ -93,7 +94,7 @@ public final class PacketRateLimiter {
                     || act == ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK
                     || act == ServerboundPlayerActionPacket.Action.SWAP_ITEM_WITH_OFFHAND;
         }
-        return packet instanceof ServerboundPongPacket;
+        return false;
     }
 
     private static boolean isInteractPacket(Packet<?> packet) {
@@ -107,7 +108,6 @@ public final class PacketRateLimiter {
                 || packet instanceof ServerboundAttackPacket
                 || packet instanceof ServerboundUseItemPacket
                 || packet instanceof ServerboundUseItemOnPacket
-                || packet instanceof ServerboundPlayerActionPacket
-                || packet instanceof ServerboundPongPacket;
+                || packet instanceof ServerboundPlayerActionPacket;
     }
 }

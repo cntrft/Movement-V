@@ -32,6 +32,7 @@ public final class InventoryActionManager {
     private static int actionsThisTick = 0;
     private static int highestPriorityThisTick = 0;
     private static int resyncTimerTicks = 0;
+    private static int emergencyStopInputTicks = 0;
 
     private InventoryActionManager() {}
 
@@ -39,11 +40,31 @@ public final class InventoryActionManager {
         actionsThisTick = 0;
         highestPriorityThisTick = 0;
         resyncTimerTicks = 0;
+        emergencyStopInputTicks = 0;
     }
 
     public static void beginTick() {
         actionsThisTick = 0;
         highestPriorityThisTick = 0;
+        if (emergencyStopInputTicks > 0) {
+            emergencyStopInputTicks--;
+        }
+    }
+
+    public static boolean shouldFreezeMoveInputForClick() {
+        return ModConfig.moveFixEnabled && emergencyStopInputTicks > 0;
+    }
+
+    private static boolean isPlayerMovingOrSneaking(LocalPlayer player) {
+        if (player == null) return false;
+        if (player.isSprinting() || player.isShiftKeyDown()) return true;
+        if (player.input != null && player.input.keyPresses != null) {
+            var kp = player.input.keyPresses;
+            if (kp.forward() || kp.backward() || kp.left() || kp.right() || kp.shift() || kp.sprint()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static int toContainerSlot(int invIndex) {
@@ -71,8 +92,12 @@ public final class InventoryActionManager {
                 return false;
             }
         }
-        if (grimSprintCheck && ModConfig.moveFixEnabled && player.isSprinting()) {
-            SprintController.pauseSprint(2);
+        if (grimSprintCheck && ModConfig.moveFixEnabled && isPlayerMovingOrSneaking(player)) {
+            if (priority >= PRIO_TOTEM) {
+                // Аварийный AutoTotem из инвентаря под GrimAC 2.3.75 MultiActionsC: на 1 тик гасим WASD/Shift/Sprint
+                SprintController.pauseSprint(2);
+                emergencyStopInputTicks = 2;
+            }
             return false;
         }
         return true;
@@ -82,7 +107,7 @@ public final class InventoryActionManager {
         if (player == null || player.connection == null || hotbarSlot < 0 || hotbarSlot > 8) {
             return false;
         }
-        if (!SlotManager.acquireSilent(player, "InvOffhandF", hotbarSlot)) {
+        if (!SlotManager.acquireSilent(player, "InvOffhandF", hotbarSlot, true)) {
             return false;
         }
         try {
@@ -134,6 +159,35 @@ public final class InventoryActionManager {
             recordAction(priority);
             return true;
         } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /**
+     * Атомарная пара SWAP туда-обратно (для 2b2t NoSlow), учитывается как 1 действие и гарантирует возврат слота.
+     */
+    public static boolean swapHotbarAndBack(LocalPlayer player, int containerSlot, int hotbarSlot, int priority) {
+        Minecraft mc = Minecraft.getInstance();
+        MultiPlayerGameMode gm = mc.gameMode;
+        if (gm == null || hotbarSlot < 0 || hotbarSlot > 8 || !canPerform(player, priority, false)) {
+            return false;
+        }
+        int id = player.inventoryMenu.containerId;
+        boolean swapped = false;
+        try {
+            gm.handleContainerInput(id, containerSlot, hotbarSlot, ContainerInput.SWAP, player);
+            swapped = true;
+            gm.handleContainerInput(id, containerSlot, hotbarSlot, ContainerInput.SWAP, player);
+            swapped = false;
+            recordAction(priority);
+            return true;
+        } catch (Throwable ignored) {
+            if (swapped) {
+                try {
+                    gm.handleContainerInput(id, containerSlot, hotbarSlot, ContainerInput.SWAP, player);
+                } catch (Throwable ignored2) {
+                }
+            }
             return false;
         }
     }

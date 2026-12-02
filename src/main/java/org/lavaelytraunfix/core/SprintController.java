@@ -3,6 +3,7 @@ package org.lavaelytraunfix.core;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.player.Input;
 import org.lavaelytraunfix.LavaSpoofState;
@@ -100,15 +101,19 @@ public final class SprintController {
             return input;
         }
 
+        boolean shallowWater = player.isInWater() && !player.isEyeInFluid(FluidTags.WATER) && !player.isSwimming();
         boolean wantSprint = false;
         if (ModConfig.alwaysSprintEnabled) {
-            boolean itemAllows = !player.isUsingItem() || ModConfig.noSlowEnabled;
-            if (itemAllows && !player.horizontalCollision) {
+            boolean noSlowAllows = ModConfig.noSlowEnabled
+                    && (ModConfig.noSlowMode == 0 || org.lavaelytraunfix.GrimModules.noSlowAllowThisTick);
+            boolean itemAllows = !player.isUsingItem() || noSlowAllows;
+            // Защита от GrimAC SprintG: не форсируем спринт в мелкой воде, пока голова над поверхностью
+            if (itemAllows && !player.horizontalCollision && (!ModConfig.moveFixEnabled || !shallowWater)) {
                 wantSprint = true;
             }
         }
-        if (!wantSprint && ModConfig.autoFastSwimEnabled && player.isInWater()) {
-            // Ванильный способ входа в позу быстрого плавания: просто держим sprint при движении вперёд в воде
+        if (!wantSprint && ModConfig.autoFastSwimEnabled && player.isInWater() && !shallowWater) {
+            // Ванильный вход в быстрое плавание (только когда глаза уже в воде — без флагов SprintG)
             if (!player.isUsingItem()) {
                 wantSprint = true;
             }
@@ -133,6 +138,9 @@ public final class SprintController {
             pauseSprint(2);
             return true;
         }
+        if (player.connection == null) {
+            return false;
+        }
         LavaSpoofState.sendingInternalPacket = true;
         try {
             player.connection.send(new ServerboundPlayerCommandPacket(
@@ -145,7 +153,7 @@ public final class SprintController {
     }
 
     public static void restoreSprintAfterAttack(LocalPlayer player, boolean wasStopped) {
-        if (!wasStopped || player == null || ModConfig.noHungerEnabled) {
+        if (!wasStopped || player == null || player.connection == null || ModConfig.noHungerEnabled) {
             return;
         }
         if (player.isSprinting() && !isSprintPaused()) {

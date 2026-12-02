@@ -404,7 +404,7 @@ public final class BindManager {
             if (!ModConfig.snapTapEnabled) SnapTap.reset();
         }, false, false);
         reg("windhop", "WindHop", () -> false, () -> ModConfig.windHopEnabled, AutoWindCharge::toggle, true, false);
-        reg("holesnap", "HoleSnap", () -> false, () -> ModConfig.holeSnapEnabled, HoleSnap::toggle, true, false);
+        reg("holesnap", "HoleSnap", BindManager::isRiskyBlocked, () -> ModConfig.holeSnapEnabled, HoleSnap::toggle, true, false);
         reg("guimove", "Gui Move", () -> false, () -> ModConfig.guiMoveEnabled,
                 () -> ModConfig.guiMoveEnabled = !ModConfig.guiMoveEnabled, false, false);
         reg("step", "Авто-шаг (Step)", BindManager::isRiskyBlocked, () -> ModConfig.stepEnabled,
@@ -479,6 +479,12 @@ public final class BindManager {
                 () -> ModConfig.noSlipEnabled = !ModConfig.noSlipEnabled, false, false);
 
         // Визуал
+        reg("clickgui", "ClickGUI", () -> false, () -> false, () -> {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc != null && mc.gui != null && mc.gui.screen() == null) {
+                mc.gui.setScreen(new org.lavaelytraunfix.ConfigScreen(null));
+            }
+        }, true, true);
         reg("freecam3p", "3-е лицо (своб.)", () -> false, () -> ModConfig.freeThirdPersonEnabled, () -> {
             ModConfig.freeThirdPersonEnabled = !ModConfig.freeThirdPersonEnabled;
             if (!ModConfig.freeThirdPersonEnabled) FreeCameraState.reset();
@@ -635,9 +641,17 @@ public final class BindManager {
             return;
         }
         if (screenOpen || player == null || !player.isAlive()) {
-            // Синхронизируем состояние, чтобы клавиши из чата/GUI не срабатывали при закрытии экрана
-            for (int code : BINDS.values()) {
-                INGAME_WAS_DOWN.put(code, isCodeDown(code));
+            // Синхронизируем состояние и корректно отпускаем активные Hold-бинды, если клавишу отпустили в GUI/чате
+            for (Map.Entry<String, Integer> entry : BINDS.entrySet()) {
+                int code = entry.getValue();
+                boolean now = isCodeDown(code);
+                boolean was = Boolean.TRUE.equals(INGAME_WAS_DOWN.put(code, now));
+                if (was && !now && player != null && player.isAlive() && isHoldMode(entry.getKey())) {
+                    ModuleBind mb = REGISTRY.get(entry.getKey());
+                    if (mb != null && !mb.oneShot && mb.state.getAsBoolean()) {
+                        mb.toggle.run();
+                    }
+                }
             }
             return;
         }

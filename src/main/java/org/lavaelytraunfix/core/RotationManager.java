@@ -148,9 +148,19 @@ public final class RotationManager {
                 float returnStep = ModConfig.rotHumanizeEnabled
                         ? Math.max(20.0F, ModConfig.clamp(ModConfig.rotSmoothSpeed, 15, 90) * 0.95F)
                         : 180.0F;
-                if (Math.abs(yawDiff) <= returnStep && Math.abs(pitchDiff) <= returnStep) {
+                // Защита от GrimAC AimModulo360: если raw delta > 300° (расхождение на ±360°), не дёргаем обратно напрямую
+                boolean safeModulo = Math.abs(player.getYRot() - lastSentYaw) < 300.0F;
+                if (safeModulo && Math.abs(yawDiff) <= returnStep && Math.abs(pitchDiff) <= returnStep) {
                     rotating = false;
                     currentYaw = player.getYRot();
+                    currentPitch = player.getXRot();
+                } else if (!safeModulo && Math.abs(yawDiff) <= returnStep && Math.abs(pitchDiff) <= returnStep) {
+                    // Выравниваем угол камеры с кратностью 360°, чтобы на сервере |deltaYaw| был малым (< 180°)
+                    float alignedPlayerYaw = lastSentYaw + yawDiff;
+                    player.setYRot(alignedPlayerYaw);
+                    player.yRotO = alignedPlayerYaw;
+                    rotating = false;
+                    currentYaw = alignedPlayerYaw;
                     currentPitch = player.getXRot();
                 } else {
                     float nextYaw = lastSentYaw + computeStep(yawDiff, returnStep, false);
@@ -196,14 +206,25 @@ public final class RotationManager {
         if (dirtyLateRequest) {
             dirtyLateRequest = false;
             if (activeOwner != null && holdTicksLeft > 0) {
+                boolean lockYawForMoveFix = ModConfig.moveFixEnabled
+                        && !player.isPassenger()
+                        && !player.isFallFlying()
+                        && !player.onClimbable()
+                        && !player.isInWater()
+                        && !player.isInLava()
+                        && !player.isSwimming()
+                        && isHorizontallyMoving(player);
                 if (!rotating) {
                     tickBaseYaw = player.getYRot();
                     tickBasePitch = player.getXRot();
+                    if (lockYawForMoveFix) {
+                        currentYaw = player.getYRot();
+                    }
                 } else {
                     tickBaseYaw = lastSentYaw;
                     tickBasePitch = lastSentPitch;
                 }
-                applyStepTowardTarget(true, true);
+                applyStepTowardTarget(true, !lockYawForMoveFix);
             }
             postTravelRefiner = null;
             return;
@@ -265,13 +286,14 @@ public final class RotationManager {
         float stepYaw = updateYaw ? computeStep(yawDiff, maxStep, useHumanize) : 0.0F;
         float stepPitch = computeStep(pitchDiff, useHumanize ? maxStep * 0.80F : maxStep, useHumanize);
 
-        // Анти-паттерн: избегаем точного повторения одинаковой ненулевой дельты два тика подряд
-        if (useHumanize && updateAntiPattern) {
+        // Анти-паттерн (в т.ч. защита от GrimAC DuplicateRotPlace при |deltaYaw| > 2° под MoveFix)
+        if ((useHumanize || ModConfig.moveFixEnabled) && updateAntiPattern) {
             float gcd = Math.max(0.05F, getMouseGcd());
-            if (updateYaw && Math.abs(stepYaw) > gcd && Math.abs(stepYaw - prevDeltaYaw) < gcd * 0.5F) {
+            if (updateYaw && Math.abs(stepYaw) > (useHumanize ? gcd : 2.0F)
+                    && Math.abs(Math.abs(stepYaw) - Math.abs(prevDeltaYaw)) < (useHumanize ? gcd * 0.5F : 1.0e-3F)) {
                 stepYaw += (ThreadLocalRandom.current().nextBoolean() ? gcd : -gcd);
             }
-            if (Math.abs(stepPitch) > gcd && Math.abs(stepPitch - prevDeltaPitch) < gcd * 0.5F) {
+            if (useHumanize && Math.abs(stepPitch) > gcd && Math.abs(stepPitch - prevDeltaPitch) < gcd * 0.5F) {
                 stepPitch += (ThreadLocalRandom.current().nextBoolean() ? gcd : -gcd);
             }
         }
@@ -322,7 +344,13 @@ public final class RotationManager {
             if (Math.abs(qPitch) < 1.0e-5F && Math.abs(dPitch) >= gcd * 0.25F) {
                 qPitch = Math.signum(dPitch) * gcd;
             }
-            currentPitch = Mth.clamp(lastSentPitch + qPitch, -90.0F, 90.0F);
+            float candPitch = lastSentPitch + qPitch;
+            if (candPitch > 90.0F) {
+                candPitch -= (float) Math.ceil((candPitch - 90.0F) / gcd) * gcd;
+            } else if (candPitch < -90.0F) {
+                candPitch += (float) Math.ceil((-90.0F - candPitch) / gcd) * gcd;
+            }
+            currentPitch = Mth.clamp(candPitch, -90.0F, 90.0F);
         } else {
             if (updateYaw) {
                 currentYaw = desiredYaw;
@@ -393,6 +421,23 @@ public final class RotationManager {
 
     public static float getLastSentPitch() {
         return lastSentPitch;
+    }
+
+    /**
+     * Возвращает актуальный серверный угол текущего тика (тот, который sendPosition отправит сразу после PreSend-действий).
+     */
+    public static float getEffectiveYaw() {
+        if (rotating) return currentYaw;
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer p = mc != null ? mc.player : null;
+        return p != null ? p.getYRot() : lastSentYaw;
+    }
+
+    public static float getEffectivePitch() {
+        if (rotating) return currentPitch;
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer p = mc != null ? mc.player : null;
+        return p != null ? p.getXRot() : lastSentPitch;
     }
 
     /**
@@ -665,9 +710,14 @@ public final class RotationManager {
         if (fovDeg >= 360 || player == null) {
             return true;
         }
-        float yawDiff = Math.abs(Mth.wrapDegrees(getYawTo(eye, point) - player.getYRot()));
-        float pitchDiff = Math.abs(getPitchTo(eye, point) - player.getXRot());
-        double angle = Math.hypot(yawDiff, pitchDiff);
+        Vec3 toPoint = point.subtract(eye);
+        double lenSq = toPoint.lengthSqr();
+        if (lenSq < 1.0e-6) {
+            return true;
+        }
+        Vec3 look = viewVector(player.getYRot(), player.getXRot());
+        double dot = look.dot(toPoint.scale(1.0 / Math.sqrt(lenSq)));
+        double angle = Math.toDegrees(Math.acos(Mth.clamp(dot, -1.0, 1.0)));
         return angle <= (fovDeg * 0.5);
     }
 
@@ -718,7 +768,7 @@ public final class RotationManager {
         if (realBox.contains(eye)) {
             return true;
         }
-        Vec3 look = viewVector(lastSentYaw, lastSentPitch);
+        Vec3 look = viewVector(getEffectiveYaw(), getEffectivePitch());
         Vec3 end = eye.add(look.scale(range));
         Optional<Vec3> hit = realBox.clip(eye, end);
         if (hit.isEmpty()) {
@@ -743,7 +793,7 @@ public final class RotationManager {
         if (box.contains(eye)) {
             return true;
         }
-        Vec3 look = viewVector(lastSentYaw, lastSentPitch);
+        Vec3 look = viewVector(getEffectiveYaw(), getEffectivePitch());
         Vec3 end = eye.add(look.scale(range + 0.08));
         Optional<Vec3> hit = box.inflate(0.01).clip(eye, end);
         if (hit.isEmpty()) {
@@ -760,8 +810,8 @@ public final class RotationManager {
         if (box.contains(eye)) {
             return true;
         }
-        float useYaw = ModConfig.moveFixEnabled ? lastSentYaw : currentYaw;
-        float usePitch = ModConfig.moveFixEnabled ? lastSentPitch : currentPitch;
+        float useYaw = getEffectiveYaw();
+        float usePitch = getEffectivePitch();
         Vec3 look = viewVector(useYaw, usePitch);
         Vec3 end = eye.add(look.scale(range + 0.05));
         Optional<Vec3> hit = box.inflate(0.01).clip(eye, end);

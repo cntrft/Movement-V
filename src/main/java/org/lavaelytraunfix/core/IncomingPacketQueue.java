@@ -44,18 +44,32 @@ public final class IncomingPacketQueue {
 
     /**
      * Безопасно сбрасывает всю очередь на главном потоке игры (можно вызывать и из Netty-потока).
+     * Опустошает QUEUE синхронно на вызывающем потоке, чтобы пост-телепортные пакеты не смешались со старой пачкой.
      */
     public static void flushAllOnMainThread() {
         if (QUEUE.isEmpty()) return;
+        List<Packet<?>> batch = new ArrayList<>();
+        QueuedPacket qp;
+        while ((qp = QUEUE.poll()) != null) {
+            batch.add(qp.packet);
+        }
+        if (batch.isEmpty()) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc == null) {
-            QUEUE.clear();
             return;
         }
         if (mc.isSameThread()) {
-            flushAllNow(mc);
+            ClientPacketListener conn = mc.getConnection();
+            if (conn != null) {
+                replayList(conn, batch);
+            }
         } else {
-            mc.execute(() -> flushAllNow(mc));
+            mc.execute(() -> {
+                ClientPacketListener conn = mc.getConnection();
+                if (conn != null) {
+                    replayList(conn, batch);
+                }
+            });
         }
     }
 
@@ -84,20 +98,6 @@ public final class IncomingPacketQueue {
             }
         }
         replayList(conn, ready);
-    }
-
-    private static void flushAllNow(Minecraft mc) {
-        ClientPacketListener conn = mc.getConnection();
-        if (conn == null) {
-            QUEUE.clear();
-            return;
-        }
-        List<Packet<?>> all = new ArrayList<>();
-        QueuedPacket qp;
-        while ((qp = QUEUE.poll()) != null) {
-            all.add(qp.packet);
-        }
-        replayList(conn, all);
     }
 
     @SuppressWarnings("unchecked")

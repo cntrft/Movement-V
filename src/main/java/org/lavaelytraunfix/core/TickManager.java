@@ -53,6 +53,10 @@ public final class TickManager {
         if (dtNs <= 0L || dTicks <= 0L) {
             return 20.0F;
         }
+        long silenceMs = getTimeSinceLastTickPacketMs();
+        if (silenceMs > 1500L) {
+            dtNs += (silenceMs - 1000L) * 1_000_000L;
+        }
         double tps = dTicks / (dtNs / 1_000_000_000.0);
         return (float) Mth.clamp(tps, 0.0, 20.0);
     }
