@@ -64,13 +64,23 @@ public final class FreeCameraState {
         }
 
         if (shouldSyncPlayerToCamera(player)) {
-            player.setYRot(camYaw);
+            if (ModConfig.rotHumanizeEnabled) {
+                float step = Math.max(25.0F, ModConfig.clamp(ModConfig.rotSmoothSpeed, 15, 90));
+                float yawDiff = Mth.wrapDegrees(camYaw - player.getYRot());
+                player.setYRot(player.getYRot() + Mth.clamp(yawDiff, -step, step));
+            } else {
+                player.setYRot(camYaw);
+            }
             boolean autoPitchActive = player.isFallFlying()
                     && ModConfig.elytraPitchEnabled
                     && !ModConfig.elytraControlEnabled
                     && (player.input == null || !player.input.keyPresses.shift());
             if (autoPitchActive) {
                 camPitch = player.getXRot();
+            } else if (ModConfig.rotHumanizeEnabled) {
+                float step = Math.max(25.0F, ModConfig.clamp(ModConfig.rotSmoothSpeed, 15, 90));
+                float pDiff = camPitch - player.getXRot();
+                player.setXRot(Mth.clamp(player.getXRot() + Mth.clamp(pDiff, -step, step), -90.0F, 90.0F));
             } else {
                 player.setXRot(camPitch);
             }

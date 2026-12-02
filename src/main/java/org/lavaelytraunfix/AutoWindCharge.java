@@ -3,6 +3,7 @@ package org.lavaelytraunfix;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.SwingAnimation;
@@ -106,7 +107,11 @@ public final class AutoWindCharge {
 
         RotationManager.request(ROT_OWNER, RotationManager.PRIO_SURROUND + 2, targetYaw, targetPitch, 2, false);
 
-        if (ModConfig.moveFixEnabled && Math.abs(RotationManager.getLastSentPitch() - targetPitch) > 15.0F) {
+        float pitchErr = Math.abs(RotationManager.getEffectivePitch() - targetPitch);
+        float yawErr = Math.abs(Mth.wrapDegrees(RotationManager.getEffectiveYaw() - targetYaw));
+        boolean needYawCheck = ModConfig.windHopHorizontal && player.isSprinting();
+        if ((ModConfig.moveFixEnabled || ModConfig.rotHumanizeEnabled)
+                && (pitchErr > 15.0F || (needYawCheck && yawErr > 20.0F))) {
             aimTicks++;
             if (aimTicks < 8) {
                 holdJump = true;
@@ -134,8 +139,8 @@ public final class AutoWindCharge {
                     swapped = SlotManager.acquireSilent(lp, ROT_OWNER, useSlot);
                     if (!swapped) return;
                 }
-                lp.setYRot(RotationManager.getLastSentYaw());
-                lp.setXRot(RotationManager.getLastSentPitch());
+                lp.setYRot(RotationManager.getEffectiveYaw());
+                lp.setXRot(RotationManager.getEffectivePitch());
                 LavaSpoofState.sendingInternalUseItem = true;
                 try {
                     gm.useItem(lp, useHand);

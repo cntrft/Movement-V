@@ -20,6 +20,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
+import org.lavaelytraunfix.core.PostRotationExecutor;
 import org.lavaelytraunfix.core.RotationManager;
 import org.lavaelytraunfix.core.SetbackTracker;
 import org.lavaelytraunfix.core.SlotManager;
@@ -201,9 +202,9 @@ public final class Surround {
             return false;
         }
 
-        // Если мешает кристалл — сначала сбиваем его (с защитой NoSelfPop)
+        // Если мешает кристалл — сначала сбиваем его (при MoveFix всегда выходим из тика, чтобы не нарушить MultiActionsF)
         if (ModConfig.surroundBreakCrystals && breakBlockingCrystalIfSafe(player, gm, targetPos)) {
-            if (ModConfig.moveFixEnabled && !immediate) {
+            if (ModConfig.moveFixEnabled) {
                 return true;
             }
         }
@@ -223,22 +224,58 @@ public final class Surround {
             return false;
         }
 
-        if (ModConfig.surroundRotate && !immediate) {
+        if (ModConfig.surroundRotate) {
             Vec3 eye = player.getEyePosition();
-            float yaw = RotationManager.getYawTo(eye, hit.getLocation());
-            float pitch = RotationManager.getPitchTo(eye, hit.getLocation());
-            RotationManager.request(ROT_OWNER, RotationManager.PRIO_SURROUND, yaw, pitch, 2, false);
-            if (ModConfig.moveFixEnabled
-                    && !RotationManager.isServerAimedAtBox(eye, new AABB(hit.getBlockPos()), 4.8)) {
-                return false;
+            if (immediate && RotationManager.isServerAimedAtBlock(player, eye, hit.getBlockPos(), 4.8, true)) {
+                return executePlaceNow(player, gm, hit, targetPos, obiSlot);
             }
+            Vec3 predEye = RotationManager.predictSelfEyePos(player);
+            final BlockHitResult fHit = hit;
+            final BlockPos fTarget = targetPos.immutable();
+            final int fObiSlot = obiSlot;
+            RotationManager.request(
+                    ROT_OWNER, RotationManager.PRIO_SURROUND,
+                    RotationManager.getYawTo(predEye, fHit.getLocation()),
+                    RotationManager.getPitchTo(predEye, fHit.getLocation()),
+                    2, false,
+                    lp -> {
+                        Vec3 postEye = lp.getEyePosition();
+                        return new float[]{
+                                RotationManager.getYawTo(postEye, fHit.getLocation()),
+                                RotationManager.getPitchTo(postEye, fHit.getLocation())
+                        };
+                    }
+            );
+            PostRotationExecutor.schedule(() -> {
+                Minecraft m = Minecraft.getInstance();
+                LocalPlayer lp = m.player;
+                MultiPlayerGameMode mgm = m.gameMode;
+                if (!ModConfig.surroundEnabled || lp == null || mgm == null || !lp.isAlive()) return;
+                if (ModConfig.moveFixEnabled
+                        && (PostRotationExecutor.hasEntityActionThisTick() || PostRotationExecutor.hasBlockActionThisTick())) {
+                    return;
+                }
+                if (ModConfig.moveFixEnabled
+                        && !RotationManager.isServerAimedAtBlock(lp, lp.getEyePosition(), fHit.getBlockPos(), 4.8, true)) {
+                    return;
+                }
+                executePlaceNow(lp, mgm, fHit, fTarget, fObiSlot);
+            });
+            return true;
         }
 
+        return executePlaceNow(player, gm, hit, targetPos, obiSlot);
+    }
+
+    private static boolean executePlaceNow(
+            LocalPlayer player, MultiPlayerGameMode gm, BlockHitResult hit, BlockPos targetPos, int obiSlot
+    ) {
         boolean swapped = SlotManager.acquireSilent(player, ROT_OWNER, obiSlot);
         if (!swapped) return false;
         try {
             gm.useItemOn(player, InteractionHand.MAIN_HAND, hit);
             player.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, false);
+            PostRotationExecutor.markBlockAction();
             lastPlacedPos = targetPos.immutable();
             lastPlacedMs = System.currentTimeMillis();
             return true;
@@ -312,6 +349,7 @@ public final class Surround {
             player.connection.send(new ServerboundAttackPacket(e.getId()));
             player.swing(InteractionHand.MAIN_HAND, player.getMainHandItem().getAttackAnimation(), false);
             player.connection.send(ServerboundPunchPacket.INSTANCE);
+            PostRotationExecutor.markEntityAction();
             return true;
         }
         return false;

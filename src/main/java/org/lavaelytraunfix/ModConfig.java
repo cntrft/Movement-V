@@ -575,6 +575,15 @@ public final class ModConfig {
         if (noSlowMode == 0) {
             noSlowEnabled = false;
         }
+        if (noFallMode == 0) {
+            noFallEnabled = false;
+        }
+
+        noHungerEnabled = false;
+        noCollisionEnabled = false;
+        noSlipEnabled = false;
+        packetCriticalsEnabled = false;
+        holeSnapEnabled = false;
 
         maceSmashEnabled = false;
         tpHitEnabled = false;
@@ -741,6 +750,7 @@ public final class ModConfig {
         Replenish.reset();
         AutoXP.reset();
         ToolHelper.reset();
+        ElytraRecast.reset();
         ElytraReplace.reset();
         InventoryActionManager.reset();
         GhostBlockFixer.reset();
@@ -1657,7 +1667,7 @@ public final class ModConfig {
         try {
             Files.createDirectories(CONFIG_PATH.getParent());
             try (OutputStream out = Files.newOutputStream(CONFIG_PATH)) {
-                p.store(out, "VVVariousTweaks 4.7.5 Config");
+                p.store(out, "VVVariousTweaks 4.7.7 Config");
             }
         } catch (IOException ignored) {
         }

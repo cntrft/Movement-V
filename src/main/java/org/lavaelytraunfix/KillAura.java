@@ -133,7 +133,7 @@ public final class KillAura {
                 RotationManager.clearOwner(ROT_OWNER);
                 return;
             }
-            if (!ModConfig.auraMultitask && player.isUsingItem()) {
+            if ((ModConfig.moveFixEnabled || !ModConfig.auraMultitask) && player.isUsingItem()) {
                 currentTarget = null;
                 RotationManager.clearOwner(ROT_OWNER);
                 return;
@@ -149,7 +149,8 @@ public final class KillAura {
 
         double range = ModConfig.clamp(ModConfig.auraRangeTenths, 10, 60) / 10.0;
         double wallRange = ModConfig.clamp(ModConfig.auraWallRangeTenths, 0, 45) / 10.0;
-        int maxTargets = ModConfig.clamp(ModConfig.auraMaxTargets, 1, 5);
+        // Под GrimAC 2.3.75 MultiInteractA при MoveFix ограничиваем число целей до 1 за тик
+        int maxTargets = ModConfig.moveFixEnabled ? 1 : ModConfig.clamp(ModConfig.auraMaxTargets, 1, 5);
         int rotMode = ModConfig.clamp(ModConfig.auraRotateMode, 0, 3); // 0=Silent, 1=Hold, 2=None, 3=OnHit
 
         float requiredCharge = ModConfig.clamp(ModConfig.auraDelayPercent, 0, 100) / 100.0F;
@@ -291,13 +292,16 @@ public final class KillAura {
             if (!primaryEntity.isAlive() || primaryEntity.isRemoved()) {
                 return;
             }
+            if (ModConfig.moveFixEnabled && PostRotationExecutor.hasBlockActionThisTick()) {
+                return;
+            }
             Vec3 realEye = lp.getEyePosition();
             if (!isWithinSafeReach(lp, realEye, primaryEntity, attackRange)) {
                 return;
             }
             if (requireServerRaycast) {
-                Vec3 aimEye = getBestEyePos(lp, primaryEntity);
-                if (!RotationManager.isServerAimedAtEntity(lp, aimEye, primaryEntity, attackRange, attackWallRange)) {
+                // Проверяем серверный луч всегда от реальной высоты глаз (StanceAbuse не должен давать промахов/флагов)
+                if (!RotationManager.isServerAimedAtEntity(lp, realEye, primaryEntity, attackRange, attackWallRange)) {
                     return;
                 }
             }
@@ -347,9 +351,12 @@ public final class KillAura {
     ) {
         if (targets.isEmpty()) return;
 
-        // Auto-Unblock: в 26.3 с поднятым щитом атака не проходит — опускаем его ровно на тик удара
+        // Auto-Unblock: при MoveFix отпускаем щит в этот тик, а удар наносим на следующем (защита от GrimAC PacketOrderI)
         if (ModConfig.auraAutoUnblock && player.isBlocking()) {
             gm.releaseUsingItem(player);
+            if (ModConfig.moveFixEnabled) {
+                return;
+            }
         }
 
         boolean needAxeBreak = false;
@@ -425,6 +432,7 @@ public final class KillAura {
             }
 
             if (hitAny) {
+                PostRotationExecutor.markEntityAction();
                 ticksSinceAttack = 0;
                 // Легитный W-tap ПОСЛЕ удара: текущий удар проходит со спринт-откидом, а спринт сбрасывается для комбо
                 if (ModConfig.auraSprintMode == 1 && wasSprinting) {
@@ -653,7 +661,7 @@ public final class KillAura {
     }
 
     private static Vec3 getBestEyePos(LocalPlayer player, Entity target) {
-        if (!ModConfig.auraStanceAbuse) {
+        if (!ModConfig.auraStanceAbuse || ModConfig.moveFixEnabled) {
             return player.getEyePosition();
         }
         double[] heights = {1.62, 1.27, 0.40};

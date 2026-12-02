@@ -80,7 +80,7 @@ public final class NamiModules {
     }
 
     private static void tickAutoTotem(LocalPlayer player) {
-        if (!ModConfig.autoTotemEnabled || autoTotemCooldown > 0) {
+        if (!ModConfig.autoTotemEnabled) {
             return;
         }
         if (!InventoryActionManager.canOperateInventory(player)) {
@@ -101,6 +101,11 @@ public final class NamiModules {
                 || lethalFall
                 || maceDive
                 || player.fallDistance >= 8.0F;
+
+        // Аварийная подстановка тотема всегда обходит обычный кулдаун (спасает при резком спавне кристалла / падении)
+        if (autoTotemCooldown > 0 && (!emergency || player.getOffhandItem().is(Items.TOTEM_OF_UNDYING))) {
+            return;
+        }
 
         // 1. Аварийный режим -> строго тотем в левую руку (и при угрозе — Mainhand Totem)
         if (emergency || ModConfig.autoTotemOffhandMode == 0) {
@@ -203,7 +208,7 @@ public final class NamiModules {
         for (Entity e : player.level().getEntities(player, search, CrystalAura::isEndCrystal)) {
             if (!e.isAlive()) continue;
             if (player.distanceToSqr(e) > 144.0) continue;
-            double dmg = CrystalAura.calcCrystalDamage(player.level(), new Vec3(e.getX(), e.getY(), e.getZ()), player);
+            double dmg = CrystalAura.calcSelfCrystalDamage(player.level(), new Vec3(e.getX(), e.getY(), e.getZ()), player);
             if (dmg >= totalHp - 1.0) {
                 return true;
             }

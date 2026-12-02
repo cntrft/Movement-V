@@ -44,12 +44,15 @@ public final class GhostBlockFixer {
 
         BlockPos pos = QUEUE.pollFirst();
         if (pos == null) return;
+        if (SpeedMine.isMining(pos) || SpeedMine.isRebreakTarget(pos)) {
+            return;
+        }
 
         BlockState state = player.level().getBlockState(pos);
         if (player.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= 36.0 && state.isAir()) {
             nextFixMs = now + ModConfig.clamp(ModConfig.ghostFixDelayMs, 20, 250);
             player.connection.send(new ServerboundPlayerActionPacket(
-                    ServerboundPlayerActionPacket.Action.ABORT_DESTROY_BLOCK, pos, Direction.UP, 0
+                    ServerboundPlayerActionPacket.Action.ABORT_DESTROY_BLOCK, pos, Direction.DOWN, 0
             ));
         }
     }

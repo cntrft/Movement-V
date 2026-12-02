@@ -12,6 +12,7 @@ import net.minecraft.world.item.component.SwingAnimation;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
+import org.lavaelytraunfix.core.PostRotationExecutor;
 import org.lavaelytraunfix.core.RotationManager;
 import org.lavaelytraunfix.core.SetbackTracker;
 import org.lavaelytraunfix.core.SlotManager;
@@ -132,17 +133,49 @@ public final class Blocker {
             if (hit == null) continue;
 
             if (ModConfig.surroundRotate) {
-                Vec3 eye = player.getEyePosition();
+                Vec3 predEye = RotationManager.predictSelfEyePos(player);
+                final BlockHitResult fHit = hit;
+                final BlockPos fTarget = targetPos.immutable();
+                final int fObiSlot = obiSlot;
                 RotationManager.request(
                         ROT_OWNER, RotationManager.PRIO_BLOCKER,
-                        RotationManager.getYawTo(eye, hit.getLocation()),
-                        RotationManager.getPitchTo(eye, hit.getLocation()),
-                        2, false
+                        RotationManager.getYawTo(predEye, fHit.getLocation()),
+                        RotationManager.getPitchTo(predEye, fHit.getLocation()),
+                        2, false,
+                        lp -> {
+                            Vec3 postEye = lp.getEyePosition();
+                            return new float[]{
+                                    RotationManager.getYawTo(postEye, fHit.getLocation()),
+                                    RotationManager.getPitchTo(postEye, fHit.getLocation())
+                            };
+                        }
                 );
-                if (ModConfig.moveFixEnabled
-                        && !RotationManager.isServerAimedAtBox(eye, new AABB(hit.getBlockPos()), 4.8)) {
-                    return;
-                }
+                PostRotationExecutor.schedule(() -> {
+                    Minecraft m = Minecraft.getInstance();
+                    LocalPlayer lp = m.player;
+                    MultiPlayerGameMode mgm = m.gameMode;
+                    if (!ModConfig.blockerEnabled || lp == null || mgm == null || !lp.isAlive()) return;
+                    if (ModConfig.moveFixEnabled
+                            && (PostRotationExecutor.hasEntityActionThisTick() || PostRotationExecutor.hasBlockActionThisTick())) {
+                        return;
+                    }
+                    if (ModConfig.moveFixEnabled
+                            && !RotationManager.isServerAimedAtBlock(lp, lp.getEyePosition(), fHit.getBlockPos(), 4.8, true)) {
+                        return;
+                    }
+                    if (!SlotManager.acquireSilent(lp, ROT_OWNER, fObiSlot)) return;
+                    try {
+                        mgm.useItemOn(lp, InteractionHand.MAIN_HAND, fHit);
+                        lp.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, false);
+                        PostRotationExecutor.markBlockAction();
+                        lastPlacedPos = fTarget;
+                        lastPlacedMs = System.currentTimeMillis();
+                        placeDelay = ModConfig.moveFixEnabled ? 1 : 0;
+                    } finally {
+                        SlotManager.release(lp);
+                    }
+                });
+                return;
             }
 
             if (!SlotManager.acquireSilent(player, ROT_OWNER, obiSlot)) {

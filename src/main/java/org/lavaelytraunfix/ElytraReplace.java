@@ -32,12 +32,16 @@ public final class ElytraReplace {
                 || !player.isAlive()
                 || player.isCreative()
                 || mc.gui.screen() != null
-                || LavaSpoofState.isActive()) {
+                || LavaSpoofState.isActive()
+                || !InventoryActionManager.canOperateInventory(player)) {
             return;
         }
 
         ItemStack chest = player.getItemBySlot(EquipmentSlot.CHEST);
         if (chest.isEmpty() || !chest.has(DataComponents.GLIDER) || !chest.isDamageableItem()) {
+            return;
+        }
+        if (AutoArmor.getEnchantLevel(chest, "binding_curse") > 0) {
             return;
         }
 

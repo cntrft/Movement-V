@@ -84,6 +84,10 @@ public final class SpeedMine {
                 || (secondary != null && secondary.pos.equals(pos));
     }
 
+    public static boolean isRebreakTarget(BlockPos pos) {
+        return isPacketMode() && ModConfig.speedMineInstantRebreak && pos != null && pos.equals(rebreakPos);
+    }
+
     /**
      * Используется CrystalAura (MineIgnore): считает ли SpeedMine этот блок почти сломанным.
      */
@@ -300,11 +304,11 @@ public final class SpeedMine {
                 task.retryDelay--;
                 return false;
             }
-            if (AutoEat.isEatingNow() || (!ModConfig.speedMineMultitask && player.isUsingItem())) {
+            if (AutoEat.isEatingNow()
+                    || ((ModConfig.moveFixEnabled || !ModConfig.speedMineMultitask) && player.isUsingItem())) {
                 return false;
             }
             finishTask(player, task, false);
-            task.retryDelay = 4;
         }
         return false;
     }
@@ -339,14 +343,13 @@ public final class SpeedMine {
         }
 
         if (ModConfig.speedMineGrim) {
-            // GrimAC-чистая последовательность: STOP -> START -> STOP (Open-Zio Grim SpeedMine)
-            sendAction(player, ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK, task.pos, task.dir);
+            // GrimAC 2.3.75 WrongBreak + FastBreak: только чистый START_DESTROY_BLOCK при старте
             sendAction(player, ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK, task.pos, task.dir);
-            sendAction(player, ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK, task.pos, task.dir);
         } else {
             sendAction(player, ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK, task.pos, task.dir);
             sendAction(player, ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK, task.pos, task.dir);
         }
+        PostRotationExecutor.markBlockAction();
         player.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, false);
     }
 
@@ -364,19 +367,27 @@ public final class SpeedMine {
             LocalPlayer lp = mc.player;
             if (lp == null || lp.connection == null || !lp.isAlive()) return;
             if (lp.level().getBlockState(fPos).isAir()) return;
+            if (ModConfig.moveFixEnabled
+                    && (lp.isUsingItem() || PostRotationExecutor.hasEntityActionThisTick())) {
+                return;
+            }
 
             boolean swapped = false;
             try {
                 if (toolSlot >= 0 && toolSlot <= 8 && toolSlot != lp.getInventory().getSelectedSlot()) {
                     swapped = SlotManager.acquireSilent(lp, ROT_OWNER, toolSlot);
+                    if (!swapped && ModConfig.moveFixEnabled) return;
                 }
                 sendAction(lp, ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK, fPos, fDir);
-                if (ModConfig.speedMineGrim) {
+                // При InstantRebreak не отправляем ABORT после STOP, иначе сервер сбрасывает кэш перекопа
+                if (ModConfig.speedMineGrim && !ModConfig.speedMineInstantRebreak) {
                     sendAction(lp, ServerboundPlayerActionPacket.Action.ABORT_DESTROY_BLOCK, fPos, fDir);
                 }
+                PostRotationExecutor.markBlockAction();
                 lp.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, false);
                 GhostBlockFixer.onBlockBroken(fPos);
                 task.sentFinish = true;
+                task.retryDelay = 4;
             } finally {
                 if (swapped) {
                     SlotManager.release(lp);
@@ -410,6 +421,11 @@ public final class SpeedMine {
 
     private static void sendAction(LocalPlayer player, ServerboundPlayerActionPacket.Action action, BlockPos pos, Direction dir) {
         if (player == null || player.connection == null) return;
+        if (action == ServerboundPlayerActionPacket.Action.ABORT_DESTROY_BLOCK) {
+            // GrimAC 2.3.75 BadPacketsH (sequence == 0) + PositionBreakB (faceId == 0 -> Direction.DOWN)
+            player.connection.send(new ServerboundPlayerActionPacket(action, pos, Direction.DOWN, 0));
+            return;
+        }
         int seq = GrimModules.nextPredictionSequence(player.level());
         player.connection.send(new ServerboundPlayerActionPacket(action, pos, dir, seq));
     }

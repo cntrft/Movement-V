@@ -13,6 +13,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.component.SwingAnimation;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
+import org.lavaelytraunfix.core.PostRotationExecutor;
 import org.lavaelytraunfix.core.TickManager;
 
 /**
@@ -61,11 +62,13 @@ public final class TriggerBot {
                 || player.isSpectator()
                 || LavaSpoofState.isActive()
                 || AutoEat.isEatingNow()
-                || BedrockBreaker.isActive()) {
+                || BedrockBreaker.isActive()
+                || CrystalAura.isActiveThisTick()
+                || KillAura.currentTarget != null) {
             return;
         }
 
-        if (!ModConfig.triggerBotMultitask && player.isUsingItem()) {
+        if ((ModConfig.moveFixEnabled || !ModConfig.triggerBotMultitask) && player.isUsingItem()) {
             return;
         }
         if (ModConfig.triggerBotOnlyWeapon && !KillAura.isWeapon(player.getMainHandItem())) {
@@ -104,13 +107,26 @@ public final class TriggerBot {
             }
         }
 
-        MultiPlayerGameMode gm = mc.gameMode;
-        gm.attack(player, target);
-        player.swing(InteractionHand.MAIN_HAND, player.getMainHandItem().getAttackAnimation(), false);
-        if (player.connection != null) {
-            player.connection.send(ServerboundPunchPacket.INSTANCE);
-        }
-        ticksSinceAttack = 0;
+        final Entity fTarget = target;
+        PostRotationExecutor.schedule(() -> {
+            Minecraft m = Minecraft.getInstance();
+            LocalPlayer lp = m.player;
+            MultiPlayerGameMode mgm = m.gameMode;
+            if (!ModConfig.triggerBotEnabled || lp == null || mgm == null || !lp.isAlive()
+                    || !fTarget.isAlive() || fTarget.isRemoved()) {
+                return;
+            }
+            if (ModConfig.moveFixEnabled && (PostRotationExecutor.hasBlockActionThisTick() || PostRotationExecutor.hasEntityActionThisTick())) {
+                return;
+            }
+            mgm.attack(lp, fTarget);
+            lp.swing(InteractionHand.MAIN_HAND, lp.getMainHandItem().getAttackAnimation(), false);
+            if (lp.connection != null) {
+                lp.connection.send(ServerboundPunchPacket.INSTANCE);
+            }
+            PostRotationExecutor.markEntityAction();
+            ticksSinceAttack = 0;
+        });
     }
 
     private static boolean isValidTarget(LocalPlayer self, Entity e) {

@@ -19,6 +19,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
+import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 
 import org.lavaelytraunfix.core.RotationManager;
@@ -56,7 +57,8 @@ public final class BedrockBreaker {
 
     private static int waitTicks = 0;
     private static int timeoutTicks = 0;
-    private static float mineProgressPerTick = 0.0F;
+    private static int rotWaitTicks = 0;
+    private static float mineProgress = 0.0F;
     private static int mineTicks = 0;
 
     private BedrockBreaker() {}
@@ -74,6 +76,8 @@ public final class BedrockBreaker {
         origSlot = -1;
         waitTicks = 0;
         timeoutTicks = 0;
+        rotWaitTicks = 0;
+        mineProgress = 0.0F;
         mineTicks = 0;
         RotationManager.clearOwner(ROT_OWNER);
     }
@@ -133,6 +137,7 @@ public final class BedrockBreaker {
         targetPos = target;
         waitTicks = 0;
         timeoutTicks = 0;
+        rotWaitTicks = 0;
         mineTicks = 0;
         phase = Phase.PLACE_PISTON;
         return true;
@@ -159,6 +164,10 @@ public final class BedrockBreaker {
 
         switch (phase) {
             case PLACE_PISTON -> {
+                if (ModConfig.moveFixEnabled && !ensurePreRotatedForMoveFix(player, extDir)) {
+                    return;
+                }
+                rotWaitTicks = 0;
                 placePistonWithFacing(player, gm, extDir);
                 phase = Phase.PLACE_LEVER;
             }
@@ -181,6 +190,9 @@ public final class BedrockBreaker {
             }
 
             case WAIT_EXTEND -> {
+                if (ModConfig.moveFixEnabled) {
+                    requestFacingRotation(player, targetDir);
+                }
                 if (waitTicks > 0) {
                     waitTicks--;
                     return;
@@ -200,14 +212,18 @@ public final class BedrockBreaker {
                 }
 
                 selectSlot(player, gm, pickaxeSlot);
-                mineProgressPerTick = pState.getDestroyProgress(player, level, pistonPos);
-                if (mineProgressPerTick <= 0.0F) {
+                float tickDelta = pState.getDestroyProgress(player, level, pistonPos);
+                if (tickDelta <= 0.0F) {
                     restoreSlot(player, gm);
                     reset();
                     return;
                 }
 
-                if (mineProgressPerTick >= 1.0F) {
+                if (tickDelta >= 1.0F) {
+                    if (ModConfig.moveFixEnabled && !ensurePreRotatedForMoveFix(player, targetDir)) {
+                        return;
+                    }
+                    rotWaitTicks = 0;
                     executeHeadlessSwap(player, gm, true);
                     waitTicks = 3;
                     phase = Phase.CLEANUP;
@@ -216,22 +232,31 @@ public final class BedrockBreaker {
                             ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK, pistonPos, Direction.UP,
                             GrimModules.nextPredictionSequence(level)
                     ));
+                    mineProgress = tickDelta;
                     mineTicks = 1;
                     phase = Phase.MINING_PISTON;
                 }
             }
 
             case MINING_PISTON -> {
+                if (ModConfig.moveFixEnabled) {
+                    requestFacingRotation(player, targetDir);
+                }
                 selectSlot(player, gm, pickaxeSlot);
+                BlockState curPiston = level.getBlockState(pistonPos);
+                mineProgress += curPiston.getDestroyProgress(player, level, pistonPos);
                 mineTicks++;
-                if (mineProgressPerTick * mineTicks >= 1.0F) {
+                if (mineProgress >= 1.0F) {
+                    if (ModConfig.moveFixEnabled && !ensurePreRotatedForMoveFix(player, targetDir)) {
+                        return;
+                    }
+                    rotWaitTicks = 0;
                     executeHeadlessSwap(player, gm, false);
                     waitTicks = 3;
                     phase = Phase.CLEANUP;
-                } else if (mineTicks > 40) {
+                } else if (mineTicks > 50) {
                     player.connection.send(new ServerboundPlayerActionPacket(
-                            ServerboundPlayerActionPacket.Action.ABORT_DESTROY_BLOCK, pistonPos, Direction.UP,
-                            GrimModules.nextPredictionSequence(level)
+                            ServerboundPlayerActionPacket.Action.ABORT_DESTROY_BLOCK, pistonPos, Direction.DOWN, 0
                     ));
                     restoreSlot(player, gm);
                     reset();
@@ -289,13 +314,16 @@ public final class BedrockBreaker {
         player.setYRot(rot[0]);
         player.setXRot(rot[1]);
         try {
-            LavaSpoofState.sendingInternalPacket = true;
-            try {
-                player.connection.send(new ServerboundMovePlayerPacket.Rot(
-                        rot[0], rot[1], player.onGround(), player.horizontalCollision
-                ));
-            } finally {
-                LavaSpoofState.sendingInternalPacket = false;
+            if (!ModConfig.moveFixEnabled) {
+                LavaSpoofState.sendingInternalPacket = true;
+                try {
+                    player.connection.send(new ServerboundMovePlayerPacket.Rot(
+                            rot[0], rot[1], player.onGround(), player.horizontalCollision
+                    ));
+                    RotationManager.onSentRotation(rot[0], rot[1]);
+                } finally {
+                    LavaSpoofState.sendingInternalPacket = false;
+                }
             }
             Direction faceFromTarget = targetDir.getOpposite();
             Vec3 hitVec = faceCenter(targetPos, faceFromTarget);
@@ -305,6 +333,28 @@ public final class BedrockBreaker {
             player.setYRot(prevYaw);
             player.setXRot(prevPitch);
         }
+    }
+
+    private static void requestFacingRotation(LocalPlayer player, Direction facing) {
+        float[] rot = rotationForPistonFacing(facing, player.getYRot());
+        RotationManager.request(ROT_OWNER, RotationManager.PRIO_BEDROCK, rot[0], rot[1], 3, true);
+    }
+
+    /**
+     * Под MoveFix не шлём лишний MovePlayerPacket.Rot (GrimAC TickTimer), а заранее поворачиваем серверный взгляд
+     * на 1 тик раньше и дожидаемся, пока lastSentYaw/Pitch уже ушли на сервер.
+     */
+    private static boolean ensurePreRotatedForMoveFix(LocalPlayer player, Direction facing) {
+        float[] rot = rotationForPistonFacing(facing, player.getYRot());
+        RotationManager.request(ROT_OWNER, RotationManager.PRIO_BEDROCK, rot[0], rot[1], 3, true);
+        boolean pitchOk = Math.abs(RotationManager.getLastSentPitch() - rot[1]) <= 15.0F;
+        boolean yawOk = (facing == Direction.UP || facing == Direction.DOWN)
+                || Math.abs(Mth.wrapDegrees(RotationManager.getLastSentYaw() - rot[0])) <= 18.0F;
+        if (pitchOk && yawOk) {
+            return true;
+        }
+        rotWaitTicks++;
+        return rotWaitTicks > 6;
     }
 
     private static float[] rotationForPistonFacing(Direction facing, float currentYaw) {
@@ -422,6 +472,10 @@ public final class BedrockBreaker {
             ItemStack st = player.getInventory().getItem(i);
             if (st.is(ItemTags.PICKAXES)) {
                 float speed = st.getDestroySpeed(pistonState);
+                int eff = AutoArmor.getEnchantLevel(st, "efficiency");
+                if (eff > 0) {
+                    speed += eff * eff + 1.0F;
+                }
                 if (speed > bestSpeed) {
                     bestSpeed = speed;
                     bestSlot = i;

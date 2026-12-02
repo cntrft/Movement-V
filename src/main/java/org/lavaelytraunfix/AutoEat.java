@@ -3,8 +3,10 @@ package org.lavaelytraunfix;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.BlockHitResult;
 import com.mojang.blaze3d.platform.InputConstants;
 import org.lavaelytraunfix.core.SlotManager;
 import org.lavaelytraunfix.gui.GuiDraw;
@@ -14,6 +16,7 @@ public final class AutoEat {
     private static boolean eatingOffhand = false;
     private static int prevSlot = -1;
     private static int eatingTicks = 0;
+    private static int retryCooldownTicks = 0;
 
     private AutoEat() {}
 
@@ -32,9 +35,11 @@ public final class AutoEat {
         eatingOffhand = false;
         prevSlot = -1;
         eatingTicks = 0;
+        retryCooldownTicks = 0;
     }
 
     public static void tick(LocalPlayer player) {
+        if (retryCooldownTicks > 0) retryCooldownTicks--;
         Minecraft mc = Minecraft.getInstance();
         if (!ModConfig.autoEatEnabled
                 || player == null
@@ -54,7 +59,7 @@ public final class AutoEat {
         boolean lowFood = food <= ModConfig.autoEatHunger;
 
         if (!eating) {
-            if (!lowHp && !lowFood) {
+            if (retryCooldownTicks > 0 || (!lowHp && !lowFood)) {
                 return;
             }
             // Сначала проверяем оффхэнд (отличная связка с AutoTotem Offhand Gapple — не дёргаем хотбар)
@@ -64,7 +69,7 @@ public final class AutoEat {
                 eatingOffhand = true;
                 prevSlot = -1;
                 eatingTicks = 0;
-                mc.options.keyUse.setDown(true);
+                beginEatInput(player, mc, InteractionHand.OFF_HAND);
                 return;
             }
 
@@ -79,7 +84,7 @@ public final class AutoEat {
             eating = true;
             eatingOffhand = false;
             eatingTicks = 0;
-            mc.options.keyUse.setDown(true);
+            beginEatInput(player, mc, InteractionHand.MAIN_HAND);
         } else {
             eatingTicks++;
             ItemStack cur = eatingOffhand ? player.getOffhandItem() : player.getMainHandItem();
@@ -94,11 +99,33 @@ public final class AutoEat {
             boolean stuck = (eatingTicks > 12 && !player.isUsingItem()) || eatingTicks > 90;
 
             if (!edibleNow || stuck || (foodSatisfied && hpSatisfied)) {
+                if (stuck) {
+                    retryCooldownTicks = 12;
+                }
                 stopEating(player, mc);
+            } else if (!player.isUsingItem()) {
+                beginEatInput(player, mc, eatingOffhand ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND);
             } else {
                 mc.options.keyUse.setDown(true);
             }
         }
+    }
+
+    private static void beginEatInput(LocalPlayer player, Minecraft mc, InteractionHand hand) {
+        // Если прицел наведён на сундук/шалкер/верстак — стартуем useItem напрямую, чтобы не открыть контейнер
+        if (mc.hitResult instanceof BlockHitResult bhr
+                && player.level() != null
+                && MovementFeatures.isInteractiveBlock(player.level(), bhr.getBlockPos(), player.level().getBlockState(bhr.getBlockPos()))) {
+            if (mc.gameMode != null) {
+                LavaSpoofState.sendingInternalUseItem = true;
+                try {
+                    mc.gameMode.useItem(player, hand);
+                } finally {
+                    LavaSpoofState.sendingInternalUseItem = false;
+                }
+            }
+        }
+        mc.options.keyUse.setDown(true);
     }
 
     private static void stopEating(LocalPlayer player, Minecraft mc) {

@@ -41,6 +41,7 @@ public final class HoleSnap {
     public static void tick(LocalPlayer player) {
         Minecraft mc = Minecraft.getInstance();
         if (!ModConfig.holeSnapEnabled
+                || ModConfig.antiMovedWronglyEnabled
                 || player == null
                 || mc.level == null
                 || !player.isAlive()
@@ -130,7 +131,13 @@ public final class HoleSnap {
     }
 
     public static boolean isSafeHole(Level level, BlockPos pos) {
-        if (!level.getBlockState(pos).isAir() || !level.getBlockState(pos.above()).isAir()) {
+        BlockState stFeet = level.getBlockState(pos);
+        BlockState stHead = level.getBlockState(pos.above());
+        boolean feetOpen = (stFeet.isAir() || stFeet.getCollisionShape(level, pos).isEmpty())
+                && level.getFluidState(pos).isEmpty();
+        boolean headOpen = (stHead.isAir() || stHead.getCollisionShape(level, pos.above()).isEmpty())
+                && level.getFluidState(pos.above()).isEmpty();
+        if (!feetOpen || !headOpen) {
             return false;
         }
         if (!isBlastProof(level.getBlockState(pos.below()))) {

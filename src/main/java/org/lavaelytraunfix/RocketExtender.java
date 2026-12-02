@@ -32,10 +32,10 @@ public final class RocketExtender {
 
     private static volatile int trackedRocketId = -1;
     private static volatile boolean serverRemovalReceived = false;
-    private static Vec3 launchPosition = null;
-    private static BlockPos rangeAnchor = null;
-    private static boolean needsRangeAnchor = false;
-    private static long extensionStartMs = 0L;
+    private static volatile Vec3 launchPosition = null;
+    private static volatile BlockPos rangeAnchor = null;
+    private static volatile boolean needsRangeAnchor = false;
+    private static volatile long extensionStartMs = 0L;
 
     private RocketExtender() {}
 
@@ -204,14 +204,9 @@ public final class RocketExtender {
 
         Minecraft mc = Minecraft.getInstance();
         if (mc != null && mc.level instanceof ClientLevel level && prevId != -1) {
-            List<Integer> toRemove = new ArrayList<>();
-            for (Entity e : level.entitiesForRendering()) {
-                if (e instanceof FireworkRocketEntity) {
-                    toRemove.add(e.getId());
-                }
-            }
-            for (int id : toRemove) {
-                level.removeEntity(id, Entity.RemovalReason.KILLED);
+            Entity tracked = level.getEntity(prevId);
+            if (tracked instanceof FireworkRocketEntity) {
+                level.removeEntity(prevId, Entity.RemovalReason.KILLED);
             }
         }
 

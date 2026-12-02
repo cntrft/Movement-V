@@ -1753,7 +1753,7 @@ public class ConfigScreen extends Screen {
         wh.slider("Угол броска", 55, 90, () -> ModConfig.windHopPitch, v -> ModConfig.windHopPitch = v,
                 v -> "Угол: " + v + "°", "Угол наклона камеры для горизонтального рывка.");
 
-        ModuleEntry hs = c.add("holesnap", "HoleSnap", "Быстрый затяг в ближайшую безопасную холку 1×1 (Open-Zio / .holesnap).", () -> false,
+        ModuleEntry hs = c.add("holesnap", "HoleSnap", "Быстрый затяг в ближайшую безопасную холку 1×1 (Open-Zio / .holesnap).", ConfigScreen::isRiskyBlocked,
                 () -> ModConfig.holeSnapEnabled, HoleSnap::toggle);
         hs.slider("Радиус", 2, 8, () -> ModConfig.holeSnapRange, v -> ModConfig.holeSnapRange = v,
                 v -> "Радиус: " + v + " бл.", "Максимальная дистанция поиска безопасной холки.");

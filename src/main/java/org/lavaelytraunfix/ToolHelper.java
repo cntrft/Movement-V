@@ -82,8 +82,11 @@ public final class ToolHelper {
         BlockState state = player.level().getBlockState(pos);
         if (state.isAir()) return false;
 
-        // 1. AutoTool: подбираем лучший здоровый инструмент
-        if (ModConfig.autoToolEnabled && !SlotManager.isLocked() && !AutoEat.isEatingNow()) {
+        // 1. AutoTool: подбираем лучший здоровый инструмент (уступаем пакетному SpeedMine с AutoSwap)
+        if (ModConfig.autoToolEnabled
+                && !(SpeedMine.isPacketMode() && ModConfig.speedMineAutoSwap)
+                && !SlotManager.isLocked()
+                && !AutoEat.isEatingNow()) {
             int best = findBestToolSlot(player, state);
             int cur = player.getInventory().getSelectedSlot();
             if (best != -1 && best != cur) {

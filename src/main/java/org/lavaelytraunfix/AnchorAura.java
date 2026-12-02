@@ -7,6 +7,9 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.tags.ItemTags;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.SwingAnimation;
 import net.minecraft.world.level.Level;
@@ -21,7 +24,9 @@ import org.lavaelytraunfix.core.SetbackTracker;
 import org.lavaelytraunfix.core.SlotManager;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * AnchorAura 4.7.1:
@@ -83,8 +88,8 @@ public final class AnchorAura {
 
         int anchorSlot = findSlot(player, Items.RESPAWN_ANCHOR);
         int glowSlot = findSlot(player, Items.GLOWSTONE);
-        int detonateSlot = findNonGlowstoneSlot(player);
-        if (glowSlot == -1 || detonateSlot == -1) {
+        int detonateSlot = findSafeDetonateSlot(player);
+        if (detonateSlot == -1) {
             return;
         }
 
@@ -109,6 +114,8 @@ public final class AnchorAura {
         Player bestTarget = null;
         double bestScore = -1.0;
 
+        Map<BlockPos, Double> selfDmgCache = new HashMap<>();
+
         for (Player target : enemies) {
             BlockPos center = target.blockPosition();
             for (int dx = -3; dx <= 3; dx++) {
@@ -122,12 +129,17 @@ public final class AnchorAura {
                         BlockHitResult candidateHit;
 
                         if (!isAnchor) {
-                            if (anchorSlot == -1 || !st.canBeReplaced() || Surround.hasBlockingEntity(level, bp)) {
+                            if (anchorSlot == -1 || glowSlot == -1 || !st.canBeReplaced() || Surround.hasBlockingEntity(level, bp)) {
                                 continue;
                             }
                             candidateHit = findAnchorSupportHit(player, level, eye, bp, range);
                             if (candidateHit == null) continue;
                         } else {
+                            int curCharges = st.hasProperty(BlockStateProperties.RESPAWN_ANCHOR_CHARGES)
+                                    ? st.getValue(BlockStateProperties.RESPAWN_ANCHOR_CHARGES) : 0;
+                            if (curCharges == 0 && glowSlot == -1) {
+                                continue;
+                            }
                             Direction face = pickAnchorFace(player, eye, bp);
                             if (face == null) continue;
                             Vec3 hitVec = Vec3.atCenterOf(bp).add(face.getStepX() * 0.5, face.getStepY() * 0.5, face.getStepZ() * 0.5);
@@ -136,13 +148,19 @@ public final class AnchorAura {
                         }
 
                         Vec3 boomPos = Vec3.atCenterOf(bp);
-                        // Якорь имеет силу взрыва 5.0 (против 6.0 у кристалла -> ~0.85x), с прогнозом своей скорости!
-                        double selfDmg = CrystalAura.calcSelfCrystalDamage(level, boomPos, player) * 0.85;
-                        if (selfDmg > maxSelf || (ModConfig.crystalNoSelfPop && selfDmg >= selfHp - 1.5)) {
-                            continue;
-                        }
-                        if (ModConfig.anchorNoFriendPop && CrystalAura.wouldHarmFriend(level, player, boomPos, 0.85)) {
-                            continue;
+                        // Кэшируем selfDmg / NoFriendPop на позицию, чтобы не пересчитывать для каждого врага
+                        Double cachedSelf = selfDmgCache.get(bp);
+                        double selfDmg;
+                        if (cachedSelf != null) {
+                            if (cachedSelf < 0.0) continue;
+                            selfDmg = cachedSelf;
+                        } else {
+                            selfDmg = CrystalAura.calcSelfCrystalDamage(level, boomPos, player) * 0.85;
+                            boolean unsafe = selfDmg > maxSelf
+                                    || (ModConfig.crystalNoSelfPop && selfDmg >= selfHp - 1.5)
+                                    || (ModConfig.anchorNoFriendPop && CrystalAura.wouldHarmFriend(level, player, boomPos, 0.85));
+                            selfDmgCache.put(bp.immutable(), unsafe ? -1.0 : selfDmg);
+                            if (unsafe) continue;
                         }
 
                         double enemyDmg = CrystalAura.calcCrystalDamage(level, boomPos, target, true) * 0.85;
@@ -180,6 +198,7 @@ public final class AnchorAura {
         int charges = st.hasProperty(BlockStateProperties.RESPAWN_ANCHOR_CHARGES)
                 ? st.getValue(BlockStateProperties.RESPAWN_ANCHOR_CHARGES) : 0;
         int useSlot = (charges == 0) ? glowSlot : detonateSlot;
+        if (useSlot == -1) return;
         executeWithOptionalRotation(player, gm, bestHit, useSlot, range);
     }
 
@@ -244,6 +263,7 @@ public final class AnchorAura {
             LocalPlayer lp = m.player;
             MultiPlayerGameMode mgm = m.gameMode;
             if (!ModConfig.anchorAuraEnabled || lp == null || mgm == null || !lp.isAlive()) return;
+            if (ModConfig.moveFixEnabled && (PostRotationExecutor.hasEntityActionThisTick() || PostRotationExecutor.hasBlockActionThisTick())) return;
             Vec3 postEye = lp.getEyePosition();
             if (postEye.distanceTo(hit.getLocation()) > range + 0.08) return;
             if (ModConfig.anchorRotate
@@ -254,6 +274,7 @@ public final class AnchorAura {
                 try {
                     mgm.useItemOn(lp, InteractionHand.MAIN_HAND, hit);
                     lp.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, false);
+                    PostRotationExecutor.markBlockAction();
                     actionDelay = ModConfig.clamp(ModConfig.anchorDelayTicks, 0, 8);
                 } finally {
                     SlotManager.release(lp);
@@ -286,13 +307,33 @@ public final class AnchorAura {
         return -1;
     }
 
-    private static int findNonGlowstoneSlot(LocalPlayer player) {
+    private static int findSafeDetonateSlot(LocalPlayer player) {
         int cur = player.getInventory().getSelectedSlot();
+        if (isSafeDetonateItem(player.getInventory().getItem(cur))) return cur;
+        for (int i = 0; i < 9; i++) {
+            if (isSafeDetonateItem(player.getInventory().getItem(i))) return i;
+        }
         if (!player.getInventory().getItem(cur).is(Items.GLOWSTONE)) return cur;
         for (int i = 0; i < 9; i++) {
             if (!player.getInventory().getItem(i).is(Items.GLOWSTONE)) return i;
         }
         return -1;
+    }
+
+    private static boolean isSafeDetonateItem(ItemStack st) {
+        if (st == null || st.isEmpty()) return true;
+        if (st.is(Items.GLOWSTONE) || st.is(Items.RESPAWN_ANCHOR)) return false;
+        if (st.is(ItemTags.SWORDS) || st.is(ItemTags.PICKAXES) || st.is(ItemTags.AXES) || st.is(Items.TOTEM_OF_UNDYING)) {
+            return true;
+        }
+        return !(st.getItem() instanceof BlockItem)
+                && !st.is(Items.ENDER_PEARL)
+                && !st.is(Items.END_CRYSTAL)
+                && !st.is(Items.WIND_CHARGE)
+                && !st.is(Items.FIREWORK_ROCKET)
+                && !st.is(Items.EXPERIENCE_BOTTLE)
+                && !st.is(Items.SPLASH_POTION)
+                && !st.is(Items.LINGERING_POTION);
     }
 
     private static List<Player> findEnemies(LocalPlayer self, double maxRange) {

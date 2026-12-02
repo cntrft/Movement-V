@@ -13,6 +13,7 @@ import net.minecraft.world.level.Level;
 
 import org.lavaelytraunfix.core.BindManager;
 import org.lavaelytraunfix.core.TickManager;
+import org.lavaelytraunfix.gui.GuiDraw;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
@@ -26,10 +27,7 @@ public final class HudRenderer {
     private static boolean registered = false;
     private static volatile long lastNativeRenderNs = 0L;
 
-    private static boolean gfxLookupDone = false;
-    private static Method fillMethod = null;
-    private static Method textMethod = null;
-    private static int textMode = 0; // 1=(Font,String,i,i,i,b), 2=(Font,Comp,i,i,i,b), 3=(Font,String,i,i,i), 4=(Font,Comp,i,i,i)
+
 
     private HudRenderer() {}
 
@@ -143,10 +141,7 @@ public final class HudRenderer {
             return;
         }
 
-        resolveGraphicsMethods(graphics.getClass());
-        if (textMethod == null) {
-            return;
-        }
+        GuiDraw.ensureGraphics(graphics);
 
         Font font = mc.font;
         List<String> lines = buildHudLines(player);
@@ -163,19 +158,14 @@ public final class HudRenderer {
             int boxW = maxW + pad * 2 + 2;
             int boxH = lines.size() * lineH + pad * 2 - 1;
 
-            try {
-                if (fillMethod != null) {
-                    fillMethod.invoke(graphics, x, y, x + boxW, y + boxH, 0x88000000);
-                    fillMethod.invoke(graphics, x, y, x + 2, y + boxH, ModConfig.getGuiAccentArgb());
-                }
-                int ty = y + pad;
-                for (String line : lines) {
-                    drawLine(graphics, font, line, x + pad + 2, ty);
-                    ty += lineH;
-                }
-                lastNativeRenderNs = System.nanoTime();
-            } catch (Throwable ignored) {
+            GuiDraw.fill(graphics, x, y, x + boxW, y + boxH, 0x88000000);
+            GuiDraw.fill(graphics, x, y, x + 2, y + boxH, ModConfig.getGuiAccentArgb());
+            int ty = y + pad;
+            for (String line : lines) {
+                GuiDraw.text(graphics, font, line, x + pad + 2, ty, 0xFFFFFFFF);
+                ty += lineH;
             }
+            lastNativeRenderNs = System.nanoTime();
         }
 
         if (ModConfig.arrayListEnabled) {
@@ -389,21 +379,16 @@ public final class HudRenderer {
         int y = 6;
         int lineH = 11;
         int maxShown = Math.min(active.size(), 24);
-        try {
-            for (int i = 0; i < maxShown; i++) {
-                String name = active.get(i);
-                int w = font.width(name);
-                int x = screenW - w - 9;
-                if (fillMethod != null) {
-                    fillMethod.invoke(graphics, x - 3, y - 1, screenW - 4, y + lineH - 1, 0x99161520);
-                    fillMethod.invoke(graphics, screenW - 4, y - 1, screenW - 2, y + lineH - 1, accent);
-                }
-                drawLine(graphics, font, name, x, y + 1);
-                y += lineH;
-            }
-            lastNativeRenderNs = System.nanoTime();
-        } catch (Throwable ignored) {
+        for (int i = 0; i < maxShown; i++) {
+            String name = active.get(i);
+            int w = font.width(name);
+            int x = screenW - w - 9;
+            GuiDraw.fill(graphics, x - 3, y - 1, screenW - 4, y + lineH - 1, 0x99161520);
+            GuiDraw.fill(graphics, screenW - 4, y - 1, screenW - 2, y + lineH - 1, accent);
+            GuiDraw.text(graphics, font, name, x, y + 1, 0xFFFFFFFF);
+            y += lineH;
         }
+        lastNativeRenderNs = System.nanoTime();
     }
 
     private static String getArrayListSuffix(String id) {
@@ -447,90 +432,5 @@ public final class HudRenderer {
         };
     }
 
-    private static void drawLine(Object graphics, Font font, String text, int x, int y) throws Exception {
-        switch (textMode) {
-            case 1 -> textMethod.invoke(graphics, font, text, x, y, 0xFFFFFFFF, true);
-            case 2 -> textMethod.invoke(graphics, font, Component.literal(text), x, y, 0xFFFFFFFF, true);
-            case 3 -> textMethod.invoke(graphics, font, text, x, y, 0xFFFFFFFF);
-            case 4 -> textMethod.invoke(graphics, font, Component.literal(text), x, y, 0xFFFFFFFF);
-            default -> {}
-        }
-    }
 
-    private static void resolveGraphicsMethods(Class<?> cls) {
-        if (gfxLookupDone) {
-            return;
-        }
-        gfxLookupDone = true;
-
-        // 1. Метод fill(int, int, int, int, int)
-        for (Method m : cls.getMethods()) {
-            Class<?>[] p = m.getParameterTypes();
-            if (m.getName().equals("fill")
-                    && p.length == 5
-                    && p[0] == int.class && p[1] == int.class && p[2] == int.class
-                    && p[3] == int.class && p[4] == int.class) {
-                fillMethod = m;
-                break;
-            }
-        }
-
-        // 2. Метод отрисовки текста (text в 26.x или drawString в более ранних версиях)
-        String[] preferredNames = {"text", "drawString"};
-        for (String name : preferredNames) {
-            if (matchTextMethod(cls, name, true)) return;
-        }
-        for (String name : preferredNames) {
-            if (matchTextMethod(cls, name, false)) return;
-        }
-        // Резервный поиск по сигнатуре (исключая centered/wrapped)
-        for (Method m : cls.getMethods()) {
-            String low = m.getName().toLowerCase(Locale.ROOT);
-            if (low.contains("center") || low.contains("wrap")) continue;
-            if (checkTextSignature(m, true)) return;
-        }
-    }
-
-    private static boolean matchTextMethod(Class<?> cls, String name, boolean withShadow) {
-        for (Method m : cls.getMethods()) {
-            if (m.getName().equals(name) && checkTextSignature(m, withShadow)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean checkTextSignature(Method m, boolean withShadow) {
-        Class<?>[] p = m.getParameterTypes();
-        if (withShadow && p.length == 6
-                && p[0] == Font.class
-                && p[2] == int.class && p[3] == int.class && p[4] == int.class
-                && p[5] == boolean.class) {
-            if (p[1] == String.class) {
-                textMethod = m;
-                textMode = 1;
-                return true;
-            }
-            if (p[1] == Component.class) {
-                textMethod = m;
-                textMode = 2;
-                return true;
-            }
-        }
-        if (!withShadow && p.length == 5
-                && p[0] == Font.class
-                && p[2] == int.class && p[3] == int.class && p[4] == int.class) {
-            if (p[1] == String.class) {
-                textMethod = m;
-                textMode = 3;
-                return true;
-            }
-            if (p[1] == Component.class) {
-                textMethod = m;
-                textMode = 4;
-                return true;
-            }
-        }
-        return false;
-    }
 }

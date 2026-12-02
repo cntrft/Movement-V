@@ -127,6 +127,7 @@ public final class MovementFeatures {
         Replenish.reset();
         AutoXP.reset();
         ToolHelper.reset();
+        ElytraRecast.reset();
         ElytraReplace.reset();
         GuiDraw.resetMouseState();
     }
@@ -410,7 +411,7 @@ public final class MovementFeatures {
         return level.noCollision(player, baseBox.move(target.x - start.x, target.y - start.y, target.z - start.z));
     }
 
-    private static boolean isInteractiveBlock(Level level, BlockPos pos, BlockState state) {
+    public static boolean isInteractiveBlock(Level level, BlockPos pos, BlockState state) {
         if (state.isAir()) {
             return false;
         }
@@ -451,7 +452,10 @@ public final class MovementFeatures {
         Screen screen = mc.gui != null ? mc.gui.screen() : null;
 
         // Пре-тиковая синергия ДО KeyboardInput.tick(), jumpFromGround() и travel():
-        // убирает 1-тиковый рассинхрон между поворотами аур/строительства и MoveFix под GrimAC.
+        // убирает 1-тиковый рассинхрон между поворотами аур/строительства/NoSlow/WindHop/Clutch и MoveFix под GrimAC.
+        PostRotationExecutor.beginTick();
+        SlotManager.tickDeferredRestore(player);
+        ElytraRecast.onTickStart(player);
         InventoryActionManager.beginTick();
         if (player != null && player.isAlive() && mc.level != null) {
             NamiModules.tick(player);
@@ -463,6 +467,10 @@ public final class MovementFeatures {
             ToolHelper.tick(player);
             InventoryActionManager.tickResync(player);
             GhostBlockFixer.tick(player);
+
+            GrimModules.tickPreTravel(player);
+            AutoWindCharge.tick(player);
+            UtilityModules.tickPreTravel(player);
 
             BedrockBreaker.tick(player);
             Blocker.tick(player);
@@ -569,7 +577,6 @@ public final class MovementFeatures {
         // Пост-вводные модули (зависящие от обновлённого player.input) + доприменение поздних ротаций
         SpearKill.tick(player);
         AutoBowRelease.tick(player);
-        AutoWindCharge.tick(player);
         HoleSnap.tick(player);
         RocketExtender.tick(player);
         KeepSprint.onPostTick(player);
@@ -623,6 +630,8 @@ public final class MovementFeatures {
             smoothStepTargetY = Double.NaN;
         }
 
+        ElytraRecast.tickPendingDeploy(player);
+        ElytraRecast.onTickEnd(player);
         handleMiniHud(player);
         wasOnGroundLastTick = player.onGround();
     }
@@ -633,10 +642,46 @@ public final class MovementFeatures {
             return false;
         }
 
+        boolean hasPearl = player.getMainHandItem().is(Items.ENDER_PEARL)
+                || player.getOffhandItem().is(Items.ENDER_PEARL);
+        if (!hasPearl) {
+            for (int i = 0; i < 36; i++) {
+                if (player.getInventory().getItem(i).is(Items.ENDER_PEARL)) {
+                    hasPearl = true;
+                    break;
+                }
+            }
+        }
+        if (!hasPearl) {
+            return false;
+        }
+
         float prevYaw = player.getYRot();
         float prevPitch = player.getXRot();
         float targetYaw = detectWallYaw(player, prevYaw);
         float targetPitch = 81.5F;
+
+        if (ModConfig.moveFixEnabled) {
+            RotationManager.request("PearlPhase", RotationManager.PRIO_PEARL_PHASE, targetYaw, targetPitch, 2, false);
+            PostRotationExecutor.schedulePriority(() -> {
+                Minecraft m = Minecraft.getInstance();
+                LocalPlayer lp = m.player;
+                if (lp == null || m.gameMode == null || !lp.isAlive()) return;
+                float py = lp.getYRot();
+                float pp = lp.getXRot();
+                LavaSpoofState.skipPearlBomb = true;
+                try {
+                    lp.setYRot(RotationManager.getEffectiveYaw());
+                    lp.setXRot(RotationManager.getEffectivePitch());
+                    useItemFromAnywhere(lp, m, st -> st.is(Items.ENDER_PEARL));
+                } finally {
+                    LavaSpoofState.skipPearlBomb = false;
+                    lp.setYRot(py);
+                    lp.setXRot(pp);
+                }
+            });
+            return true;
+        }
 
         player.setYRot(targetYaw);
         player.setXRot(targetPitch);
@@ -644,12 +689,13 @@ public final class MovementFeatures {
         boolean thrown;
         LavaSpoofState.skipPearlBomb = true;
         try {
-            if (!ModConfig.moveFixEnabled) {
+            if (player.connection != null) {
                 LavaSpoofState.sendingInternalPacket = true;
                 try {
                     player.connection.send(new ServerboundMovePlayerPacket.Rot(
                             targetYaw, targetPitch, player.onGround(), player.horizontalCollision
                     ));
+                    RotationManager.onSentRotation(targetYaw, targetPitch);
                 } finally {
                     LavaSpoofState.sendingInternalPacket = false;
                 }
@@ -1382,11 +1428,14 @@ public final class MovementFeatures {
     }
 
     public static void sendStartGlide(LocalPlayer player) {
-        if (!ModConfig.moveFixEnabled) {
-            player.connection.send(new ServerboundMovePlayerPacket.Pos(
-                    player.getX(), player.getY(), player.getZ(), false, false
-            ));
+        if (ModConfig.moveFixEnabled) {
+            // GrimAC 2.3.75 ElytraB/C/F: корректный импульс jump=false -> jump=true + START_FALL_FLYING
+            ElytraRecast.requestSafeDeploy(player);
+            return;
         }
+        player.connection.send(new ServerboundMovePlayerPacket.Pos(
+                player.getX(), player.getY(), player.getZ(), false, false
+        ));
         player.connection.send(new ServerboundPlayerCommandPacket(
                 player,
                 ServerboundPlayerCommandPacket.Action.START_FALL_FLYING

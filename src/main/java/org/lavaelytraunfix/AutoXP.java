@@ -115,7 +115,7 @@ public final class AutoXP {
                 if (!ModConfig.autoXpEnabled || lp == null || mgm == null || !lp.isAlive()) {
                     return;
                 }
-                if (ModConfig.moveFixEnabled && Math.abs(RotationManager.getLastSentPitch() - 90.0F) > 12.0F) {
+                if (ModConfig.moveFixEnabled && Math.abs(RotationManager.getEffectivePitch() - 90.0F) > 12.0F) {
                     return;
                 }
                 throwBottles(lp, mgm, hand, slot);
@@ -137,8 +137,8 @@ public final class AutoXP {
             float prevPitch = player.getXRot();
             boolean applyRot = ModConfig.autoXpRotate;
             if (applyRot) {
-                player.setYRot(RotationManager.getLastSentYaw());
-                player.setXRot(RotationManager.getLastSentPitch());
+                player.setYRot(RotationManager.getEffectiveYaw());
+                player.setXRot(RotationManager.getEffectivePitch());
             }
             try {
                 for (int i = 0; i < count; i++) {
@@ -185,6 +185,11 @@ public final class AutoXP {
         if (!off.isEmpty() && off.isDamageableItem() && AutoArmor.getEnchantLevel(off, "mending") > 0) {
             hasRepairable = true;
             if (off.getDamageValue() > 0) return false;
+        }
+        ItemStack main = player.getMainHandItem();
+        if (!main.isEmpty() && main.isDamageableItem() && AutoArmor.getEnchantLevel(main, "mending") > 0) {
+            hasRepairable = true;
+            if (main.getDamageValue() > 0) return false;
         }
         return hasRepairable;
     }

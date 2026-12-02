@@ -143,7 +143,7 @@ public final class SpearKill {
         Vec3 dir = delta.lengthSqr() > 1.0e-4 ? delta.normalize() : player.getLookAngle().normalize();
 
         Vec3 movement = dir.scale(velocity);
-        Vec3 reverse = movement.scale(-1.0);
+        Vec3 reverse = new Vec3(-movement.x, -movement.y + (player.onGround() ? 0.0 : 0.04), -movement.z);
 
         for (int i = 0; i < ticks; i++) {
             ATTACK_MOVEMENTS.addLast(movement);

@@ -59,6 +59,7 @@ public final class UtilityModules {
 
     // ChorusControl state (thread-safe: Netty <-> Main)
     private static volatile boolean chorusPending = false;
+    private static volatile long chorusPendingSinceMs = 0L;
     private static volatile boolean chorusHolding = false;
     private static volatile boolean chorusReplaying = false;
     private static volatile ClientboundPlayerPositionPacket heldChorusTeleport = null;
@@ -95,11 +96,27 @@ public final class UtilityModules {
         return ModConfig.chorusControlEnabled && chorusHolding;
     }
 
+    public static boolean isChorusActiveOrPending() {
+        return ModConfig.chorusControlEnabled && (chorusHolding || chorusPending);
+    }
+
+    /**
+     * Пре-тиковая фаза (в onAiStepHead ДО travel() и RotationManager.tick()):
+     * Clutch вовремя задаёт поворот 90° под MoveFix, а AvoidVoid останавливает игрока ДО шага в пустоту.
+     */
+    public static void tickPreTravel(LocalPlayer player) {
+        if (clutchCooldown > 0) clutchCooldown--;
+        if (waterPickupTicks > 0) waterPickupTicks--;
+        Minecraft mc = Minecraft.getInstance();
+        if (player == null || !player.isAlive() || mc == null || mc.level == null) {
+            return;
+        }
+        tickClutch(player, mc);
+        tickAvoidVoid(player, mc);
+    }
 
     public static void tick(LocalPlayer player) {
         Minecraft mc = Minecraft.getInstance();
-        if (clutchCooldown > 0) clutchCooldown--;
-        if (waterPickupTicks > 0) waterPickupTicks--;
 
         // Запоминаем текущий сервер для AutoReconnect (парсим IP только при смене)
         if (mc != null && mc.getCurrentServer() != null) {
@@ -128,9 +145,7 @@ public final class UtilityModules {
         }
 
         BetterTooltips.tick(player);
-        tickClutch(player, mc);
         tickChorusControl(player);
-        tickAvoidVoid(player, mc);
         tickAntiAfk(player, mc);
     }
 
@@ -227,7 +242,7 @@ public final class UtilityModules {
                         if (SlotManager.acquireSilent(lp, CLUTCH_OWNER, fBucketSlot)) {
                             float prevPitch = lp.getXRot();
                             try {
-                                lp.setXRot(90.0F);
+                                lp.setXRot(RotationManager.getEffectivePitch());
                                 LavaSpoofState.sendingInternalUseItem = true;
                                 try {
                                     gm.useItem(lp, InteractionHand.MAIN_HAND);
@@ -295,12 +310,16 @@ public final class UtilityModules {
             if (!ModConfig.clutchEnabled || lp == null || gm == null || !lp.isAlive() || lp.isInWater()) {
                 return;
             }
+            float sentPitch = RotationManager.getEffectivePitch();
+            if (Math.abs(sentPitch - 90.0F) > 18.0F && distToFloor > 2.2) {
+                return;
+            }
             if (!SlotManager.acquireSilent(lp, CLUTCH_OWNER, fSlot)) {
                 return;
             }
             float prevPitch = lp.getXRot();
             try {
-                lp.setXRot(90.0F);
+                lp.setXRot(sentPitch);
                 if (fIsWater) {
                     LavaSpoofState.sendingInternalUseItem = true;
                     try {
@@ -328,6 +347,7 @@ public final class UtilityModules {
     public static void onFinishUsingItem(ItemStack stack) {
         if (ModConfig.chorusControlEnabled && stack != null && stack.is(Items.CHORUS_FRUIT)) {
             chorusPending = true;
+            chorusPendingSinceMs = System.currentTimeMillis();
         }
     }
 
@@ -341,9 +361,14 @@ public final class UtilityModules {
             releaseChorus(false);
             return false;
         }
+        if (chorusPending && (System.currentTimeMillis() - chorusPendingSinceMs) > 3000L) {
+            chorusPending = false;
+            chorusPendingSinceMs = 0L;
+        }
         if (packet instanceof ClientboundPlayerPositionPacket posPkt) {
             if (chorusPending) {
                 chorusPending = false;
+                chorusPendingSinceMs = 0L;
                 chorusHolding = true;
                 heldChorusTeleport = posPkt;
                 Minecraft mc = Minecraft.getInstance();
@@ -372,7 +397,12 @@ public final class UtilityModules {
         if (!ModConfig.chorusControlEnabled) {
             if (chorusHolding || heldChorusTeleport != null) releaseChorus(true);
             chorusPending = false;
+            chorusPendingSinceMs = 0L;
             return;
+        }
+        if (chorusPending && (System.currentTimeMillis() - chorusPendingSinceMs) > 3000L) {
+            chorusPending = false;
+            chorusPendingSinceMs = 0L;
         }
         if (chorusHolding && player.isShiftKeyDown()) {
             releaseChorus(true);
@@ -381,6 +411,7 @@ public final class UtilityModules {
 
     public static void releaseChorus(boolean applyTeleport) {
         chorusPending = false;
+        chorusPendingSinceMs = 0L;
         chorusHolding = false;
         ClientboundPlayerPositionPacket pkt = heldChorusTeleport;
         heldChorusTeleport = null;

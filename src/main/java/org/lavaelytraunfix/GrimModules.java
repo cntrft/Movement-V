@@ -44,6 +44,7 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.lavaelytraunfix.core.IncomingPacketQueue;
 import org.lavaelytraunfix.core.InventoryActionManager;
+import org.lavaelytraunfix.core.PostRotationExecutor;
 import org.lavaelytraunfix.core.RotationManager;
 import org.lavaelytraunfix.core.SetbackTracker;
 import org.lavaelytraunfix.core.SlotManager;
@@ -82,7 +83,8 @@ public final class GrimModules {
     private static volatile boolean vel2371WaitForUpdate = false;
     private static volatile boolean vel2371WaitForPing = false;
     private static volatile boolean vel2371ShouldSkip = false;
-    private static int vel2371FreezeTicks = 0;
+    private static volatile int vel2371FreezeTicks = 0;
+    private static volatile boolean vel2371SentRotThisTick = false;
     private static volatile BlockPos vel2371LastHitPos = null;
     private static final int VEL2371_MAX_FREEZE = 6;
 
@@ -124,15 +126,31 @@ public final class GrimModules {
         vel2371WaitForPing = false;
         vel2371ShouldSkip = false;
         vel2371FreezeTicks = 0;
+        vel2371SentRotThisTick = false;
         vel2371LastHitPos = null;
         if (flushIncoming) {
             IncomingPacketQueue.flushAllOnMainThread();
         }
     }
 
+    /**
+     * Пре-тиковая фаза (вызывается в onAiStepHead ДО KeyboardInput/SprintController/travel/RotationManager.tick):
+     * синхронизирует NoSlow с moveRelative и SprintController, а GrimScaffold — с MoveFix.
+     */
+    public static void tickPreTravel(LocalPlayer player) {
+        if (scaffoldCooldown > 0) scaffoldCooldown--;
+        if (player == null || !player.isAlive()) {
+            noSlowDutyTick = 0;
+            noSlowAllowThisTick = false;
+            RotationManager.clearOwner(SCAFFOLD_OWNER);
+            return;
+        }
+        tickGrimNoSlow(player);
+        tickGrimScaffold(player);
+    }
+
     public static void tick(LocalPlayer player) {
         if (airPlaceCooldown > 0) airPlaceCooldown--;
-        if (scaffoldCooldown > 0) scaffoldCooldown--;
         if (jumpResetTicks < 100) jumpResetTicks++;
 
         if (player == null || !player.isAlive()) {
@@ -140,10 +158,8 @@ public final class GrimModules {
             return;
         }
 
-        tickGrimNoSlow(player);
         tickGrimVelocity(player);
         tickGrimNoFall(player);
-        tickGrimScaffold(player);
         tickVisualRange(player);
     }
 
@@ -158,17 +174,22 @@ public final class GrimModules {
         if (player == null || !player.isAlive()) {
             return false;
         }
+        int serverSlot = packet.slot();
         int clientSlot = player.getInventory().getSelectedSlot();
-        if (packet.slot() == clientSlot) {
+        if (serverSlot < 0 || serverSlot > 8 || serverSlot == clientSlot) {
             return false;
         }
+        final int fServerSlot = serverSlot;
         Runnable resync = () -> {
             Minecraft m = Minecraft.getInstance();
             LocalPlayer lp = m != null ? m.player : null;
-            if (lp == null || lp.connection == null || !lp.isAlive()) return;
+            if (lp == null || lp.connection == null || !lp.isAlive() || SlotManager.isLocked()) return;
             int slot = lp.getInventory().getSelectedSlot();
+            if (slot < 0 || slot > 8 || slot == fServerSlot) return;
+            // GrimAC 2.3.75 BadPacketsA: подтверждаем serverSlot и возвращаем clientSlot без дубликата lastSlot
             LavaSpoofState.sendingInternalPacket = true;
             try {
+                lp.connection.send(new ServerboundSetCarriedItemPacket(fServerSlot));
                 lp.connection.send(new ServerboundSetCarriedItemPacket(slot));
             } finally {
                 LavaSpoofState.sendingInternalPacket = false;
@@ -194,46 +215,25 @@ public final class GrimModules {
         int mode = ModConfig.clamp(ModConfig.noSlowMode, 0, 4);
         if (mode == 0) {
             noSlowAllowThisTick = true;
-            return;
-        }
-
-        if (player.isUsingItem() && !player.isFallFlying()) {
-            if (mode == 1) {
-                // Grim 2.3.71 (LiquidBounce NoSlowSharedGrim2371):
-                noSlowAllowThisTick = noSlowDutyTick < 2;
-                if (noSlowAllowThisTick && player.connection != null) {
-                    int seq = nextPredictionSequence(player.level());
-                    LavaSpoofState.sendingInternalPacket = true;
-                    try {
-                        player.connection.send(new ServerboundUseItemPacket(
-                                player.getUsedItemHand(),
-                                seq,
-                                RotationManager.getLastSentYaw(),
-                                RotationManager.getLastSentPitch()
-                        ));
-                    } finally {
-                        LavaSpoofState.sendingInternalPacket = false;
-                    }
-                }
-                noSlowDutyTick = (noSlowDutyTick >= 2) ? 0 : (noSlowDutyTick + 1);
-            } else if (mode == 2) {
-                // DutyCycle (BepHax): 2 тика без замедления, 1 тик с ванильным замедлением
-                noSlowAllowThisTick = noSlowDutyTick < 2;
-                noSlowDutyTick = (noSlowDutyTick >= 2) ? 0 : (noSlowDutyTick + 1);
+        } else if (player.isUsingItem() && !player.isFallFlying()) {
+            if (mode == 1 || mode == 2) {
+                // GrimAC 2.3.75 NoSlow (1:1 DutyCycle): 1 тик без замедления, 1 тик с ванильным замедлением
+                // (сбрасывает flaggedLastTick в Grim NoSlow.java -> 0 флагов и 0 откатов)
+                noSlowAllowThisTick = (noSlowDutyTick == 0);
+                noSlowDutyTick = (noSlowDutyTick + 1) % 2;
             } else if (mode == 3) {
                 // Mio Grim Offhand-Trick (Open-Zio NoSlowModule.handleGrimItemUse)
                 noSlowAllowThisTick = true;
                 handleMioGrimNoSlow(player);
             } else if (mode == 4) {
-                // 2b2t Swap (Open-Zio NoSlowModule)
+                // 2b2t Swap (Open-Zio NoSlowModule): атомарная пара SWAP туда-обратно (безопасно с MoveFix)
                 noSlowAllowThisTick = true;
                 if (noSlowDutyTick == 0 && InventoryActionManager.canOperateInventory(player)) {
                     int swapSlot = find2b2tSwapSlot(player);
                     int sel = player.getInventory().getSelectedSlot();
                     if (swapSlot != -1) {
                         int menuSlot = 36 + sel;
-                        InventoryActionManager.swapSlotWithHotbar(player, menuSlot, swapSlot, InventoryActionManager.PRIO_REPLENISH, false);
-                        InventoryActionManager.swapSlotWithHotbar(player, menuSlot, swapSlot, InventoryActionManager.PRIO_REPLENISH, false);
+                        InventoryActionManager.swapHotbarAndBack(player, menuSlot, swapSlot, InventoryActionManager.PRIO_REPLENISH);
                     }
                 }
                 noSlowDutyTick = (noSlowDutyTick >= 2) ? 0 : (noSlowDutyTick + 1);
@@ -243,8 +243,8 @@ public final class GrimModules {
             noSlowAllowThisTick = false;
         }
 
-        // Grim Web Bypass (NoWebGrim2365 / BepHax): ABORT_DESTROY_BLOCK по паутине в хитбоксе
-        if (player.level() != null && player.connection != null) {
+        // Grim Web Bypass (NoWebGrim2365 / BepHax): строго при включённой опции «Слизь/Мёд/Снег/Паутина»
+        if (ModConfig.noSlowBlocksEnabled && player.level() != null && player.connection != null) {
             AABB bb = player.getBoundingBox();
             int minX = (int) Math.floor(bb.minX);
             int minY = (int) Math.floor(bb.minY);
@@ -271,46 +271,58 @@ public final class GrimModules {
 
     private static void handleMioGrimNoSlow(LocalPlayer player) {
         if (player.connection == null) return;
-        InteractionHand usedHand = player.getUsedItemHand();
-        InteractionHand otherHand = (usedHand == InteractionHand.MAIN_HAND)
-                ? InteractionHand.OFF_HAND
-                : InteractionHand.MAIN_HAND;
-        ItemStack otherStack = player.getItemInHand(otherHand);
-        int seq = nextPredictionSequence(player.level());
+        PostRotationExecutor.schedule(() -> {
+            Minecraft m = Minecraft.getInstance();
+            LocalPlayer lp = m.player;
+            if (lp == null || lp.connection == null || !lp.isAlive() || !lp.isUsingItem()) return;
+            InteractionHand usedHand = lp.getUsedItemHand();
+            InteractionHand otherHand = (usedHand == InteractionHand.MAIN_HAND)
+                    ? InteractionHand.OFF_HAND
+                    : InteractionHand.MAIN_HAND;
+            ItemStack otherStack = lp.getItemInHand(otherHand);
+            int seq = nextPredictionSequence(lp.level());
+            float yaw = RotationManager.getEffectiveYaw();
+            float pitch = RotationManager.getEffectivePitch();
 
-        LavaSpoofState.sendingInternalPacket = true;
-        try {
-            if (!isUsableSlowItem(otherStack)) {
-                player.connection.send(new ServerboundUseItemPacket(
-                        otherHand, seq,
-                        RotationManager.getLastSentYaw(),
-                        RotationManager.getLastSentPitch()
-                ));
-            } else if (otherHand == InteractionHand.MAIN_HAND) {
-                int sel = player.getInventory().getSelectedSlot();
-                int next = (sel + 1) % 9;
-                player.connection.send(new ServerboundSetCarriedItemPacket(next));
-                player.connection.send(new ServerboundUseItemPacket(
-                        InteractionHand.MAIN_HAND, seq,
-                        RotationManager.getLastSentYaw(),
-                        RotationManager.getLastSentPitch()
-                ));
-                player.connection.send(new ServerboundSetCarriedItemPacket(sel));
+            LavaSpoofState.sendingInternalPacket = true;
+            try {
+                if (!isUsableSlowItem(otherStack)) {
+                    lp.connection.send(new ServerboundUseItemPacket(otherHand, seq, yaw, pitch));
+                } else if (otherHand == InteractionHand.MAIN_HAND && !ModConfig.moveFixEnabled) {
+                    int safeSlot = find2b2tSwapSlot(lp);
+                    if (safeSlot != -1) {
+                        int sel = lp.getInventory().getSelectedSlot();
+                        lp.connection.send(new ServerboundSetCarriedItemPacket(safeSlot));
+                        lp.connection.send(new ServerboundUseItemPacket(InteractionHand.MAIN_HAND, seq, yaw, pitch));
+                        lp.connection.send(new ServerboundSetCarriedItemPacket(sel));
+                    }
+                }
+            } finally {
+                LavaSpoofState.sendingInternalPacket = false;
             }
-        } finally {
-            LavaSpoofState.sendingInternalPacket = false;
-        }
+        });
     }
 
     private static boolean isUsableSlowItem(ItemStack st) {
         if (st == null || st.isEmpty()) return false;
+        if (st.getItem() instanceof BucketItem || st.getItem() instanceof BlockItem) return true;
         return st.has(DataComponents.FOOD)
                 || st.is(Items.BOW)
                 || st.is(Items.CROSSBOW)
                 || st.is(Items.SHIELD)
                 || st.is(Items.ENDER_PEARL)
                 || st.is(Items.TRIDENT)
-                || st.is(Items.POTION);
+                || st.is(Items.POTION)
+                || st.is(Items.SPLASH_POTION)
+                || st.is(Items.LINGERING_POTION)
+                || st.is(Items.WIND_CHARGE)
+                || st.is(Items.FIREWORK_ROCKET)
+                || st.is(Items.END_CRYSTAL)
+                || st.is(Items.EXPERIENCE_BOTTLE)
+                || st.is(Items.SNOWBALL)
+                || st.is(Items.EGG)
+                || st.is(Items.FLINT_AND_STEEL)
+                || st.is(Items.FIRE_CHARGE);
     }
 
     private static int find2b2tSwapSlot(LocalPlayer player) {
@@ -347,6 +359,22 @@ public final class GrimModules {
         return isVelocity2371Active() && (vel2371Delay || vel2371WaitForUpdate);
     }
 
+    public static boolean isVelocity2371HoldingPosition() {
+        return isVelocity2371Active() && vel2371WaitForUpdate;
+    }
+
+    public static void markVel2371RotSentThisTick() {
+        vel2371SentRotThisTick = true;
+    }
+
+    public static boolean consumeVel2371SentRotThisTick() {
+        if (!vel2371SentRotThisTick) {
+            return false;
+        }
+        vel2371SentRotThisTick = false;
+        return true;
+    }
+
     /**
      * Mio Grim Velocity (Open-Zio GrimVelocityHandler):
      * проверяет, можно ли безопасно отменить нокбэк и отправить STOP_DESTROY_BLOCK компенсацию.
@@ -377,14 +405,19 @@ public final class GrimModules {
         int maxZ = (int) Math.floor(bounds.maxZ);
 
         BlockPos best = null;
-        double bestVol = -1.0;
+        double bestVol = 0.0;
         for (int x = minX; x <= maxX; x++) {
             for (int y = minY; y <= maxY; y++) {
                 for (int z = minZ; z <= maxZ; z++) {
                     BlockPos bp = new BlockPos(x, y, z);
+                    AABB blockBox = new AABB(bp);
+                    if (!bounds.intersects(blockBox)) continue;
                     BlockState st = level.getBlockState(bp);
                     if (st.isAir() || !level.getFluidState(bp).isEmpty()) {
-                        double vol = bounds.intersect(new AABB(bp)).getSize();
+                        AABB ix = bounds.intersect(blockBox);
+                        double vol = Math.max(0.0, ix.maxX - ix.minX)
+                                * Math.max(0.0, ix.maxY - ix.minY)
+                                * Math.max(0.0, ix.maxZ - ix.minZ);
                         if (vol > bestVol) {
                             bestVol = vol;
                             best = bp;
@@ -563,30 +596,29 @@ public final class GrimModules {
     }
 
     private static void tickGrimVelocity(LocalPlayer player) {
-        // Mio Grim STOP_DESTROY_BLOCK компенсация
+        // Mio Grim STOP_DESTROY_BLOCK компенсация (без дублирующего PosRot — защита от GrimAC 2.3.75 TickTimer + BadPacketsV)
         if (isVelocityMioGrimActive()) {
             if (mioGrimCompPending) {
                 mioGrimCompPending = false;
                 BlockPos target = findMioCompensationBlock(player);
                 if (target != null && player.connection != null) {
-                    LavaSpoofState.sendingInternalPacket = true;
-                    try {
-                        player.connection.send(new ServerboundMovePlayerPacket.PosRot(
-                                player.getX(), player.getY(), player.getZ(),
-                                RotationManager.getLastSentYaw(),
-                                RotationManager.getLastSentPitch(),
-                                player.onGround(),
-                                player.horizontalCollision
-                        ));
-                        player.connection.send(new ServerboundPlayerActionPacket(
-                                ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK,
-                                target,
-                                Direction.DOWN,
-                                nextPredictionSequence(player.level())
-                        ));
-                    } finally {
-                        LavaSpoofState.sendingInternalPacket = false;
-                    }
+                    final BlockPos fTarget = target.immutable();
+                    PostRotationExecutor.schedulePriority(() -> {
+                        Minecraft m = Minecraft.getInstance();
+                        LocalPlayer lp = m.player;
+                        if (lp == null || lp.connection == null || !lp.isAlive()) return;
+                        LavaSpoofState.sendingInternalPacket = true;
+                        try {
+                            lp.connection.send(new ServerboundPlayerActionPacket(
+                                    ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK,
+                                    fTarget,
+                                    Direction.DOWN,
+                                    nextPredictionSequence(lp.level())
+                            ));
+                        } finally {
+                            LavaSpoofState.sendingInternalPacket = false;
+                        }
+                    });
                 }
             }
             return;
@@ -616,26 +648,28 @@ public final class GrimModules {
                         vel2371Delay = false;
                         vel2371LastHitPos = hit.getBlockPos();
                         IncomingPacketQueue.flushAllOnMainThread();
-                        InteractionResult res = gm.useItemOn(player, InteractionHand.MAIN_HAND, hit);
-                        if (res instanceof InteractionResult.Success) {
-                            player.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, false);
-                        }
-                        LavaSpoofState.sendingInternalPacket = true;
-                        try {
-                            if (Math.abs(RotationManager.getLastSentPitch() - 90.0F) > 0.5F) {
-                                player.connection.send(new ServerboundMovePlayerPacket.Rot(
-                                        player.getYRot(), 90.0F, player.onGround(), player.horizontalCollision
-                                ));
-                            } else {
-                                player.connection.send(new ServerboundMovePlayerPacket.StatusOnly(
-                                        player.onGround(), player.horizontalCollision
-                                ));
+                        // Без дублирующих Rot/StatusOnly пакетов (GrimAC 2.3.75 TickTimer):
+                        // запрашиваем pitch=90° в RotationManager, клик выполняем в PreSend ДО штатного MovePlayerPacket,
+                        // и только ПОСЛЕ клика переводим vel2371WaitForUpdate=true (иначе LocalPlayerMixin сбросит задачу!)
+                        RotationManager.request("Vel2371", RotationManager.PRIO_PEARL_PHASE, player.getYRot(), 90.0F, 2, false);
+                        final BlockHitResult fHit = hit;
+                        PostRotationExecutor.schedulePriority(() -> {
+                            Minecraft m = Minecraft.getInstance();
+                            LocalPlayer lp = m.player;
+                            MultiPlayerGameMode mgm = m.gameMode;
+                            if (lp == null || mgm == null || !lp.isAlive()) {
+                                resetVelocity2371(false);
+                                return;
                             }
-                        } finally {
-                            LavaSpoofState.sendingInternalPacket = false;
-                        }
+                            InteractionResult res = mgm.useItemOn(lp, InteractionHand.MAIN_HAND, fHit);
+                            if (res instanceof InteractionResult.Success) {
+                                lp.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, false);
+                            }
+                            PostRotationExecutor.markBlockAction();
+                            vel2371FreezeTicks = 0;
+                            vel2371WaitForUpdate = true;
+                        });
                         vel2371FreezeTicks = 0;
-                        vel2371WaitForUpdate = true;
                         vel2371NeedClick = false;
                     } else {
                         vel2371FreezeTicks++;
@@ -775,19 +809,42 @@ public final class GrimModules {
         try {
             if (!seqLookupDone) {
                 seqLookupDone = true;
-                for (Method m : level.getClass().getMethods()) {
-                    if (m.getParameterCount() == 0 && m.getReturnType().getSimpleName().contains("Prediction")) {
-                        getPredictionMethod = m;
-                        Class<?> predCls = m.getReturnType();
+                try {
+                    getPredictionMethod = level.getClass().getMethod("getBlockStatePredictionHandler");
+                } catch (NoSuchMethodException ignored) {
+                    for (Method m : level.getClass().getMethods()) {
+                        if (m.getParameterCount() == 0 && m.getReturnType().getSimpleName().contains("Prediction")) {
+                            getPredictionMethod = m;
+                            break;
+                        }
+                    }
+                }
+                if (getPredictionMethod != null) {
+                    Class<?> predCls = getPredictionMethod.getReturnType();
+                    try {
+                        startUpdateMethod = predCls.getMethod("startUpdating");
+                    } catch (NoSuchMethodException ignored) {
                         for (Method pm : predCls.getMethods()) {
-                            if (pm.getParameterCount() == 0 && pm.getReturnType() == predCls) {
+                            if (pm.getDeclaringClass() != Object.class
+                                    && pm.getParameterCount() == 0
+                                    && pm.getReturnType() == predCls) {
                                 startUpdateMethod = pm;
-                            }
-                            if (pm.getParameterCount() == 0 && pm.getReturnType() == int.class) {
-                                currentSequenceMethod = pm;
+                                break;
                             }
                         }
-                        break;
+                    }
+                    try {
+                        currentSequenceMethod = predCls.getMethod("currentSequence");
+                    } catch (NoSuchMethodException ignored) {
+                        for (Method pm : predCls.getMethods()) {
+                            if (pm.getDeclaringClass() != Object.class
+                                    && !"hashCode".equals(pm.getName())
+                                    && pm.getParameterCount() == 0
+                                    && pm.getReturnType() == int.class) {
+                                currentSequenceMethod = pm;
+                                break;
+                            }
+                        }
                     }
                 }
             }
@@ -843,32 +900,54 @@ public final class GrimModules {
         BlockHitResult neighborHit = findNeighborHit(mc.level, below);
         Vec3 aimPoint = neighborHit != null ? neighborHit.getLocation() : Vec3.atCenterOf(below);
 
-        Vec3 eye = player.getEyePosition();
-        float yaw = RotationManager.getYawTo(eye, aimPoint);
-        float pitch = RotationManager.getPitchTo(eye, aimPoint);
-        boolean granted = RotationManager.request(SCAFFOLD_OWNER, RotationManager.PRIO_SCAFFOLD, yaw, pitch, 3, false);
+        Vec3 predEye = RotationManager.predictSelfEyePos(player);
+        float yaw = RotationManager.getYawTo(predEye, aimPoint);
+        float pitch = RotationManager.getPitchTo(predEye, aimPoint);
+        final BlockHitResult fNeighborHit = neighborHit;
+        final BlockPos fBelow = below.immutable();
+        final Vec3 fAim = aimPoint;
+        final int fBlockSlot = blockSlot;
+        boolean granted = RotationManager.request(SCAFFOLD_OWNER, RotationManager.PRIO_SCAFFOLD, yaw, pitch, 3, false, lp -> {
+            Vec3 postEye = lp.getEyePosition();
+            return new float[]{
+                    RotationManager.getYawTo(postEye, fAim),
+                    RotationManager.getPitchTo(postEye, fAim)
+            };
+        });
         if (!granted) {
             return;
         }
-        if (ModConfig.moveFixEnabled && neighborHit != null
-                && !RotationManager.isServerAimedAtBox(eye, new AABB(neighborHit.getBlockPos()), 4.8)) {
-            return;
-        }
 
-        boolean swapped = SlotManager.acquireSilent(player, SCAFFOLD_OWNER, blockSlot);
-        if (!swapped) {
-            return;
-        }
-        try {
-            if (neighborHit != null) {
-                gm.useItemOn(player, InteractionHand.MAIN_HAND, neighborHit);
-            } else {
-                sendGrimAirPlacePackets(player, below, Direction.UP);
+        PostRotationExecutor.schedule(() -> {
+            Minecraft m = Minecraft.getInstance();
+            LocalPlayer lp = m.player;
+            MultiPlayerGameMode mgm = m.gameMode;
+            if (!ModConfig.grimScaffoldEnabled || lp == null || mgm == null || !lp.isAlive()) {
+                return;
             }
-            scaffoldCooldown = 1;
-        } finally {
-            SlotManager.release(player);
-        }
+            if (ModConfig.moveFixEnabled && (PostRotationExecutor.hasBlockActionThisTick() || PostRotationExecutor.hasEntityActionThisTick())) {
+                return;
+            }
+            if (ModConfig.moveFixEnabled && fNeighborHit != null
+                    && !RotationManager.isServerAimedAtBlock(lp, lp.getEyePosition(), fNeighborHit.getBlockPos(), 4.8, true)) {
+                return;
+            }
+            boolean swapped = SlotManager.acquireSilent(lp, SCAFFOLD_OWNER, fBlockSlot);
+            if (!swapped) {
+                return;
+            }
+            try {
+                if (fNeighborHit != null) {
+                    mgm.useItemOn(lp, InteractionHand.MAIN_HAND, fNeighborHit);
+                } else {
+                    sendGrimAirPlacePackets(lp, fBelow, Direction.UP);
+                }
+                PostRotationExecutor.markBlockAction();
+                scaffoldCooldown = 1;
+            } finally {
+                SlotManager.release(lp);
+            }
+        });
     }
 
     private static BlockHitResult findNeighborHit(Level level, BlockPos target) {

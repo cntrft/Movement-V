@@ -65,9 +65,12 @@ public final class Replenish {
             ItemStack cached = HOTBAR_CACHE[hotbar];
 
             if (!cur.isEmpty()) {
-                HOTBAR_CACHE[hotbar] = cur.copy();
                 int maxStack = cur.getMaxStackSize();
-                if (maxStack <= 1) continue;
+                if (maxStack <= 1) {
+                    HOTBAR_CACHE[hotbar] = ItemStack.EMPTY;
+                    continue;
+                }
+                HOTBAR_CACHE[hotbar] = cur.copy();
                 int minCount = Math.max(1, (maxStack * thresholdPct) / 100);
                 if (cur.getCount() > minCount) continue;
 

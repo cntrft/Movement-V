@@ -11,6 +11,9 @@ import net.minecraft.world.level.block.EnderChestBlock;
 import net.minecraft.world.level.block.ShulkerBoxBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.util.Mth;
+import net.minecraft.world.phys.AABB;
+import org.lavaelytraunfix.core.RotationManager;
 import org.lavaelytraunfix.core.SetbackTracker;
 
 import java.util.HashSet;
@@ -92,11 +95,11 @@ public final class AutoMine {
             }
         }
 
-        // 2. AntiRegear: вражеские шалкеры поблизости
+        // 2. AntiRegear: вражеские шалкеры и энд-сундуки поблизости
         if (ModConfig.autoMineAntiRegear && !primaryBusy) {
-            BlockPos shulker = findEnemyRegearBlock(player, level, eye, rangeSq);
-            if (shulker != null && !SpeedMine.isMining(shulker)) {
-                if (SpeedMine.startMining(player, shulker, Direction.UP, true)) {
+            BlockPos regear = findEnemyRegearBlock(player, level, eye, rangeSq);
+            if (regear != null && !SpeedMine.isMining(regear)) {
+                if (SpeedMine.startMining(player, regear, pickBestFace(player, eye, regear), true)) {
                     scanCooldown = 3;
                     return;
                 }
@@ -117,7 +120,7 @@ public final class AutoMine {
                 && eye.distanceToSqr(Vec3.atCenterOf(enemyFeet)) <= rangeSq
                 && !selfProtected.contains(enemyFeet)
                 && !SpeedMine.isMining(enemyFeet)) {
-            if (SpeedMine.startMining(player, enemyFeet, Direction.UP, true)) {
+            if (SpeedMine.startMining(player, enemyFeet, pickBestFace(player, eye, enemyFeet), true)) {
                 scanCooldown = 4;
                 return;
             }
@@ -162,7 +165,7 @@ public final class AutoMine {
         }
 
         if (bestCity != null) {
-            if (SpeedMine.startMining(player, bestCity, Direction.UP, true)) {
+            if (SpeedMine.startMining(player, bestCity, pickBestFace(player, eye, bestCity), true)) {
                 scanCooldown = 4;
             }
         }
@@ -179,7 +182,7 @@ public final class AutoMine {
                 for (int dz = -r; dz <= r; dz++) {
                     BlockPos bp = origin.offset(dx, dy, dz);
                     BlockState st = level.getBlockState(bp);
-                    if (!(st.getBlock() instanceof ShulkerBoxBlock)) continue;
+                    if (!(st.getBlock() instanceof ShulkerBoxBlock) && !(st.getBlock() instanceof EnderChestBlock)) continue;
                     double dSq = eye.distanceToSqr(Vec3.atCenterOf(bp));
                     if (dSq < bestDistSq) {
                         // Проверяем, что рядом с шалкером действительно есть враг (чтобы не ломать свои на базе)
@@ -208,14 +211,37 @@ public final class AutoMine {
     }
 
     private static Set<BlockPos> collectSelfSurround(LocalPlayer player) {
-        Set<BlockPos> set = new HashSet<>();
-        BlockPos feet = player.blockPosition();
-        set.add(feet);
-        set.add(feet.below());
-        for (Direction d : new Direction[]{Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST}) {
-            set.add(feet.relative(d));
+        Set<BlockPos> set = new HashSet<>(Surround.collectSurroundPositions(player, false));
+        AABB bb = player.getBoundingBox().deflate(0.001, 0.0, 0.001);
+        int footY = Mth.floor(player.getY() + 0.15);
+        for (int x = Mth.floor(bb.minX); x <= Mth.floor(bb.maxX); x++) {
+            for (int z = Mth.floor(bb.minZ); z <= Mth.floor(bb.maxZ); z++) {
+                BlockPos cell = new BlockPos(x, footY, z);
+                set.add(cell);
+                set.add(cell.below());
+            }
         }
         return set;
+    }
+
+    private static Direction pickBestFace(LocalPlayer player, Vec3 eye, BlockPos pos) {
+        Direction bestVis = null;
+        double bestVisSq = Double.MAX_VALUE;
+        Direction closest = Direction.UP;
+        double closestSq = Double.MAX_VALUE;
+        for (Direction d : Direction.values()) {
+            Vec3 pt = Vec3.atCenterOf(pos).add(d.getStepX() * 0.5, d.getStepY() * 0.5, d.getStepZ() * 0.5);
+            double dSq = eye.distanceToSqr(pt);
+            if (dSq < closestSq) {
+                closestSq = dSq;
+                closest = d;
+            }
+            if (RotationManager.canSeeBlockFace(player, eye, pos, pt) && dSq < bestVisSq) {
+                bestVisSq = dSq;
+                bestVis = d;
+            }
+        }
+        return bestVis != null ? bestVis : closest;
     }
 
     private static boolean isMineableBlock(Level level, BlockPos pos, Vec3 eye, double rangeSq) {

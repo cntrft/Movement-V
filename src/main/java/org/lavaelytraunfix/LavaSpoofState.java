@@ -127,21 +127,22 @@ public final class LavaSpoofState {
         Vec3 bestPos = null;
         double bestDistSq = 324.0; // радиус 18 блоков
 
+        BlockPos.MutableBlockPos mp = new BlockPos.MutableBlockPos();
         for (int r = 0; r <= 18; r++) {
             for (int dx = -r; dx <= r; dx++) {
+                boolean xEdge = (Math.abs(dx) == r);
                 for (int dy = -r; dy <= r; dy++) {
-                    for (int dz = -r; dz <= r; dz++) {
-                        if (Math.max(Math.abs(dx), Math.max(Math.abs(dy), Math.abs(dz))) != r) {
-                            continue;
-                        }
-                        int y = origin.getY() + dy;
-                        if (y < minY || y > maxY) continue;
-                        BlockPos bp = origin.offset(dx, dy, dz);
-                        if (!level.getFluidState(bp).is(FluidTags.WATER)) continue;
+                    int y = origin.getY() + dy;
+                    if (y < minY || y > maxY) continue;
+                    boolean xyEdge = xEdge || (Math.abs(dy) == r);
+                    int zStep = (xyEdge || r == 0) ? 1 : (2 * r);
+                    for (int dz = -r; dz <= r; dz += zStep) {
+                        mp.set(origin.getX() + dx, y, origin.getZ() + dz);
+                        if (!level.getFluidState(mp).is(FluidTags.WATER)) continue;
 
-                        double cx = bp.getX() + 0.5;
-                        double cz = bp.getZ() + 0.5;
-                        double[] ys = {bp.getY(), bp.getY() - 0.8};
+                        double cx = mp.getX() + 0.5;
+                        double cz = mp.getZ() + 0.5;
+                        double[] ys = {mp.getY(), mp.getY() - 0.8};
                         for (double cy : ys) {
                             double dSq = start.distanceToSqr(cx, cy, cz);
                             if (dSq >= bestDistSq) continue;

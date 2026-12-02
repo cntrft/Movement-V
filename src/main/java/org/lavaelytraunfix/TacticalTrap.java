@@ -19,6 +19,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import org.lavaelytraunfix.core.PostRotationExecutor;
 import org.lavaelytraunfix.core.RotationManager;
 import org.lavaelytraunfix.core.SetbackTracker;
 import org.lavaelytraunfix.core.SlotManager;
@@ -40,12 +41,14 @@ public final class TacticalTrap {
     public static final String ROT_OWNER = "TacticalTrap";
     private static int placeDelay = 0;
     private static final Map<BlockPos, Long> PEARL_INTERCEPT_TARGETS = new LinkedHashMap<>();
+    private static final Map<Integer, Long> IGNORED_OWN_PEARLS = new LinkedHashMap<>();
 
     private TacticalTrap() {}
 
     public static void reset() {
         placeDelay = 0;
         PEARL_INTERCEPT_TARGETS.clear();
+        IGNORED_OWN_PEARLS.clear();
         RotationManager.clearOwner(ROT_OWNER);
     }
 
@@ -58,8 +61,11 @@ public final class TacticalTrap {
         if (player == null || mc.level == null || !player.isAlive()) return;
 
         Vec3 spawn = new Vec3(packet.getX(), packet.getY(), packet.getZ());
-        // Игнорируем собственный бросок жемчуга
-        if (spawn.distanceToSqr(player.getEyePosition()) <= 4.0) return;
+        // Запоминаем собственный жемчуг по ID, чтобы tick() не застраивал точку своего же прилёта
+        if (spawn.distanceToSqr(player.getEyePosition()) <= 6.25) {
+            IGNORED_OWN_PEARLS.put(packet.getId(), System.currentTimeMillis() + 10_000L);
+            return;
+        }
 
         Entity spawned = mc.level.getEntity(packet.getId());
         Vec3 vel = spawned != null ? spawned.getDeltaMovement() : Vec3.ZERO;
@@ -72,6 +78,7 @@ public final class TacticalTrap {
 
         long now = System.currentTimeMillis();
         PEARL_INTERCEPT_TARGETS.entrySet().removeIf(e -> now > e.getValue());
+        IGNORED_OWN_PEARLS.entrySet().removeIf(e -> now > e.getValue());
 
         Minecraft mc = Minecraft.getInstance();
         if (player == null
@@ -114,6 +121,7 @@ public final class TacticalTrap {
         // 2. AntiPearl (обновляем траектории летящих жемчужин + ставим блок в точку прилёта)
         if (ModConfig.antiPearlEnabled) {
             for (Entity e : level.getEntities(player, player.getBoundingBox().inflate(12.0), ent -> ent instanceof ThrownEnderpearl && ent.isAlive())) {
+                if (IGNORED_OWN_PEARLS.containsKey(e.getId())) continue;
                 Vec3 vel = e.getDeltaMovement();
                 if (vel.lengthSqr() > 0.01) {
                     predictAndQueuePearlBlock(level, player, e.position(), vel);
@@ -210,16 +218,45 @@ public final class TacticalTrap {
             if (hit == null) continue;
 
             if (ModConfig.surroundRotate) {
+                Vec3 predEye = RotationManager.predictSelfEyePos(player);
+                final BlockHitResult fHit = hit;
+                final int fSlot = slot;
                 RotationManager.request(
                         ROT_OWNER, RotationManager.PRIO_SURROUND - 2,
-                        RotationManager.getYawTo(eye, hit.getLocation()),
-                        RotationManager.getPitchTo(eye, hit.getLocation()),
-                        2, false
+                        RotationManager.getYawTo(predEye, fHit.getLocation()),
+                        RotationManager.getPitchTo(predEye, fHit.getLocation()),
+                        2, false,
+                        lp -> {
+                            Vec3 postEye = lp.getEyePosition();
+                            return new float[]{
+                                    RotationManager.getYawTo(postEye, fHit.getLocation()),
+                                    RotationManager.getPitchTo(postEye, fHit.getLocation())
+                            };
+                        }
                 );
-                if (ModConfig.moveFixEnabled
-                        && !RotationManager.isServerAimedAtBox(eye, new AABB(hit.getBlockPos()), 4.8)) {
-                    return false;
-                }
+                PostRotationExecutor.schedule(() -> {
+                    Minecraft m = Minecraft.getInstance();
+                    LocalPlayer lp = m.player;
+                    MultiPlayerGameMode mgm = m.gameMode;
+                    if (lp == null || mgm == null || !lp.isAlive()) return;
+                    if (ModConfig.moveFixEnabled
+                            && (PostRotationExecutor.hasEntityActionThisTick() || PostRotationExecutor.hasBlockActionThisTick())) {
+                        return;
+                    }
+                    if (ModConfig.moveFixEnabled
+                            && !RotationManager.isServerAimedAtBlock(lp, lp.getEyePosition(), fHit.getBlockPos(), 4.8, true)) {
+                        return;
+                    }
+                    if (!SlotManager.acquireSilent(lp, ROT_OWNER, fSlot)) return;
+                    try {
+                        mgm.useItemOn(lp, InteractionHand.MAIN_HAND, fHit);
+                        lp.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, false);
+                        PostRotationExecutor.markBlockAction();
+                    } finally {
+                        SlotManager.release(lp);
+                    }
+                });
+                return true;
             }
 
             if (!SlotManager.acquireSilent(player, ROT_OWNER, slot)) return false;

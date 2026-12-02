@@ -155,8 +155,8 @@ public final class Backtrack {
             return false;
         }
 
-        // KeepAlive, чат и звуки своего урона пропускаем сразу
-        if (packet instanceof ClientboundKeepAlivePacket || packet instanceof ClientboundSystemChatPacket) {
+        // Чат и звуки своего урона пропускаем сразу; KeepAlive держим в FIFO-порядке с транзакциями GrimAC
+        if (packet instanceof ClientboundSystemChatPacket) {
             return false;
         }
         if (packet instanceof ClientboundSoundPacket snd) {

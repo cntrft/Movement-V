@@ -36,7 +36,7 @@ public final class AutoBowRelease {
             return;
         }
 
-        if (ModConfig.autoBowCrossbow && fireChargedCrossbow(player, mc)) {
+        if (ModConfig.autoBowCrossbow && mc.options.keyUse.isDown() && fireChargedCrossbow(player, mc)) {
             return;
         }
 
@@ -60,7 +60,7 @@ public final class AutoBowRelease {
         mc.gameMode.releaseUsingItem(player);
         if (mc.options.keyUse.isDown()) {
             mc.gameMode.useItem(player, usedHand);
-            player.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, false);
+            player.swing(usedHand, SwingAnimation.DEFAULT, false);
         }
         releasedDuringUse = true;
     }
