@@ -21,7 +21,7 @@ public abstract class WebBlockMixin {
             BlockState state, Level level, BlockPos pos, Entity entity,
             InsideBlockEffectApplier handler, boolean bl, CallbackInfo ci
     ) {
-        if (ModConfig.noSlowEnabled && entity == Minecraft.getInstance().player) {
+        if (ModConfig.noSlowEnabled && ModConfig.noSlowBlocksEnabled && entity == Minecraft.getInstance().player) {
             ci.cancel();
         }
     }

@@ -5,7 +5,6 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.level.block.WebBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import org.lavaelytraunfix.FreeCameraState;
@@ -49,7 +48,7 @@ public abstract class EntityMixin {
     @Inject(method = "makeStuckInBlock", at = @At("HEAD"), cancellable = true)
     private void disableBlockSlowdown(BlockState state, Vec3 motionMultiplier, CallbackInfo ci) {
         if (ModConfig.noSlowEnabled && (Object) this instanceof LocalPlayer) {
-            if (ModConfig.noSlowMode == 0 || ModConfig.noSlowBlocksEnabled || state.getBlock() instanceof WebBlock) {
+            if (ModConfig.noSlowMode == 0 || ModConfig.noSlowBlocksEnabled) {
                 ci.cancel();
             }
         }
