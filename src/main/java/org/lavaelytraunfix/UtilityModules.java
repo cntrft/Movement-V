@@ -20,8 +20,6 @@ import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
 import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.SwingAnimation;
@@ -40,7 +38,7 @@ import org.lavaelytraunfix.gui.GuiDraw;
 import java.util.Locale;
 
 /**
- * Утилиты и визуал 4.7.4:
+ * Утилиты и визуал 4.7.5:
  * - Clutch / AutoBucket (MLG водой/паутиной/снегом/сеном/слизью с ранним наведением 90° и PostRotationExecutor)
  * - ChorusControl (корректный перехват и отложенное воспроизведение ClientboundPlayerPositionPacket по Shift)
  * - Avoid (огонь, лава, кактусы, ягоды, розы визера + AvoidVoid от падения в пустоту)
@@ -48,7 +46,7 @@ import java.util.Locale;
  * - AutoRespawn & AutoReconnect (кэш адреса + живой таймер на DisconnectedScreen)
  * - AntiAFK & AutoWalk
  * - LockSlots (защита слотов хотбара от случайного выброса Q)
- * - Fullbright (не трогает настоящие зелья и скрыт в HUD) & Zoom (плавный FOV + smoothCamera)
+ * - Fullbright (нативная Gamma 15.0 через LightmapRenderStateExtractorMixin, без мигания) & Zoom (плавный FOV + smoothCamera)
  */
 public final class UtilityModules {
     public static final String CLUTCH_OWNER = "Clutch";
@@ -74,10 +72,6 @@ public final class UtilityModules {
     // AntiAFK state
     private static int afkTicks = 0;
 
-    // Fullbright state
-    private static boolean appliedNightVision = false;
-    private static boolean hadRealNightVision = false;
-
     // Zoom state
     private static float currentZoomFactor = 1.0F;
     private static boolean zoomSmoothActive = false;
@@ -94,8 +88,6 @@ public final class UtilityModules {
         afkTicks = 0;
         currentZoomFactor = 1.0F;
         restoreZoomSmoothCamera();
-        appliedNightVision = false;
-        hadRealNightVision = false;
         RotationManager.clearOwner(CLUTCH_OWNER);
     }
 
@@ -103,9 +95,6 @@ public final class UtilityModules {
         return ModConfig.chorusControlEnabled && chorusHolding;
     }
 
-    public static boolean isFullbrightSyntheticEffect() {
-        return ModConfig.fullbrightEnabled && appliedNightVision && !hadRealNightVision;
-    }
 
     public static void tick(LocalPlayer player) {
         Minecraft mc = Minecraft.getInstance();
@@ -139,7 +128,6 @@ public final class UtilityModules {
         }
 
         BetterTooltips.tick(player);
-        tickFullbright(player);
         tickClutch(player, mc);
         tickChorusControl(player);
         tickAvoidVoid(player, mc);
@@ -202,27 +190,6 @@ public final class UtilityModules {
         GuiDraw.fill(graphics, x - 6, y - 3, x + tw + 6, y + 12, 0xCC161520);
         GuiDraw.border(graphics, x - 6, y - 3, x + tw + 6, y + 12, accent);
         GuiDraw.text(graphics, mc.font, msg, x, y, 0xFFF2EDF5);
-    }
-
-    // === 1. Fullbright ===
-
-    private static void tickFullbright(LocalPlayer player) {
-        if (ModConfig.fullbrightEnabled) {
-            MobEffectInstance existing = player.getEffect(MobEffects.NIGHT_VISION);
-            if (!appliedNightVision) {
-                hadRealNightVision = existing != null && existing.getDuration() > 0;
-            }
-            if (!hadRealNightVision && (existing == null || existing.getDuration() < 220)) {
-                player.addEffect(new MobEffectInstance(MobEffects.NIGHT_VISION, 400, 0, false, false, false));
-                appliedNightVision = true;
-            }
-        } else if (appliedNightVision) {
-            appliedNightVision = false;
-            if (!hadRealNightVision) {
-                player.removeEffect(MobEffects.NIGHT_VISION);
-            }
-            hadRealNightVision = false;
-        }
     }
 
     // === 3. Clutch / AutoBucket (MLG) ===

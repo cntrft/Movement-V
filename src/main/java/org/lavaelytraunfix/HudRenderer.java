@@ -7,7 +7,6 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -270,9 +269,6 @@ public final class HudRenderer {
             for (MobEffectInstance inst : effects) {
                 if (shown >= 6) {
                     break;
-                }
-                if (UtilityModules.isFullbrightSyntheticEffect() && inst.getEffect().equals(MobEffects.NIGHT_VISION)) {
-                    continue;
                 }
                 String name = inst.getEffect().value().getDisplayName().getString();
                 int amp = inst.getAmplifier();

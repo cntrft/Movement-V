@@ -1894,8 +1894,8 @@ public class ConfigScreen extends Screen {
         ns.cycle(() -> "Режим: " + nsModes[ModConfig.clamp(ModConfig.noSlowMode, 0, 4)],
                 () -> ModConfig.noSlowMode = (ModConfig.noSlowMode + 1) % 5,
                 "Mio Grim — пакет второй рукой; 2b2t Swap — двойной свап слота; Grim 2.3.71 / DutyCycle.");
-        ns.toggle("Слизь/Мёд/Снег", () -> ModConfig.noSlowBlocksEnabled, () -> ModConfig.noSlowBlocksEnabled = !ModConfig.noSlowBlocksEnabled,
-                "Снимать замедление со слизи, мёда, песка душ и рыхлого снега.");
+        ns.toggle("Слизь/Мёд/Снег/Паутина", () -> ModConfig.noSlowBlocksEnabled, () -> ModConfig.noSlowBlocksEnabled = !ModConfig.noSlowBlocksEnabled,
+                "Снимать замедление со слизи, мёда, песка душ, рыхлого снега и паутины.");
 
         c.add("norotate", "NoRotate", "Запрещает серверу дёргать камеру при телепортах и откатах.", () -> false,
                 () -> ModConfig.noRotateEnabled, () -> ModConfig.noRotateEnabled = !ModConfig.noRotateEnabled);
@@ -1986,7 +1986,7 @@ public class ConfigScreen extends Screen {
                 () -> ModConfig.arrayListEnabled, () -> ModConfig.arrayListEnabled = !ModConfig.arrayListEnabled);
         al.toggle("Режимы [tag]", () -> ModConfig.arrayListSuffixes, () -> ModConfig.arrayListSuffixes = !ModConfig.arrayListSuffixes,
                 "Показывать активный режим/значение рядом с модулем (Velocity [Mio Grim], SpeedMine [95%]).");
-        c.add("fullbright", "Fullbright", "Максимальная яркость в темноте и пещерах (ночное зрение без мерцания).", () -> false,
+        c.add("fullbright", "Fullbright", "Максимальная яркость в темноте и пещерах (нативная Gamma 15.0 без мерцания и эффектов).", () -> false,
                 () -> ModConfig.fullbrightEnabled, () -> ModConfig.fullbrightEnabled = !ModConfig.fullbrightEnabled);
 
         ModuleEntry zm = c.add("zoom", "Zoom", "Плавное приближение камеры (удобно назначить бинд ПКМ).", () -> false,
@@ -2004,9 +2004,9 @@ public class ConfigScreen extends Screen {
         nr.toggle("Без тошноты", () -> ModConfig.noRenderNausea, () -> ModConfig.noRenderNausea = !ModConfig.noRenderNausea, "Убирает искажение экрана от тошноты.");
         nr.toggle("Без портала", () -> ModConfig.noRenderPortal, () -> ModConfig.noRenderPortal = !ModConfig.noRenderPortal, "Убирает фиолетовый оверлей портала Незера.");
         nr.toggle("Без виньетки", () -> ModConfig.noRenderVignette, () -> ModConfig.noRenderVignette = !ModConfig.noRenderVignette, "Убирает затемнение по краям экрана.");
-        nr.toggle("Без трубы", () -> ModConfig.noRenderPumpkin, () -> ModConfig.noRenderPumpkin = !ModConfig.noRenderPumpkin, "Убирает рамку подзорной трубы.");
+        nr.toggle("Без тыквы/трубы", () -> ModConfig.noRenderPumpkin, () -> ModConfig.noRenderPumpkin = !ModConfig.noRenderPumpkin, "Убирает оверлей резной тыквы и рамку подзорной трубы.");
         nr.toggle("Без тотема", () -> ModConfig.noRenderTotem, () -> ModConfig.noRenderTotem = !ModConfig.noRenderTotem, "Убирает анимацию срабатывания тотема на весь экран.");
-        nr.toggle("Без слепоты", () -> ModConfig.noRenderBlindness, () -> ModConfig.noRenderBlindness = !ModConfig.noRenderBlindness, "Убирает туман Слепоты и Тьмы (Blindness / Darkness).");
+        nr.toggle("Без слепоты", () -> ModConfig.noRenderBlindness, () -> ModConfig.noRenderBlindness = !ModConfig.noRenderBlindness, "Убирает туман Слепоты/Тьмы и пульсацию экрана (Blindness / Darkness).");
 
         ModuleEntry bt = c.add("bettertooltips", "BetterTooltips", "Предпросмотр шалкеров, сундуков, Эндер-сундука (сетка 9×3), книг, пчёл, еды, рагу, карт и прочности (как в Meteor).", () -> false,
                 () -> ModConfig.betterTooltipsEnabled, () -> ModConfig.betterTooltipsEnabled = !ModConfig.betterTooltipsEnabled);
