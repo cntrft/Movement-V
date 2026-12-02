@@ -3,6 +3,7 @@ package org.lavaelytraunfix.gui;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 
 import java.lang.reflect.Method;
@@ -84,7 +85,12 @@ public final class GuiDraw {
     }
 
     public static void fill(Object g, int x1, int y1, int x2, int y2, int argb) {
-        if (g == null || fillMethod == null || x2 <= x1 || y2 <= y1) return;
+        if (g == null || x2 <= x1 || y2 <= y1) return;
+        if (g instanceof GuiGraphicsExtractor gfx) {
+            gfx.fill(x1, y1, x2, y2, argb);
+            return;
+        }
+        if (fillMethod == null) return;
         try {
             fillMethod.invoke(g, x1, y1, x2, y2, argb);
         } catch (Throwable ignored) {
@@ -141,17 +147,13 @@ public final class GuiDraw {
     }
 
     public static boolean isMouseDown(int button) {
-        boolean tracked = (button >= 0 && button < MOUSE_DOWN.length) && MOUSE_DOWN[button];
-        if (tracked) {
-            return true;
-        }
         Minecraft mc = Minecraft.getInstance();
         if (mc != null && mc.mouseHandler != null) {
             if (button == InputConstants.MOUSE_BUTTON_LEFT) return mc.mouseHandler.isLeftPressed();
             if (button == InputConstants.MOUSE_BUTTON_RIGHT) return mc.mouseHandler.isRightPressed();
             if (button == InputConstants.MOUSE_BUTTON_MIDDLE) return mc.mouseHandler.isMiddlePressed();
         }
-        return false;
+        return (button >= 0 && button < MOUSE_DOWN.length) && MOUSE_DOWN[button];
     }
 
     public static boolean isKeyDown(int keyCode) {
