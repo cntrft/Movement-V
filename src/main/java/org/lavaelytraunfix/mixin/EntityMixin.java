@@ -47,17 +47,15 @@ public abstract class EntityMixin {
 
     @Inject(method = "makeStuckInBlock", at = @At("HEAD"), cancellable = true)
     private void disableBlockSlowdown(BlockState state, Vec3 motionMultiplier, CallbackInfo ci) {
-        if (ModConfig.noSlowEnabled && (Object) this instanceof LocalPlayer) {
-            if (ModConfig.noSlowMode == 0 || ModConfig.noSlowBlocksEnabled) {
-                ci.cancel();
-            }
+        if (ModConfig.noSlowEnabled && ModConfig.noSlowBlocksEnabled && (Object) this instanceof LocalPlayer) {
+            ci.cancel();
         }
     }
 
     @Inject(method = "getBlockSpeedFactor", at = @At("RETURN"), cancellable = true)
     private void disableSoulSandHoneySlow(CallbackInfoReturnable<Float> cir) {
         if (ModConfig.noSlowEnabled
-                && (ModConfig.noSlowMode == 0 || ModConfig.noSlowBlocksEnabled)
+                && ModConfig.noSlowBlocksEnabled
                 && (Object) this instanceof LocalPlayer
                 && cir.getReturnValueF() < 1.0F) {
             cir.setReturnValue(1.0F);
@@ -149,7 +147,7 @@ public abstract class EntityMixin {
             double rx = (player.input.keyPresses.left() ? 1.0 : 0.0) - (player.input.keyPresses.right() ? 1.0 : 0.0);
             double rz = (player.input.keyPresses.forward() ? 1.0 : 0.0) - (player.input.keyPresses.backward() ? 1.0 : 0.0);
             if (rx != 0.0 || rz != 0.0) {
-                result = new Vec3(rx, result.y, rz);
+                result = new Vec3(rx * 0.98, result.y, rz * 0.98);
             }
         }
 

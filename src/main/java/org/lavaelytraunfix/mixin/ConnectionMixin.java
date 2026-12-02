@@ -2,6 +2,7 @@ package org.lavaelytraunfix.mixin;
 
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.handler.timeout.TimeoutException;
+import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.Connection;
 import net.minecraft.network.SkipPacketEncoderException;
 import net.minecraft.network.PacketListener;
@@ -34,7 +35,7 @@ public abstract class ConnectionMixin {
 
     @Inject(method = "genericsFtw", at = @At("HEAD"), cancellable = true, require = 0)
     private static void onReceivePacket(Packet<?> packet, PacketListener listener, CallbackInfo ci) {
-        if (IncomingPacketQueue.replaying || packet == null) {
+        if (IncomingPacketQueue.replaying || packet == null || !(listener instanceof ClientPacketListener)) {
             return;
         }
 
@@ -60,7 +61,7 @@ public abstract class ConnectionMixin {
                 && !ModConfig.backtrackEnabled
                 && !RocketExtender.isExtending()
                 && !ModConfig.noServerSlotEnabled
-                && !ModConfig.chorusControlEnabled
+                && !UtilityModules.isChorusActiveOrPending()
                 && IncomingPacketQueue.isEmpty()) {
             if (packet instanceof ClientboundBundlePacket bundle) {
                 for (Packet<?> sub : bundle.subPackets()) {

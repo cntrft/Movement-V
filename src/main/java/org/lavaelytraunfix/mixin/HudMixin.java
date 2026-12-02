@@ -5,6 +5,7 @@ import net.minecraft.client.gui.Hud;
 import net.minecraft.resources.Identifier;
 import org.lavaelytraunfix.ModConfig;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -12,6 +13,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(Hud.class)
 public abstract class HudMixin {
 
+    @Unique
     private static final Identifier PUMPKIN_BLUR_TEXTURE =
             Identifier.withDefaultNamespace("textures/misc/pumpkinblur.png");
 

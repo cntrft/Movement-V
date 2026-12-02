@@ -31,6 +31,7 @@ import org.lavaelytraunfix.ModConfig;
 import org.lavaelytraunfix.Backtrack;
 import org.lavaelytraunfix.GhostBlockFixer;
 import org.lavaelytraunfix.GrimModules;
+import org.lavaelytraunfix.KeepSprint;
 import org.lavaelytraunfix.MovementFeatures;
 import org.lavaelytraunfix.SpeedMine;
 import org.lavaelytraunfix.ToolHelper;
@@ -79,6 +80,9 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
 
     @Unique
     private Vec3 mv$pearlBombReturnPos = null;
+
+    @Unique
+    private int mv$lastPacketBurstTick = -1;
 
     @Override
     public void vv$syncCarriedItem() {
@@ -144,7 +148,8 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
                             ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK, pos, direction, seq
                     ));
                     GhostBlockFixer.onBlockBroken(pos);
-                    this.destroyProgress = 1.0F;
+                    this.isDestroying = false;
+                    this.destroyProgress = 0.0F;
                     this.destroyDelay = 0;
                 }
             }
@@ -179,6 +184,7 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
         }
 
         Backtrack.onAttack(livingTarget);
+        KeepSprint.sprinting = localPlayer.isSprinting();
 
         // 1. Silent Swap через SlotManager (включая AutoMace при пикировании с элитр или падении)
         int currentSlot = localPlayer.getInventory().getSelectedSlot();
@@ -199,7 +205,8 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
             this.mv$acquiredCombatSwap = SlotManager.acquireSilent(localPlayer, "CombatSwap", swapSlot);
         }
 
-        boolean canPacketPos = !LavaSpoofState.isActive() && !BlinkState.active && !LavaSpoofState.inTpHit;
+        boolean canPacketPos = !LavaSpoofState.isActive() && !BlinkState.active && !LavaSpoofState.inTpHit
+                && this.mv$lastPacketBurstTick != localPlayer.tickCount;
 
         // 2. Mace Smash (только если цель уязвима и удар заряжен)
         boolean didMaceSmash = false;
@@ -216,12 +223,16 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
                 && !localPlayer.isPassenger()
                 && !localPlayer.getAbilities().flying) {
             didMaceSmash = performMaceSmashBurst(localPlayer);
+            if (didMaceSmash) {
+                this.mv$lastPacketBurstTick = localPlayer.tickCount;
+            }
         }
 
         // 3. Packet Criticals (криты с места без прыжка)
         boolean didCrit = false;
         if (canPacketPos
                 && !didMaceSmash
+                && localPlayer.connection != null
                 && ModConfig.packetCriticalsEnabled
                 && localPlayer.onGround()
                 && localPlayer.getAttackStrengthScale(0.5F) > 0.9F
@@ -234,11 +245,14 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
                 && !localPlayer.hasEffect(MobEffects.BLINDNESS)) {
             LavaSpoofState.sendingInternalPacket = true;
             try {
-                if (localPlayer.isSprinting()) {
+                if (localPlayer.isSprinting() && !ModConfig.moveFixEnabled) {
                     localPlayer.connection.send(new ServerboundPlayerCommandPacket(
                             localPlayer, ServerboundPlayerCommandPacket.Action.STOP_SPRINTING
                     ));
                     this.mv$stoppedSprintForCrit = true;
+                } else if (localPlayer.isSprinting() && ModConfig.moveFixEnabled) {
+                    // Под GrimAC 2.3.75 BadPacketsX/F не шлём пару STOP+START спринта в одном тике
+                    SprintController.requestAttackSprintStop(localPlayer, true);
                 }
                 double x = localPlayer.getX();
                 double y = localPlayer.getY();
@@ -246,6 +260,7 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
                 localPlayer.connection.send(new ServerboundMovePlayerPacket.Pos(x, y + 0.0625, z, false, false));
                 localPlayer.connection.send(new ServerboundMovePlayerPacket.Pos(x, y, z, false, false));
                 didCrit = true;
+                this.mv$lastPacketBurstTick = localPlayer.tickCount;
             } finally {
                 LavaSpoofState.sendingInternalPacket = false;
             }
@@ -256,10 +271,10 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
                 && ModConfig.superKnockbackEnabled
                 && !LavaSpoofState.isActive()
                 && !localPlayer.isPassenger()) {
-            if (ModConfig.superKbLegit) {
-                // Откладываем W-tap на TAIL после удара, чтобы не срезать спринт-откид текущего удара
+            if (ModConfig.superKbLegit || ModConfig.moveFixEnabled) {
+                // В легитном режиме и при MoveFix используем чистый W-tap после удара (0 флагов BadPacketsX/F)
                 this.mv$needLegitWTap = localPlayer.isSprinting();
-            } else if (localPlayer.isSprinting()) {
+            } else if (localPlayer.isSprinting() && localPlayer.connection != null) {
                 this.mv$boostedKnockbackSprint = SprintController.requestAttackSprintStop(localPlayer, false);
                 if (this.mv$boostedKnockbackSprint) {
                     LavaSpoofState.sendingInternalPacket = true;
@@ -292,7 +307,8 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
 
         if (this.mv$boostedKnockbackSprint) {
             this.mv$boostedKnockbackSprint = false;
-            if (!ModConfig.superKbLegit && (!localPlayer.isSprinting() || ModConfig.noHungerEnabled)) {
+            if (!ModConfig.superKbLegit && !ModConfig.moveFixEnabled && localPlayer.connection != null
+                    && (!localPlayer.isSprinting() || ModConfig.noHungerEnabled)) {
                 LavaSpoofState.sendingInternalPacket = true;
                 try {
                     localPlayer.connection.send(new ServerboundPlayerCommandPacket(
@@ -306,7 +322,7 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
 
         if (this.mv$stoppedSprintForCrit) {
             this.mv$stoppedSprintForCrit = false;
-            if (localPlayer.isSprinting() && !ModConfig.noHungerEnabled) {
+            if (localPlayer.isSprinting() && !ModConfig.noHungerEnabled && localPlayer.connection != null) {
                 LavaSpoofState.sendingInternalPacket = true;
                 try {
                     localPlayer.connection.send(new ServerboundPlayerCommandPacket(
@@ -322,6 +338,7 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
             this.mv$acquiredCombatSwap = false;
             SlotManager.release(localPlayer);
         }
+        KeepSprint.sprinting = localPlayer.isSprinting();
     }
 
     // === Water-Dip Riptide + Bow & Trident Bomb ===
@@ -540,6 +557,7 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
 
     @Unique
     private static void sendBombHop(LocalPlayer player, Vec3 from, Vec3 to, boolean onGround) {
+        if (player.connection == null) return;
         LavaSpoofState.sendingInternalPacket = true;
         try {
             if (from.distanceToSqr(to) > 49.0) {
@@ -553,6 +571,7 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
 
     @Unique
     private static void sendBombReturn(LocalPlayer player, Vec3 startPos) {
+        if (player.connection == null) return;
         LavaSpoofState.sendingInternalPacket = true;
         try {
             player.connection.send(new ServerboundMovePlayerPacket.Pos(
@@ -565,6 +584,7 @@ public abstract class MultiPlayerGameModeMixin implements CarriedItemSync {
 
     @Unique
     private static boolean performMaceSmashBurst(LocalPlayer player) {
+        if (player.connection == null) return false;
         int maxH = ModConfig.clamp(ModConfig.maceSmashHeight, 5, 19);
         AABB box = player.getBoundingBox();
         double clearH = 0.0;

@@ -9,6 +9,8 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import org.lavaelytraunfix.AirFreezeState;
+import org.lavaelytraunfix.BlinkState;
 import org.lavaelytraunfix.core.PostRotationExecutor;
 import org.lavaelytraunfix.GrimModules;
 import org.lavaelytraunfix.core.RotationManager;
@@ -73,14 +75,19 @@ public abstract class LocalPlayerMixin {
             MovementFeatures.resetCounters();
         }
 
+        if (BlinkState.isFlushing()) {
+            BlinkState.tickFlush(player);
+        }
+
         // Air Freeze: удерживаем игрока в воздухе, но автоматически отключаем при телепорте (хорус / жемчуг)
-        if (org.lavaelytraunfix.AirFreezeState.active) {
+        if (AirFreezeState.active) {
             if (!ModConfig.airFreezeEnabled
                     || ModConfig.antiMovedWronglyEnabled
-                    || player.position().distanceToSqr(org.lavaelytraunfix.AirFreezeState.freezePos) > 4.0) {
-                org.lavaelytraunfix.AirFreezeState.disable();
+                    || player.position().distanceToSqr(AirFreezeState.freezePos) > 4.0) {
+                AirFreezeState.disable();
             } else {
-                holdPlayerAt(player, org.lavaelytraunfix.AirFreezeState.freezePos);
+                holdPlayerAt(player, AirFreezeState.freezePos);
+                PostRotationExecutor.reset();
                 ci.cancel();
                 return;
             }
@@ -129,6 +136,7 @@ public abstract class LocalPlayerMixin {
 
             // GrimAC NoFall 2.3.71 (LiquidBounce): при приземлении шлёт StatusOnly(true) и запрашивает прыжок
             if (GrimModules.handleGrimNoFallPreSendPosition(player)) {
+                PostRotationExecutor.reset();
                 ci.cancel();
                 return;
             }
@@ -142,6 +150,21 @@ public abstract class LocalPlayerMixin {
             } else if (MovementFeatures.isElytraBouncing(player)) {
                 this.mv$savedSendPitch = player.getXRot();
                 player.setXRot(MovementFeatures.BOUNCE_OPTIMAL_PITCH);
+            }
+
+            // GrimAC 2.3.75 Post / PacketOrderO / PacketOrderF:
+            // Выполняем отложенные действия строго ДО отправки EntityAction и MovePlayerPacket,
+            // пока на игроке уже выставлены актуальные серверные yaw/pitch этого тика!
+            boolean moveSuppressed = BlinkState.active
+                    || BlinkState.isFlushing()
+                    || AirFreezeState.active
+                    || UtilityModules.isChorusHolding()
+                    || (GrimModules.isVelocityGrimSkipActive() && GrimModules.grimVelocityFreezeTicks > 0)
+                    || GrimModules.isVelocity2371HoldingPosition();
+            if (!moveSuppressed) {
+                PostRotationExecutor.onPreSendPosition();
+            } else {
+                PostRotationExecutor.reset();
             }
             return;
         }
@@ -406,8 +429,16 @@ public abstract class LocalPlayerMixin {
     @Inject(method = "sendPosition", at = @At("TAIL"))
     private void afterSendPosition(CallbackInfo ci) {
         LocalPlayer player = (LocalPlayer) (Object) this;
+        boolean movePacketSuppressed = BlinkState.active
+                || BlinkState.isFlushing()
+                || AirFreezeState.active
+                || UtilityModules.isChorusHolding()
+                || (GrimModules.isVelocityGrimSkipActive() && GrimModules.grimVelocityFreezeTicks > 0)
+                || GrimModules.isVelocity2371HoldingPosition();
         // Фиксируем фактически отправленный на сервер угол до восстановления камеры игрока
-        RotationManager.onSentRotation(player.getYRot(), player.getXRot());
+        if (!movePacketSuppressed || GrimModules.consumeVel2371SentRotThisTick()) {
+            RotationManager.onSentRotation(player.getYRot(), player.getXRot());
+        }
         if (!Float.isNaN(this.mv$savedSendYaw)) {
             player.setYRot(this.mv$savedSendYaw);
             this.mv$savedSendYaw = Float.NaN;
@@ -417,7 +448,6 @@ public abstract class LocalPlayerMixin {
             this.mv$savedSendPitch = Float.NaN;
         }
         LavaSpoofState.wasOnGround = player.onGround();
-        PostRotationExecutor.onPostSendPosition();
     }
 
     @Unique

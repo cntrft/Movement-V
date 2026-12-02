@@ -43,11 +43,11 @@ public abstract class MinecraftMixin {
 
     @WrapWithCondition(
             method = "startAttack",
-            at = @At(value = "FIELD", target = "Lnet/minecraft/client/Minecraft;missTime:I", ordinal = 1, opcode = Opcodes.PUTFIELD),
+            at = @At(value = "FIELD", target = "Lnet/minecraft/client/Minecraft;missTime:I", opcode = Opcodes.PUTFIELD),
             require = 0
     )
     private boolean preventMissCooldownWrite(Minecraft instance, int value) {
-        return !(ModConfig.noMissCooldownEnabled && ModConfig.noMissRemoveDelay);
+        return !(ModConfig.noMissCooldownEnabled && ModConfig.noMissRemoveDelay && value > 0);
     }
 
     @Inject(method = "startAttack", at = @At("HEAD"), cancellable = true, require = 0)

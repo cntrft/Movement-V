@@ -31,6 +31,8 @@ public abstract class LivingEntityMixin {
     private float mv$savedTravelPitch = Float.NaN;
     @Unique
     private boolean mv$prevFallFlying = false;
+    @Unique
+    private int mv$pendingRecastTicks = 0;
 
     @Inject(method = "aiStep", at = @At("HEAD"))
     private void disableJumpDelay(CallbackInfo ci) {
@@ -47,10 +49,29 @@ public abstract class LivingEntityMixin {
             return;
         }
         boolean flying = player.isFallFlying();
-        if (ModConfig.elytraRecastEnabled && this.mv$prevFallFlying && !flying) {
-            if (ElytraRecast.recast(player)) {
+        if (!ModConfig.elytraRecastEnabled) {
+            this.mv$pendingRecastTicks = 0;
+        } else if (this.mv$prevFallFlying && !flying) {
+            if (!player.onGround()) {
+                if (ElytraRecast.recast(player)) {
+                    this.noJumpDelay = 0;
+                    flying = true;
+                }
+            } else {
+                // При касании земли не шлём START_FALL_FLYING стоя (флаг GrimAC): ждём отрыва на следующем тике
                 this.noJumpDelay = 0;
-                flying = true;
+                this.mv$pendingRecastTicks = 3;
+            }
+        } else if (this.mv$pendingRecastTicks > 0) {
+            this.mv$pendingRecastTicks--;
+            if (!flying && !player.onGround()) {
+                if (ElytraRecast.recast(player)) {
+                    this.noJumpDelay = 0;
+                    this.mv$pendingRecastTicks = 0;
+                    flying = true;
+                }
+            } else if (flying) {
+                this.mv$pendingRecastTicks = 0;
             }
         }
         this.mv$prevFallFlying = flying;
@@ -118,8 +139,7 @@ public abstract class LivingEntityMixin {
             method = "travelInAir",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/world/entity/LivingEntity;getEffect(Lnet/minecraft/core/Holder;)Lnet/minecraft/world/effect/MobEffectInstance;",
-                    ordinal = 0
+                    target = "Lnet/minecraft/world/entity/LivingEntity;getEffect(Lnet/minecraft/core/Holder;)Lnet/minecraft/world/effect/MobEffectInstance;"
             ),
             require = 0
     )

@@ -6,9 +6,11 @@ import net.minecraft.client.player.KeyboardInput;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.player.Input;
 import org.lavaelytraunfix.AutoWindCharge;
+import org.lavaelytraunfix.ElytraRecast;
 import org.lavaelytraunfix.GrimModules;
 import org.lavaelytraunfix.ModConfig;
 import org.lavaelytraunfix.SnapTap;
+import org.lavaelytraunfix.core.InventoryActionManager;
 import org.lavaelytraunfix.core.RotationManager;
 import org.lavaelytraunfix.core.SprintController;
 import org.spongepowered.asm.mixin.Mixin;
@@ -30,6 +32,10 @@ public abstract class KeyboardInputMixin {
         if (res != null && ModConfig.autoWalkEnabled && mc != null && mc.gui.screen() == null && !res.forward() && !res.backward()) {
             res = new Input(true, res.backward(), res.left(), res.right(), res.jump(), res.shift(), res.sprint());
         }
+        // 0. Аварийная 1-тиковая пауза WASD/Shift/Sprint для GrimAC 2.3.75 MultiActionsC (AutoTotem из инвентаря)
+        if (res != null && InventoryActionManager.shouldFreezeMoveInputForClick()) {
+            res = new Input(false, false, false, false, res.jump(), false, false);
+        }
         // 1. Нативный MoveFix (Silent/Strict): пересчитываем WASD до SprintController, чтобы спринт совпадал с GrimAC
         res = RotationManager.remapKeyboardInput(player, res);
         // 2. Ванильный SprintController (учитывает уже пересчитанный forward)
@@ -50,6 +56,8 @@ public abstract class KeyboardInputMixin {
                 );
             }
         }
+        // 4. GrimAC 2.3.75 ElytraB импульс jump (jump=false -> jump=true + START_FALL_FLYING)
+        res = ElytraRecast.applyGlideJumpPulse(player, res);
         return res;
     }
 }

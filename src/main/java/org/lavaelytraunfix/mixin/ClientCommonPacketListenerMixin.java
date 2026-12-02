@@ -68,8 +68,19 @@ public abstract class ClientCommonPacketListenerMixin {
             return;
         }
 
-        // Grim Velocity 2.3.71: отслеживание кликов/Pong и заморозка Pos-пакетов во время ожидания BlockUpdate
+        // Grim Velocity 2.3.71: отслеживание кликов/Pong и заморозка Pos-пакетов (PosRot понижаем до Rot, чтобы pitch=90° дошёл до сервера)
         if (GrimModules.onVelocity2371Outgoing(packet)) {
+            if (packet instanceof ServerboundMovePlayerPacket.PosRot pr) {
+                LavaSpoofState.sendingInternalPacket = true;
+                try {
+                    this.send(new ServerboundMovePlayerPacket.Rot(
+                            pr.getYRot(0.0F), pr.getXRot(0.0F), pr.isOnGround(), pr.horizontalCollision()
+                    ));
+                    GrimModules.markVel2371RotSentThisTick();
+                } finally {
+                    LavaSpoofState.sendingInternalPacket = false;
+                }
+            }
             ci.cancel();
             return;
         }
@@ -92,7 +103,7 @@ public abstract class ClientCommonPacketListenerMixin {
             }
         }
 
-        // Blink: копим пакеты движения в буфер
+        // Blink: копим пакеты движения в буфер (и сохраняем строгий порядок FIFO во время пошагового сброса)
         if (BlinkState.active) {
             if (!ModConfig.blinkEnabled || ModConfig.antiMovedWronglyEnabled) {
                 BlinkState.flush(player);
@@ -105,14 +116,18 @@ public abstract class ClientCommonPacketListenerMixin {
                 }
                 return;
             }
+        } else if (BlinkState.isFlushing() && packet instanceof ServerboundMovePlayerPacket move) {
+            BlinkState.enqueue(move);
+            ci.cancel();
+            return;
         }
 
-        // 0. Синхронизация углов в ServerboundUseItemPacket с RotationManager (GrimAC 26.3)
+        // 0. Синхронизация углов в ServerboundUseItemPacket с актуальным углом этого тика (GrimAC 2.3.75 BadPacketsJ — строгое !=)
         if (packet instanceof ServerboundUseItemPacket usePkt && RotationManager.isRotating()) {
-            float yaw = RotationManager.getCurrentYaw();
-            float pitch = RotationManager.getCurrentPitch();
+            float yaw = RotationManager.getEffectiveYaw();
+            float pitch = RotationManager.getEffectivePitch();
             if (!Float.isNaN(yaw) && !Float.isNaN(pitch)
-                    && (Math.abs(usePkt.yRot() - yaw) > 1.0e-3F || Math.abs(usePkt.xRot() - pitch) > 1.0e-3F)) {
+                    && (usePkt.yRot() != yaw || usePkt.xRot() != pitch)) {
                 LavaSpoofState.sendingInternalPacket = true;
                 try {
                     this.send(new ServerboundUseItemPacket(usePkt.hand(), usePkt.sequence(), yaw, pitch));
@@ -194,6 +209,10 @@ public abstract class ClientCommonPacketListenerMixin {
 
             if (!LavaSpoofState.wasOnGround || LavaSpoofState.spoofedFallAccum >= 1.5) {
                 LavaSpoofState.spoofedFallAccum = 0.0;
+                if (ModConfig.moveFixEnabled) {
+                    // Под GrimAC 2.3.75 TickTimer нельзя слать второй MovePlayerPacket в том же тике
+                    return;
+                }
                 LavaSpoofState.sendingInternalPacket = true;
                 try {
                     this.send(move);

@@ -13,6 +13,7 @@ import net.minecraft.network.protocol.game.ClientboundPlayerRotationPacket;
 import net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.network.protocol.game.ClientboundSoundPacket;
+import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 import org.lavaelytraunfix.ChatCommands;
 import org.lavaelytraunfix.CrystalAura;
@@ -22,6 +23,7 @@ import org.lavaelytraunfix.RocketExtender;
 import org.lavaelytraunfix.SpeedMine;
 import org.lavaelytraunfix.Surround;
 import org.lavaelytraunfix.TacticalTrap;
+import org.lavaelytraunfix.core.RotationManager;
 import org.lavaelytraunfix.core.SetbackTracker;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
@@ -105,16 +107,23 @@ public abstract class ClientPacketListenerMixin {
 
     @Inject(method = "handleMovePlayer", at = @At("TAIL"), require = 0)
     private void afterHandleMovePlayerNoRotate(ClientboundPlayerPositionPacket packet, CallbackInfo ci) {
+        LocalPlayer player = Minecraft.getInstance().player;
+        if (player != null) {
+            // Синхронизируем RotationManager с углом, который ванильный handleMovePlayer отправил серверу в PosRot
+            RotationManager.onSentRotation(player.getYRot(), player.getXRot());
+        }
         if (Float.isNaN(this.mv$noRotateYaw)) {
             return;
         }
         float yaw = this.mv$noRotateYaw;
         float pitch = this.mv$noRotatePitch;
         this.mv$noRotateYaw = Float.NaN;
-        LocalPlayer player = Minecraft.getInstance().player;
         if (player != null && ModConfig.noRotateEnabled) {
+            // Микросдвиг 1e-6F заставляет ванильный sendPosition() на следующем тике вернуть реальный угол камеры на сервер
+            float safePitch = Mth.clamp(pitch, -90.0F, 90.0F);
+            float nudgePitch = (safePitch >= 89.999F) ? (safePitch - 0.000001F) : (safePitch + 0.000001F);
             player.setYRot(yaw + 0.000001F);
-            player.setXRot(pitch + 0.000001F);
+            player.setXRot(Mth.clamp(nudgePitch, -90.0F, 90.0F));
             player.setOldRot();
         }
     }
@@ -132,16 +141,21 @@ public abstract class ClientPacketListenerMixin {
 
     @Inject(method = "handleRotatePlayer", at = @At("TAIL"), require = 0)
     private void afterHandleRotatePlayerNoRotate(ClientboundPlayerRotationPacket packet, CallbackInfo ci) {
+        LocalPlayer player = Minecraft.getInstance().player;
+        if (player != null) {
+            RotationManager.onSentRotation(player.getYRot(), player.getXRot());
+        }
         if (Float.isNaN(this.mv$rotOnlyYaw)) {
             return;
         }
         float yaw = this.mv$rotOnlyYaw;
         float pitch = this.mv$rotOnlyPitch;
         this.mv$rotOnlyYaw = Float.NaN;
-        LocalPlayer player = Minecraft.getInstance().player;
         if (player != null && ModConfig.noRotateEnabled) {
+            float safePitch = Mth.clamp(pitch, -90.0F, 90.0F);
+            float nudgePitch = (safePitch >= 89.999F) ? (safePitch - 0.000001F) : (safePitch + 0.000001F);
             player.setYRot(yaw + 0.000001F);
-            player.setXRot(pitch + 0.000001F);
+            player.setXRot(Mth.clamp(nudgePitch, -90.0F, 90.0F));
             player.setOldRot();
         }
     }
@@ -266,7 +280,7 @@ public abstract class ClientPacketListenerMixin {
     @Inject(method = "handleExplosion", at = @At("HEAD"))
     private void beforeExplosion(ClientboundExplodePacket packet, CallbackInfo ci) {
         Minecraft mc = Minecraft.getInstance();
-        if (!mc.isSameThread() || !ModConfig.antiVelocityEnabled) {
+        if (!mc.isSameThread() || !ModConfig.antiVelocityEnabled || packet == null || packet.playerKnockback().isEmpty()) {
             return;
         }
         LocalPlayer player = mc.player;
