@@ -131,6 +131,7 @@ public final class ModConfig {
     public static boolean fireworkHyperAutoRocket = true;
     public static boolean fireworkHyperAutoDiag = false;
     public static boolean fireworkHyperAutoPortal = true;
+    public static int fireworkHyperPortalTick = 16;
     public static int maxFireworkSpeedBps = 50;
     public static boolean rocketExtenderEnabled = false;
     public static int rocketExtenderTimeoutSec = 15;
@@ -947,6 +948,7 @@ public final class ModConfig {
         fireworkHyperAutoRocket = getBool(p, "fireworkHyperAutoRocket", true);
         fireworkHyperAutoDiag = getBool(p, "fireworkHyperAutoDiag", false);
         fireworkHyperAutoPortal = getBool(p, "fireworkHyperAutoPortal", true);
+        fireworkHyperPortalTick = clamp(getInt(p, "fireworkHyperPortalTick", 16), 5, 75);
         int fw = getInt(p, "maxFireworkSpeedBps", 50);
         maxFireworkSpeedBps = fw <= 0 ? 0 : clamp(fw, MIN_FIREWORK_BPS, MAX_FIREWORK_BPS);
         rocketExtenderEnabled = getBool(p, "rocketExtenderEnabled", false);
@@ -1320,6 +1322,7 @@ public final class ModConfig {
         setBool(p, "fireworkHyperAutoRocket", fireworkHyperAutoRocket);
         setBool(p, "fireworkHyperAutoDiag", fireworkHyperAutoDiag);
         setBool(p, "fireworkHyperAutoPortal", fireworkHyperAutoPortal);
+        setInt(p, "fireworkHyperPortalTick", fireworkHyperPortalTick);
         setInt(p, "maxFireworkSpeedBps", maxFireworkSpeedBps);
         setBool(p, "rocketExtenderEnabled", rocketExtenderEnabled);
         setInt(p, "rocketExtenderTimeoutSec", rocketExtenderTimeoutSec);
@@ -1721,7 +1724,7 @@ public final class ModConfig {
         try {
             Files.createDirectories(CONFIG_PATH.getParent());
             try (OutputStream out = Files.newOutputStream(CONFIG_PATH)) {
-                p.store(out, "VVVariousTweaks 4.7.16 Config");
+                p.store(out, "VVVariousTweaks 4.7.17 Config");
             }
         } catch (IOException ignored) {
         }

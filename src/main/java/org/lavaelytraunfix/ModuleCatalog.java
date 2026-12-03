@@ -353,7 +353,9 @@ public final class ModuleCatalog {
         fwh.toggle("Портал ∞ (EXP-18)", () -> ModConfig.fireworkHyperPortal, () -> ModConfig.fireworkHyperPortal = !ModConfig.fireworkHyperPortal,
                 "После влёта в портал Незера/Энда на ракете включает бесконечный полёт без фейерверков (.fwh inf).");
         fwh.toggle("Авто-запуск в портале", () -> ModConfig.fireworkHyperAutoPortal, () -> ModConfig.fireworkHyperAutoPortal = !ModConfig.fireworkHyperAutoPortal,
-                "На 66-м тике в портале Незера сам прыгает, раскрывает элитры и запускает ракету для 100% EXP-18.");
+                "В портале Незера сам прыгает, раскрывает элитры и запускает ракету перед телепортом для EXP-18.");
+        fwh.slider("Тик в портале", 5, 75, () -> ModConfig.fireworkHyperPortalTick, v -> ModConfig.fireworkHyperPortalTick = v,
+                v -> "Запуск: " + v + "т", "На каком тике в портале прыгать и пускать ракету (16т под ускоренный портал 23-24т, 66т под ваниль 80т).");
 
         ModuleEntry re = c.add("rocketextender", "RocketExtender", "Продлевает полёт одной ракеты удержанием ping-пакетов (Open-Zio / .rocket).", ModuleCatalog::isRiskyBlocked,
                 () -> ModConfig.rocketExtenderEnabled, RocketExtender::toggle);

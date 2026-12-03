@@ -177,8 +177,9 @@ public final class FireworkHyperSpeed {
 
     public static String getHudStatusLine() {
         if (ModConfig.fireworkHyperAutoPortal && portalInsideTicks > 0 && !portalLatched) {
-            return String.format(Locale.US, "§d§l[FW-HYPER] §fПортал: §e%d/80т %s",
-                    Math.min(portalInsideTicks, 80), portalRocketFired ? "§a(Ракета!)" : "");
+            int targetTick = ModConfig.clamp(ModConfig.fireworkHyperPortalTick, 5, 75);
+            return String.format(Locale.US, "§d§l[FW-HYPER] §fПортал: §e%d/%dт %s",
+                    portalInsideTicks, targetTick, portalRocketFired ? "§a(Ракета!)" : "");
         }
         String tag = (ModConfig.fireworkHyperPortal && portalLatched) ? "FW-HYPER ∞" : "FW-HYPER";
         if (!controllingNow) {
@@ -363,7 +364,8 @@ public final class FireworkHyperSpeed {
         }
 
         portalInsideTicks++;
-        if (portalRocketFired || portalInsideTicks < 66) {
+        int triggerTick = ModConfig.clamp(ModConfig.fireworkHyperPortalTick, 5, 75);
+        if (portalRocketFired || portalInsideTicks < triggerTick) {
             return;
         }
 
@@ -465,17 +467,31 @@ public final class FireworkHyperSpeed {
                 maxBpt = Math.min(maxBpt, 36.0 / 20.0);
             }
 
-            // Независимо выжимаем X/Z (и Y) к границе безопасного бокса вдоль curLook
-            targetX = curLook.x > 0.04 ? sMaxX : (curLook.x < -0.04 ? sMinX : clamp(0.0, sMinX, sMaxX));
-            targetZ = curLook.z > 0.04 ? sMaxZ : (curLook.z < -0.04 ? sMinZ : clamp(0.0, sMinZ, sMaxZ));
-
             boolean levelLock = ModConfig.fireworkHyperLevelLock
                     && !jumpDown
                     && Math.abs(serverPitch) < 12.0F;
-            if (levelLock) {
-                targetY = clamp(0.0, sMinY, sMaxY);
+            if (ModConfig.fireworkHyperAutoDiag) {
+                // Выжимаем X/Z к углу безопасного бокса (полная диагональ ~46.7 бл/с)
+                targetX = curLook.x > 0.04 ? sMaxX : (curLook.x < -0.04 ? sMinX : clamp(0.0, sMinX, sMaxX));
+                targetZ = curLook.z > 0.04 ? sMaxZ : (curLook.z < -0.04 ? sMinZ : clamp(0.0, sMinZ, sMaxZ));
+                targetY = levelLock ? clamp(0.0, sMinY, sMaxY)
+                        : (curLook.y > 0.04 ? sMaxY : (curLook.y < -0.04 ? sMinY : clamp(0.0, sMinY, sMaxY)));
             } else {
-                targetY = curLook.y > 0.04 ? sMaxY : (curLook.y < -0.04 ? sMinY : clamp(0.0, sMinY, sMaxY));
+                // Летим строго по линии взгляда на максимальной скорости, допустимой fireworksBox
+                double dirX = curLook.x;
+                double dirY = levelLock ? 0.0 : curLook.y;
+                double dirZ = curLook.z;
+                double t = maxBpt;
+                if (dirX > 1.0e-5) t = Math.min(t, sMaxX / dirX);
+                else if (dirX < -1.0e-5) t = Math.min(t, sMinX / dirX);
+                if (dirY > 1.0e-5) t = Math.min(t, sMaxY / dirY);
+                else if (dirY < -1.0e-5) t = Math.min(t, sMinY / dirY);
+                if (dirZ > 1.0e-5) t = Math.min(t, sMaxZ / dirZ);
+                else if (dirZ < -1.0e-5) t = Math.min(t, sMinZ / dirZ);
+                t = Math.max(0.0, t);
+                targetX = clamp(dirX * t, sMinX, sMaxX);
+                targetY = levelLock ? clamp(0.0, sMinY, sMaxY) : clamp(dirY * t, sMinY, sMaxY);
+                targetZ = clamp(dirZ * t, sMinZ, sMaxZ);
             }
 
             double mag = Math.sqrt(targetX * targetX + targetY * targetY + targetZ * targetZ);
