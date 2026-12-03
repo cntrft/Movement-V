@@ -41,7 +41,9 @@ public final class FireworkHyperSpeed {
 
     // Auto-Portal Latch (внутри портала Незера)
     private static int portalInsideTicks = 0;
+    private static int portalAirTicks = 0;
     private static boolean portalRocketFired = false;
+    private static boolean portalHoldBrake = false;
 
     private static boolean controllingNow = false;
     private static boolean brakingNow = false;
@@ -58,7 +60,9 @@ public final class FireworkHyperSpeed {
         rocketGraceTicks = 0;
         autoRocketCooldown = 0;
         portalInsideTicks = 0;
+        portalAirTicks = 0;
         portalRocketFired = false;
+        portalHoldBrake = false;
         controllingNow = false;
         brakingNow = false;
         strafingNow = false;
@@ -178,8 +182,10 @@ public final class FireworkHyperSpeed {
     public static String getHudStatusLine() {
         if (ModConfig.fireworkHyperAutoPortal && portalInsideTicks > 0 && !portalLatched) {
             int targetTick = ModConfig.clamp(ModConfig.fireworkHyperPortalTick, 5, 75);
+            String stage = portalRocketFired ? "§a(Ракета!)"
+                    : (portalInsideTicks >= targetTick ? (portalAirTicks >= 2 ? "§b(Элитры)" : "§e(Прыжок)") : "");
             return String.format(Locale.US, "§d§l[FW-HYPER] §fПортал: §e%d/%dт %s",
-                    portalInsideTicks, targetTick, portalRocketFired ? "§a(Ракета!)" : "");
+                    portalInsideTicks, targetTick, stage);
         }
         String tag = (ModConfig.fireworkHyperPortal && portalLatched) ? "FW-HYPER ∞" : "FW-HYPER";
         if (!controllingNow) {
@@ -348,8 +354,10 @@ public final class FireworkHyperSpeed {
     }
 
     private static void tickAutoPortalLatch(LocalPlayer player) {
+        portalHoldBrake = false;
         if (!ModConfig.fireworkHyperAutoPortal || !ModConfig.fireworkHyperPortal || portalLatched) {
             portalInsideTicks = 0;
+            portalAirTicks = 0;
             portalRocketFired = false;
             return;
         }
@@ -359,13 +367,26 @@ public final class FireworkHyperSpeed {
                 || level.getBlockState(feet.above()).getBlock() instanceof NetherPortalBlock;
         if (!inPortal) {
             portalInsideTicks = 0;
+            portalAirTicks = 0;
             portalRocketFired = false;
             return;
         }
 
         portalInsideTicks++;
+        if (player.onGround()) {
+            portalAirTicks = 0;
+        } else {
+            portalAirTicks++;
+        }
+
+        if (portalRocketFired) {
+            // Удерживаем игрока внутри рамки портала (0.0 бл/с внутри fireworksBox), чтобы ракета не вынесла наружу до RESPAWN
+            portalHoldBrake = true;
+            return;
+        }
+
         int triggerTick = ModConfig.clamp(ModConfig.fireworkHyperPortalTick, 5, 75);
-        if (portalRocketFired || portalInsideTicks < triggerTick) {
+        if (portalInsideTicks < triggerTick) {
             return;
         }
 
@@ -381,11 +402,15 @@ public final class FireworkHyperSpeed {
         if (player.isFallFlying()) {
             useFireworkInternal(mc, player, fwHand);
             portalRocketFired = true;
+            portalHoldBrake = true;
             autoRocketCooldown = 15;
         } else if (player.onGround()) {
             player.jumpFromGround();
-        } else {
-            ElytraRecast.requestSafeDeploy(player);
+            portalAirTicks = 0;
+        } else if (portalAirTicks >= 2) {
+            // Ждём 2-й тик в воздухе, чтобы GrimAC сбросил player.lastOnGround=false (PacketEntityAction.java:58),
+            // иначе START_FALL_FLYING отменяется античитом и ракета не может быть запущена.
+            MovementFeatures.sendStartGlide(player);
         }
     }
 
@@ -455,7 +480,7 @@ public final class FireworkHyperSpeed {
         double targetY;
         double targetZ;
 
-        if (ModConfig.fireworkHyperBrake && shiftDown) {
+        if ((ModConfig.fireworkHyperBrake && shiftDown) || portalHoldBrake) {
             // Мгновенная остановка в воздухе (0.0 всегда в коридоре fireworksBox)
             targetX = clamp(0.0, sMinX, sMaxX);
             targetY = clamp(0.0, sMinY, sMaxY);
