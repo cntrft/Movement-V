@@ -121,6 +121,12 @@ public final class ModConfig {
     public static boolean elytraReplaceEnabled = false;
     public static int elytraReplaceDurability = 15;
     public static boolean uncapFireworkSpeed = false;
+    public static boolean fireworkHyperEnabled = false;
+    public static int fireworkHyperMaxBps = 46;
+    public static boolean fireworkHyperBrake = true;
+    public static boolean fireworkHyperStrafe = true;
+    public static boolean fireworkHyperLevelLock = true;
+    public static boolean fireworkHyperWallSafe = true;
     public static int maxFireworkSpeedBps = 50;
     public static boolean rocketExtenderEnabled = false;
     public static int rocketExtenderTimeoutSec = 15;
@@ -620,6 +626,7 @@ public final class ModConfig {
         autoElytraSwapEnabled = false;
         elytraReplaceEnabled = false;
         uncapFireworkSpeed = false;
+        fireworkHyperEnabled = false;
         rocketExtenderEnabled = false;
         elytraRecastEnabled = false;
 
@@ -745,6 +752,7 @@ public final class ModConfig {
         SpearKill.reset();
         AutoWindCharge.reset();
         RocketExtender.endExtension();
+        FireworkHyperSpeed.reset();
         AnchorAura.reset();
         HoleSnap.reset();
         TacticalTrap.reset();
@@ -786,6 +794,7 @@ public final class ModConfig {
         if (autoElytraSwapEnabled) c++;
         if (elytraReplaceEnabled) c++;
         if (uncapFireworkSpeed) c++;
+        if (fireworkHyperEnabled) c++;
         if (rocketExtenderEnabled) c++;
         if (elytraRecastEnabled) c++;
         if (alwaysSprintEnabled) c++;
@@ -924,6 +933,12 @@ public final class ModConfig {
         elytraReplaceEnabled = getBool(p, "elytraReplaceEnabled", false);
         elytraReplaceDurability = clamp(getInt(p, "elytraReplaceDurability", 15), 2, 100);
         uncapFireworkSpeed = getBool(p, "uncapFireworkSpeed", false);
+        fireworkHyperEnabled = getBool(p, "fireworkHyperEnabled", false);
+        fireworkHyperMaxBps = clamp(getInt(p, "fireworkHyperMaxBps", 46), 30, 58);
+        fireworkHyperBrake = getBool(p, "fireworkHyperBrake", true);
+        fireworkHyperStrafe = getBool(p, "fireworkHyperStrafe", true);
+        fireworkHyperLevelLock = getBool(p, "fireworkHyperLevelLock", true);
+        fireworkHyperWallSafe = getBool(p, "fireworkHyperWallSafe", true);
         int fw = getInt(p, "maxFireworkSpeedBps", 50);
         maxFireworkSpeedBps = fw <= 0 ? 0 : clamp(fw, MIN_FIREWORK_BPS, MAX_FIREWORK_BPS);
         rocketExtenderEnabled = getBool(p, "rocketExtenderEnabled", false);
@@ -1287,6 +1302,12 @@ public final class ModConfig {
         setBool(p, "elytraReplaceEnabled", elytraReplaceEnabled);
         setInt(p, "elytraReplaceDurability", elytraReplaceDurability);
         setBool(p, "uncapFireworkSpeed", uncapFireworkSpeed);
+        setBool(p, "fireworkHyperEnabled", fireworkHyperEnabled);
+        setInt(p, "fireworkHyperMaxBps", fireworkHyperMaxBps);
+        setBool(p, "fireworkHyperBrake", fireworkHyperBrake);
+        setBool(p, "fireworkHyperStrafe", fireworkHyperStrafe);
+        setBool(p, "fireworkHyperLevelLock", fireworkHyperLevelLock);
+        setBool(p, "fireworkHyperWallSafe", fireworkHyperWallSafe);
         setInt(p, "maxFireworkSpeedBps", maxFireworkSpeedBps);
         setBool(p, "rocketExtenderEnabled", rocketExtenderEnabled);
         setInt(p, "rocketExtenderTimeoutSec", rocketExtenderTimeoutSec);
@@ -1688,7 +1709,7 @@ public final class ModConfig {
         try {
             Files.createDirectories(CONFIG_PATH.getParent());
             try (OutputStream out = Files.newOutputStream(CONFIG_PATH)) {
-                p.store(out, "VVVariousTweaks 4.7.13 Config");
+                p.store(out, "VVVariousTweaks 4.7.14 Config");
             }
         } catch (IOException ignored) {
         }

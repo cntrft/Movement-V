@@ -106,6 +106,7 @@ public final class MovementFeatures {
         StriderPigFly.reset();
         AutoWindCharge.reset();
         RocketExtender.reset();
+        FireworkHyperSpeed.reset();
         AnchorAura.reset();
         HoleSnap.reset();
         TacticalTrap.reset();
@@ -483,8 +484,11 @@ public final class MovementFeatures {
             CrystalAura.tick(player);
             KillAura.tick(player);
             TriggerBot.tick(player);
+            FireworkHyperSpeed.tickPreRotation(player);
             RotationManager.tick(player);
+            FireworkHyperSpeed.applyPreTravelVelocity(player);
         } else {
+            FireworkHyperSpeed.reset();
             RotationManager.reset();
         }
 
@@ -1115,7 +1119,7 @@ public final class MovementFeatures {
                 }
             }
             player.setDeltaMovement(vx, vy, vz);
-        } else if (ModConfig.airBrakeEnabled && shiftDown) {
+        } else if (ModConfig.airBrakeEnabled && shiftDown && !FireworkHyperSpeed.isBrakingNow()) {
             Vec3 dm = player.getDeltaMovement();
             double nx = Math.abs(dm.x) < 0.04 ? 0.0 : dm.x * 0.42;
             double nz = Math.abs(dm.z) < 0.04 ? 0.0 : dm.z * 0.42;
@@ -1129,6 +1133,7 @@ public final class MovementFeatures {
         if (ModConfig.autoBoostEnabled && !ModConfig.elytraControlEnabled
                 && !ModConfig.elytraPitchEnabled
                 && !(ModConfig.airBrakeEnabled && shiftDown)
+                && !FireworkHyperSpeed.isBrakingNow()
                 && !isElytraBouncing(player)
                 && autoBoostCooldown <= 0 && !screenOpen) {
             double speedBps = player.getDeltaMovement().length() * 20.0;

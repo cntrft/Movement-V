@@ -1,0 +1,385 @@
+package org.lavaelytraunfix;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.util.Mth;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import org.lavaelytraunfix.core.RotationManager;
+import org.lavaelytraunfix.core.SetbackTracker;
+
+import java.util.Locale;
+
+/**
+ * Firework HyperSpeed & Control (EXP-09 для GrimAC 2.3.75 / Minecraft 26.3):
+ * Использует независимый поосевой зажим fireworksBox в UncertaintyHandler.java:155-180
+ * и PredictionEngine.java:532-541 ([-1.7, +1.7] по каждой оси X/Y/Z):
+ * - Разгон по прямой до ~33 бл/с, по диагонали 45° до ~46.7 бл/с, по 3D-диагонали до ~58 бл/с
+ *   с offset = 0.000000 (при 1-тиковом прогреве после спавна ракеты для подтверждения ENTITY_METADATA).
+ * - Мгновенный бесфлаговый тормоз до 0 бл/с по Shift (0.0 всегда лежит внутри fireworksBox).
+ * - Скрытый WASD-стрейф и набор высоты (Space) через RotationManager (приоритет 55, уступает PvP-аурам):
+ *   камера игрока остаётся свободной, а серверный взгляд раскрывает fireworksBox в нужном направлении.
+ * - Удержание высоты (Level Lock) при горизонтальном взгляде (|pitch| < 12°) без сноса по Y.
+ */
+public final class FireworkHyperSpeed {
+    private static final String ROT_OWNER = "fireworkhyper";
+    private static final int ROT_PRIORITY = RotationManager.PRIO_SCAFFOLD + 5;
+    private static final double BOX_SAFETY_MARGIN = 0.04;
+
+    private static int attachedTicks = 0;
+    private static int rocketGraceTicks = 0;
+    private static boolean controllingNow = false;
+    private static boolean brakingNow = false;
+    private static boolean strafingNow = false;
+    private static double lastSpeedBps = 0.0;
+
+    private FireworkHyperSpeed() {}
+
+    public static void reset() {
+        attachedTicks = 0;
+        rocketGraceTicks = 0;
+        controllingNow = false;
+        brakingNow = false;
+        strafingNow = false;
+        lastSpeedBps = 0.0;
+        RotationManager.clearOwner(ROT_OWNER);
+    }
+
+    public static void toggle() {
+        ModConfig.fireworkHyperEnabled = !ModConfig.fireworkHyperEnabled;
+        if (!ModConfig.fireworkHyperEnabled) {
+            reset();
+        }
+        ModConfig.save();
+        ChatCommands.sendChat("§b[VVVariousTweaks] §fFirework HyperSpeed: " + (ModConfig.fireworkHyperEnabled ? "§aВКЛ" : "§7ВЫКЛ"));
+    }
+
+    /**
+     * Вызывается из FireworkRocketEntityMixin.adjustFireworkVelocity() на каждом тике прикреплённой ракеты.
+     * Возвращает true, если нужно подавить ванильный лимит 1.5 бл/т (управление берёт applyPreTravelVelocity).
+     */
+    public static boolean onRocketTick(LocalPlayer player) {
+        if (!ModConfig.fireworkHyperEnabled
+                || player == null
+                || !player.isAlive()
+                || !player.isFallFlying()
+                || LavaSpoofState.isActive()
+                || ModConfig.elytraControlEnabled) {
+            return false;
+        }
+        attachedTicks = Math.min(attachedTicks + 1, 1000);
+        rocketGraceTicks = 2;
+        if (!SetbackTracker.hasPassed(250L)) {
+            return false;
+        }
+        // 1-тиковый прогрев: даём GrimAC подтвердить ENTITY_METADATA (attachedEntityId) до первого буста
+        return attachedTicks >= 2 || RocketExtender.isExtending();
+    }
+
+    public static boolean isControllingNow() {
+        return ModConfig.fireworkHyperEnabled && controllingNow;
+    }
+
+    public static boolean isBrakingNow() {
+        return ModConfig.fireworkHyperEnabled && brakingNow;
+    }
+
+    public static boolean isHudVisible() {
+        return ModConfig.fireworkHyperEnabled && controllingNow;
+    }
+
+    public static String getHudStatusLine() {
+        if (brakingNow) {
+            return "§b§l[FW-HYPER] §eТормоз (0.0 бл/с)";
+        }
+        if (strafingNow) {
+            return String.format(Locale.US, "§b§l[FW-HYPER] §dСтрейф §7| §f%.1f бл/с", lastSpeedBps);
+        }
+        return String.format(Locale.US, "§b§l[FW-HYPER] §a%.1f бл/с", lastSpeedBps);
+    }
+
+    /**
+     * Шаг 1 (в MovementFeatures.onAiStepHead ДО RotationManager.tick):
+     * Запрашивает скрытый серверный поворот при WASD-стрейфе или наборе высоты по пробелу.
+     */
+    public static void tickPreRotation(LocalPlayer player) {
+        controllingNow = false;
+        brakingNow = false;
+        strafingNow = false;
+
+        if (!ModConfig.fireworkHyperEnabled
+                || player == null
+                || !player.isAlive()
+                || player.level() == null
+                || !player.isFallFlying()
+                || LavaSpoofState.isActive()
+                || ModConfig.elytraControlEnabled) {
+            if (attachedTicks > 0 || rocketGraceTicks > 0) {
+                reset();
+            }
+            return;
+        }
+
+        if (RocketExtender.isExtending()) {
+            rocketGraceTicks = Math.max(rocketGraceTicks, 2);
+            attachedTicks = Math.max(attachedTicks, 2);
+        }
+
+        if (rocketGraceTicks <= 0) {
+            attachedTicks = 0;
+            RotationManager.clearOwner(ROT_OWNER);
+            return;
+        }
+        rocketGraceTicks--;
+
+        if (attachedTicks < 2 || !SetbackTracker.hasPassed(250L)) {
+            RotationManager.clearOwner(ROT_OWNER);
+            return;
+        }
+
+        Minecraft mc = Minecraft.getInstance();
+        boolean screenOpen = mc.gui != null && mc.gui.screen() != null;
+        boolean shiftDown = !screenOpen && mc.options != null && mc.options.keyShift.isDown();
+
+        if (ModConfig.fireworkHyperBrake && shiftDown) {
+            RotationManager.clearOwner(ROT_OWNER);
+            return;
+        }
+
+        if (!ModConfig.fireworkHyperStrafe || screenOpen || mc.options == null) {
+            RotationManager.clearOwner(ROT_OWNER);
+            return;
+        }
+
+        boolean up = mc.options.keyUp.isDown();
+        boolean down = mc.options.keyDown.isDown();
+        boolean left = mc.options.keyLeft.isDown();
+        boolean right = mc.options.keyRight.isDown();
+        boolean jump = mc.options.keyJump.isDown();
+
+        int fwd = (up ? 1 : 0) - (down ? 1 : 0);
+        int side = (left ? 1 : 0) - (right ? 1 : 0);
+        boolean wantStrafe = (side != 0) || (fwd < 0) || jump;
+
+        if (!wantStrafe) {
+            RotationManager.clearOwner(ROT_OWNER);
+            return;
+        }
+
+        float camYaw = player.getYRot();
+        float camPitch = player.getXRot();
+        float targetYaw = camYaw;
+        if (fwd != 0 || side != 0) {
+            // Переводим локальный WASD в мировой yaw (Minecraft: 0=+Z, 90=-X, -90=+X)
+            double angleRad = Math.atan2(-side, fwd);
+            targetYaw = camYaw + (float) Math.toDegrees(angleRad);
+        }
+        float targetPitch;
+        if (jump) {
+            targetPitch = (fwd != 0 || side != 0) ? -38.0F : -82.0F;
+        } else if (ModConfig.fireworkHyperLevelLock && Math.abs(camPitch) < 12.0F) {
+            targetPitch = 0.0F;
+        } else {
+            targetPitch = camPitch;
+        }
+
+        RotationManager.request(ROT_OWNER, ROT_PRIORITY, targetYaw, targetPitch, 2, false);
+        strafingNow = true;
+    }
+
+    /**
+     * Шаг 2 (в MovementFeatures.onAiStepHead СРАЗУ ПОСЛЕ RotationManager.tick, ДО LocalPlayer.travel):
+     * Вычисляет точный fireworksBox GrimAC 2.3.75 и решает обратную задачу элитр для нулевого offset.
+     */
+    public static void applyPreTravelVelocity(LocalPlayer player) {
+        if (!ModConfig.fireworkHyperEnabled
+                || player == null
+                || !player.isAlive()
+                || player.level() == null
+                || !player.isFallFlying()
+                || LavaSpoofState.isActive()
+                || ModConfig.elytraControlEnabled
+                || attachedTicks < 2
+                || rocketGraceTicks <= 0
+                || !SetbackTracker.hasPassed(250L)) {
+            controllingNow = false;
+            brakingNow = false;
+            return;
+        }
+
+        Minecraft mc = Minecraft.getInstance();
+        boolean screenOpen = mc.gui != null && mc.gui.screen() != null;
+        boolean shiftDown = !screenOpen && mc.options != null && mc.options.keyShift.isDown();
+        boolean jumpDown = !screenOpen && mc.options != null && mc.options.keyJump.isDown();
+
+        float clientYaw = player.getYRot();
+        float clientPitch = player.getXRot();
+        float serverYaw = RotationManager.getEffectiveYaw();
+        float serverPitch = RotationManager.getEffectivePitch();
+        float lastServerYaw = RotationManager.getLastSentYaw();
+        float lastServerPitch = RotationManager.getLastSentPitch();
+
+        // Текущая скорость на входе в тик = clientVelocity в GrimAC
+        Vec3 o = player.getDeltaMovement();
+
+        // 1. Точный консервативный fireworksBox GrimAC 2.3.75 (anti=0.0 -> безопасно даже при isPointThree)
+        Vec3 curLook = lookVec(serverYaw, serverPitch);
+        Vec3 lastLook = lookVec(lastServerYaw, lastServerPitch);
+
+        double fwMinX = Math.max(-1.7, (Math.min(0.0, curLook.x) + Math.min(0.0, lastLook.x)) * 1.7);
+        double fwMinY = Math.max(-1.7, (Math.min(0.0, curLook.y) + Math.min(0.0, lastLook.y)) * 1.7);
+        double fwMinZ = Math.max(-1.7, (Math.min(0.0, curLook.z) + Math.min(0.0, lastLook.z)) * 1.7);
+        double fwMaxX = Math.min(1.7, (Math.max(0.0, curLook.x) + Math.max(0.0, lastLook.x)) * 1.7);
+        double fwMaxY = Math.min(1.7, (Math.max(0.0, curLook.y) + Math.max(0.0, lastLook.y)) * 1.7);
+        double fwMaxZ = Math.min(1.7, (Math.max(0.0, curLook.z) + Math.max(0.0, lastLook.z)) * 1.7);
+
+        // 2. Границы допустимого фактического перемещения в PredictionEngine.java:532-541
+        Vec3 e = simulateElytraMove(o, serverYaw, serverPitch);
+        double bMinX = e.x + Math.min(0.0, fwMinX - o.x);
+        double bMinY = e.y + Math.min(0.0, fwMinY - o.y);
+        double bMinZ = e.z + Math.min(0.0, fwMinZ - o.z);
+        double bMaxX = e.x + Math.max(0.0, fwMaxX - o.x);
+        double bMaxY = e.y + Math.max(0.0, fwMaxY - o.y);
+        double bMaxZ = e.z + Math.max(0.0, fwMaxZ - o.z);
+
+        double sMinX = shrinkMin(bMinX, bMaxX, BOX_SAFETY_MARGIN);
+        double sMaxX = shrinkMax(bMinX, bMaxX, BOX_SAFETY_MARGIN);
+        double sMinY = shrinkMin(bMinY, bMaxY, BOX_SAFETY_MARGIN);
+        double sMaxY = shrinkMax(bMinY, bMaxY, BOX_SAFETY_MARGIN);
+        double sMinZ = shrinkMin(bMinZ, bMaxZ, BOX_SAFETY_MARGIN);
+        double sMaxZ = shrinkMax(bMinZ, bMaxZ, BOX_SAFETY_MARGIN);
+
+        double targetX;
+        double targetY;
+        double targetZ;
+
+        if (ModConfig.fireworkHyperBrake && shiftDown) {
+            // Мгновенная остановка в воздухе (0.0 всегда в коридоре fireworksBox)
+            targetX = clamp(0.0, sMinX, sMaxX);
+            targetY = clamp(0.0, sMinY, sMaxY);
+            targetZ = clamp(0.0, sMinZ, sMaxZ);
+            brakingNow = true;
+        } else {
+            double maxBpt = ModConfig.clamp(ModConfig.fireworkHyperMaxBps, 30, 58) / 20.0;
+            // Защита от кика при активном «Без MW»
+            if (ModConfig.antiMovedWronglyEnabled) {
+                maxBpt = Math.min(maxBpt, 36.0 / 20.0);
+            }
+
+            // Независимо выжимаем X/Z (и Y) к границе безопасного бокса вдоль curLook
+            targetX = curLook.x > 0.04 ? sMaxX : (curLook.x < -0.04 ? sMinX : clamp(0.0, sMinX, sMaxX));
+            targetZ = curLook.z > 0.04 ? sMaxZ : (curLook.z < -0.04 ? sMinZ : clamp(0.0, sMinZ, sMaxZ));
+
+            boolean levelLock = ModConfig.fireworkHyperLevelLock
+                    && !jumpDown
+                    && Math.abs(serverPitch) < 12.0F;
+            if (levelLock) {
+                targetY = clamp(0.0, sMinY, sMaxY);
+            } else {
+                targetY = curLook.y > 0.04 ? sMaxY : (curLook.y < -0.04 ? sMinY : clamp(0.0, sMinY, sMaxY));
+            }
+
+            // Ограничиваем итоговую скорость настроенным лимитом maxBpt
+            double mag = Math.sqrt(targetX * targetX + targetY * targetY + targetZ * targetZ);
+            if (mag > maxBpt && mag > 1.0e-5) {
+                double scale = maxBpt / mag;
+                targetX = clamp(targetX * scale, sMinX, sMaxX);
+                targetY = clamp(targetY * scale, sMinY, sMaxY);
+                targetZ = clamp(targetZ * scale, sMinZ, sMaxZ);
+            }
+
+            // Анти-столкновение: если впереди твёрдая стена, мягко гасим скорость до безопасной
+            if (ModConfig.fireworkHyperWallSafe) {
+                double checkMag = Math.sqrt(targetX * targetX + targetY * targetY + targetZ * targetZ);
+                if (checkMag > 0.5) {
+                    AABB ahead = player.getBoundingBox().move(targetX * 1.4, targetY * 1.4, targetZ * 1.4);
+                    if (!player.level().noCollision(player, ahead)) {
+                        double safeScale = 0.28 / checkMag;
+                        targetX = clamp(targetX * safeScale, sMinX, sMaxX);
+                        targetY = clamp(targetY * safeScale, sMinY, sMaxY);
+                        targetZ = clamp(targetZ * safeScale, sMinZ, sMaxZ);
+                    }
+                }
+            }
+        }
+
+        // 3. Решаем обратную задачу LocalPlayer.travel() (клиент использует clientYaw/clientPitch!)
+        Vec3 desiredActual = new Vec3(targetX, targetY, targetZ);
+        Vec3 preTravel = solvePreTravel(desiredActual, clientYaw, clientPitch);
+
+        player.setDeltaMovement(preTravel);
+        controllingNow = true;
+        lastSpeedBps = desiredActual.length() * 20.0;
+    }
+
+    private static Vec3 lookVec(float yawDeg, float pitchDeg) {
+        double ry = Math.toRadians(yawDeg);
+        double rp = Math.toRadians(pitchDeg);
+        double xz = Math.cos(rp);
+        return new Vec3(-xz * Math.sin(ry), -Math.sin(rp), xz * Math.cos(ry));
+    }
+
+    /**
+     * Точная копия ванильной 26.3 / GrimAC PredictionEngineElytra.getElytraMovement() + трение (0.99, 0.98, 0.99).
+     */
+    private static Vec3 simulateElytraMove(Vec3 v, float yawDeg, float pitchDeg) {
+        double vx = v.x;
+        double vy = v.y;
+        double vz = v.z;
+
+        Vec3 look = lookVec(yawDeg, pitchDeg);
+        double pitchRad = Math.toRadians(pitchDeg);
+        double horizSqrt = Math.sqrt(look.x * look.x + look.z * look.z);
+        double horizLen = Math.sqrt(vx * vx + vz * vz);
+        double cosP = Math.cos(pitchRad);
+        double vertCos = cosP * cosP;
+
+        vy += 0.08 * (-1.0 + vertCos * 0.75);
+        if (vy < 0.0 && horizSqrt > 0.0) {
+            double d5 = vy * -0.1 * vertCos;
+            vx += look.x * d5 / horizSqrt;
+            vy += d5;
+            vz += look.z * d5 / horizSqrt;
+        }
+        if (pitchRad < 0.0 && horizSqrt > 0.0) {
+            double d5 = horizLen * (-Math.sin(pitchRad)) * 0.04;
+            vx += -look.x * d5 / horizSqrt;
+            vy += d5 * 3.2;
+            vz += -look.z * d5 / horizSqrt;
+        }
+        if (horizSqrt > 0.0) {
+            vx += (look.x / horizSqrt * horizLen - vx) * 0.1;
+            vz += (look.z / horizSqrt * horizLen - vz) * 0.1;
+        }
+
+        return new Vec3(vx * 0.99, vy * 0.98, vz * 0.99);
+    }
+
+    /**
+     * Находит входной вектор dmPre такой, что simulateElytraMove(dmPre, clientYaw, clientPitch) == desiredActual.
+     */
+    private static Vec3 solvePreTravel(Vec3 desiredActual, float clientYaw, float clientPitch) {
+        double vx = desiredActual.x;
+        double vy = desiredActual.y;
+        double vz = desiredActual.z;
+        for (int i = 0; i < 4; i++) {
+            Vec3 sim = simulateElytraMove(new Vec3(vx, vy, vz), clientYaw, clientPitch);
+            vx += desiredActual.x - sim.x;
+            vy += desiredActual.y - sim.y;
+            vz += desiredActual.z - sim.z;
+        }
+        return new Vec3(vx, vy, vz);
+    }
+
+    private static double shrinkMin(double min, double max, double margin) {
+        return (min + margin < max - margin) ? (min + margin) : ((min + max) * 0.5);
+    }
+
+    private static double shrinkMax(double min, double max, double margin) {
+        return (min + margin < max - margin) ? (max - margin) : ((min + max) * 0.5);
+    }
+
+    private static double clamp(double val, double min, double max) {
+        return Mth.clamp(val, min, max);
+    }
+}

@@ -334,6 +334,19 @@ public final class ModuleCatalog {
                 v -> ModConfig.maxFireworkSpeedBps = v,
                 v -> "Скорость: " + v + " бл/с", "Целевая скорость полёта на фейерверке.");
 
+        ModuleEntry fwh = c.add("fireworkhyper", "Firework Hyper", "GrimAC 2.3.75 обход на ракетах (EXP-09): до 46–58 бл/с по диагонали, тормоз на Shift и скрытый WASD-стрейф (.fwh).",
+                () -> false, () -> ModConfig.fireworkHyperEnabled, FireworkHyperSpeed::toggle);
+        fwh.slider("Макс. скорость", 30, 58, () -> ModConfig.fireworkHyperMaxBps, v -> ModConfig.fireworkHyperMaxBps = v,
+                v -> "Лимит: " + v + " бл/с", "Потолок скорости на ракете (46 — оптимум для 45° диагонали без кика, до 58 на 3D-диагонали).");
+        fwh.toggle("Тормоз (Shift)", () -> ModConfig.fireworkHyperBrake, () -> ModConfig.fireworkHyperBrake = !ModConfig.fireworkHyperBrake,
+                "Мгновенная бесфлаговая остановка до 0 бл/с в воздухе при зажатии Shift во время ракеты.");
+        fwh.toggle("WASD Контроль", () -> ModConfig.fireworkHyperStrafe, () -> ModConfig.fireworkHyperStrafe = !ModConfig.fireworkHyperStrafe,
+                "Скрытый поворот через RotationManager при A/D/S и Space — свободный стрейф и взлёт без вращения камеры.");
+        fwh.toggle("Держать высоту", () -> ModConfig.fireworkHyperLevelLock, () -> ModConfig.fireworkHyperLevelLock = !ModConfig.fireworkHyperLevelLock,
+                "Удерживает dy = 0 при горизонтальном взгляде (|pitch| < 12°) для ровного полёта.");
+        fwh.toggle("Анти-столкновение", () -> ModConfig.fireworkHyperWallSafe, () -> ModConfig.fireworkHyperWallSafe = !ModConfig.fireworkHyperWallSafe,
+                "Автоматически сбрасывает скорость перед препятствием на траектории.");
+
         ModuleEntry re = c.add("rocketextender", "RocketExtender", "Продлевает полёт одной ракеты удержанием ping-пакетов (Open-Zio / .rocket).", ModuleCatalog::isRiskyBlocked,
                 () -> ModConfig.rocketExtenderEnabled, RocketExtender::toggle);
         re.slider("Таймаут с", 3, 55, () -> ModConfig.rocketExtenderTimeoutSec, v -> ModConfig.rocketExtenderTimeoutSec = v,

@@ -28,7 +28,7 @@ public final class ChatCommands {
     private static final String[] ALL_COMMANDS = {
             ".vt", ".help", ".safe", ".off", ".friend", ".bind", ".binds", ".profile",
             ".aura", ".ca", ".surround", ".blocker", ".am", ".sm", ".trigger", ".ks",
-            ".spear", ".anchor", ".holesnap", ".windhop", ".rocket", ".striderfly", ".sf",
+            ".spear", ".anchor", ".holesnap", ".windhop", ".rocket", ".fwh", ".fireworkhyper", ".striderfly", ".sf",
             ".bt", ".snaptap", ".xp", ".resync", ".tps", ".pops",
             ".blink", ".freeze", ".bb", ".phase", ".vclip", ".hclip", ".speed", ".lock", ".zoom", ".fb", ".guiscale"
     };
@@ -244,6 +244,11 @@ public final class ChatCommands {
                 return true;
             }
 
+            case ".fwh", ".fireworkhyper", ".fwhyper" -> {
+                FireworkHyperSpeed.toggle();
+                return true;
+            }
+
             case ".striderfly", ".pigfly", ".sf" -> {
                 StriderPigFly.toggle();
                 return true;
@@ -407,7 +412,7 @@ public final class ChatCommands {
                 feedback("§e.ca §7— вкл/выкл CrystalAura");
                 feedback("§e.surround §7— Surround  |  §e.blocker §7— Blocker  |  §e.am §7— AutoMine  |  §e.sm §7— SpeedMine");
                 feedback("§e.trigger §7— TriggerBot  |  §e.ks §7— KeepSprint  |  §e.bt §7— Backtrack  |  §e.xp §7— AutoXP");
-                feedback("§e.spear §7— SpearKill  |  §e.anchor §7— AnchorAura  |  §e.holesnap §7— HoleSnap  |  §e.windhop §7— WindHop  |  §e.rocket §7— RocketExtender  |  §e.sf §7— Strider/Pig Fly");
+                feedback("§e.spear §7— SpearKill  |  §e.anchor §7— AnchorAura  |  §e.holesnap §7— HoleSnap  |  §e.windhop §7— WindHop  |  §e.rocket §7— RocketExtender  |  §e.fwh §7— Firework Hyper  |  §e.sf §7— Strider/Pig Fly");
                 feedback("§e.resync §7— ресинк инвентаря  |  §e.tps §7— TPS сервера  |  §e.pops §7— счётчик тотемов");
                 feedback("§e.profile <save | load | del | list> [имя] §7— пользовательские профили");
                 feedback("§e.bind <модуль> <клавиша | none> §7— назначить/снять бинд (список: §e.binds§7)");
