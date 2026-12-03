@@ -2,7 +2,11 @@ package org.lavaelytraunfix;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.NetherPortalBlock;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.lavaelytraunfix.core.RotationManager;
@@ -11,25 +15,33 @@ import org.lavaelytraunfix.core.SetbackTracker;
 import java.util.Locale;
 
 /**
- * Firework HyperSpeed & Control (EXP-09 + EXP-18 для GrimAC 2.3.75 / Minecraft 26.3):
- * - EXP-09: Независимый поосевой зажим fireworksBox ([-1.7, +1.7] по X/Y/Z) даёт до ~33 бл/с прямо,
- *   ~46.7 бл/с по диагонали 45° и до ~58 бл/с по 3D-диагонали с offset = 0, плюс мгновенный тормоз
- *   по Shift и скрытый WASD-стрейф через RotationManager.
- * - EXP-18 (Portal Rocketless ∞): PacketPlayerRespawn.java:171-181 очищает entityMap/chunks при смене
- *   измерения, но не очищает player.fireworks. Запуск 1 ракеты перед порталом Незера/Энда оставляет
- *   fireworksBox активным до конца сессии -> бесконечный полёт без ракет (33–58 бл/с, 0 флагов).
+ * Firework HyperSpeed & Control v3 (EXP-09 + EXP-18 для GrimAC 2.3.75 / Minecraft 26.3):
+ * - EXP-09: Независимый поосевой зажим fireworksBox ([-1.7, +1.7] по X/Y/Z) -> ~33 бл/с прямо,
+ *   ~46.7 бл/с по диагонали 45° и до ~58 бл/с по 3D-диагонали с offset = 0, тормоз по Shift и WASD-стрейф.
+ * - Auto-Rocket: автоматически поджигает следующую ракету из руки/оффхенда без просадки скорости.
+ * - Auto-45°: выравнивает серверный угол по ближайшей 45°-диагонали для постоянных ~46.7 бл/с.
+ * - EXP-18 (Portal Rocketless ∞) + Auto-Portal Latch:
+ *   точное окно захвата 250 мс (только если ракета реально была жива при RESPAWN), автосброс при серии откатов,
+ *   и автозапуск фейерверка на 66–70 тике стояния в портале Незера (прыжок -> ElytraRecast -> ракета).
  */
 public final class FireworkHyperSpeed {
     private static final String ROT_OWNER = "fireworkhyper";
     private static final int ROT_PRIORITY = RotationManager.PRIO_SCAFFOLD + 5;
     private static final double BOX_SAFETY_MARGIN = 0.04;
-    private static final long PORTAL_LATCH_WINDOW_MS = 2500L;
+    private static final long PORTAL_LATCH_WINDOW_MS = 250L;
 
     private static int attachedTicks = 0;
     private static int rocketGraceTicks = 0;
+    private static int autoRocketCooldown = 0;
     private static long lastAttachedRocketMs = 0L;
     private static Object lastSessionConnection = null;
     private static boolean portalLatched = false;
+    private static int portalSetbackStreak = 0;
+    private static int portalCleanFlightTicks = 0;
+
+    // Auto-Portal Latch (внутри портала Незера)
+    private static int portalInsideTicks = 0;
+    private static boolean portalRocketFired = false;
 
     private static boolean controllingNow = false;
     private static boolean brakingNow = false;
@@ -44,6 +56,9 @@ public final class FireworkHyperSpeed {
     public static void reset() {
         attachedTicks = 0;
         rocketGraceTicks = 0;
+        autoRocketCooldown = 0;
+        portalInsideTicks = 0;
+        portalRocketFired = false;
         controllingNow = false;
         brakingNow = false;
         strafingNow = false;
@@ -53,6 +68,8 @@ public final class FireworkHyperSpeed {
 
     public static void clearPortalLatch() {
         portalLatched = false;
+        portalSetbackStreak = 0;
+        portalCleanFlightTicks = 0;
         lastAttachedRocketMs = 0L;
         lastSessionConnection = null;
         reset();
@@ -69,6 +86,8 @@ public final class FireworkHyperSpeed {
 
     public static void togglePortalLatchManual() {
         portalLatched = !portalLatched;
+        portalSetbackStreak = 0;
+        portalCleanFlightTicks = 0;
         if (portalLatched) {
             Minecraft mc = Minecraft.getInstance();
             if (mc != null && mc.player != null) {
@@ -101,6 +120,8 @@ public final class FireworkHyperSpeed {
         if (ModConfig.fireworkHyperPortal && dt >= 0L && dt <= PORTAL_LATCH_WINDOW_MS) {
             boolean wasLatched = portalLatched;
             portalLatched = true;
+            portalSetbackStreak = 0;
+            portalCleanFlightTicks = 0;
             if (!wasLatched) {
                 ChatCommands.sendChat("§b[VVVariousTweaks] §a[FW-HYPER ∞] §fПортал-баг (EXP-18) активирован! Полёт без ракет активен до перезахода.");
             }
@@ -146,10 +167,19 @@ public final class FireworkHyperSpeed {
     }
 
     public static boolean isHudVisible() {
-        return ModConfig.fireworkHyperEnabled && (controllingNow || (ModConfig.fireworkHyperPortal && portalLatched));
+        if (!ModConfig.fireworkHyperEnabled) {
+            return false;
+        }
+        return controllingNow
+                || (ModConfig.fireworkHyperPortal && portalLatched)
+                || (ModConfig.fireworkHyperAutoPortal && portalInsideTicks > 0);
     }
 
     public static String getHudStatusLine() {
+        if (ModConfig.fireworkHyperAutoPortal && portalInsideTicks > 0 && !portalLatched) {
+            return String.format(Locale.US, "§d§l[FW-HYPER] §fПортал: §e%d/80т %s",
+                    Math.min(portalInsideTicks, 80), portalRocketFired ? "§a(Ракета!)" : "");
+        }
         String tag = (ModConfig.fireworkHyperPortal && portalLatched) ? "FW-HYPER ∞" : "FW-HYPER";
         if (!controllingNow) {
             return "§b§l[" + tag + "] §aГотов §7(без ракет)";
@@ -165,12 +195,16 @@ public final class FireworkHyperSpeed {
 
     /**
      * Шаг 1 (в MovementFeatures.onAiStepHead ДО RotationManager.tick):
-     * Запрашивает скрытый серверный поворот при WASD-стрейфе или наборе высоты по пробелу.
+     * Обрабатывает Auto-Portal Latch, Auto-Rocket, Auto-45° и скрытый WASD-стрейф.
      */
     public static void tickPreRotation(LocalPlayer player) {
         controllingNow = false;
         brakingNow = false;
         strafingNow = false;
+
+        if (autoRocketCooldown > 0) {
+            autoRocketCooldown--;
+        }
 
         if (player == null || player.level() == null) {
             clearPortalLatch();
@@ -183,10 +217,9 @@ public final class FireworkHyperSpeed {
 
         if (!ModConfig.fireworkHyperEnabled
                 || !player.isAlive()
-                || !player.isFallFlying()
                 || LavaSpoofState.isActive()
                 || ModConfig.elytraControlEnabled) {
-            if (attachedTicks > 0 || rocketGraceTicks > 0) {
+            if (attachedTicks > 0 || rocketGraceTicks > 0 || portalInsideTicks > 0) {
                 reset();
             } else {
                 RotationManager.clearOwner(ROT_OWNER);
@@ -194,9 +227,61 @@ public final class FireworkHyperSpeed {
             return;
         }
 
+        // Автозапуск фейерверка на 66–70 тике стояния в портале Незера для надёжного EXP-18
+        tickAutoPortalLatch(player);
+
+        if (!player.isFallFlying()) {
+            if (attachedTicks > 0 || rocketGraceTicks > 0) {
+                attachedTicks = 0;
+                rocketGraceTicks = 0;
+            }
+            RotationManager.clearOwner(ROT_OWNER);
+            return;
+        }
+
+        Minecraft mc = Minecraft.getInstance();
+        boolean screenOpen = mc.gui != null && mc.gui.screen() != null;
+        boolean shiftDown = !screenOpen && mc.options != null && mc.options.keyShift.isDown();
+
+        // Автосброс portalLatched, если Grim откатывает (например, ракета успела взорваться до RESPAWN)
+        if (isPortalLatchedActive()) {
+            if (!SetbackTracker.hasPassed(250L)) {
+                portalSetbackStreak++;
+                portalCleanFlightTicks = 0;
+                if (portalSetbackStreak >= 2) {
+                    portalLatched = false;
+                    portalSetbackStreak = 0;
+                    ChatCommands.sendChat("§b[VVVariousTweaks] §e[FW-HYPER ∞] §fОткат — режим без ракет сброшен (ракета исчезла до портала).");
+                }
+            } else {
+                portalCleanFlightTicks++;
+                if (portalCleanFlightTicks >= 12) {
+                    portalSetbackStreak = 0;
+                }
+            }
+        }
+
         if (RocketExtender.isExtending() || isPortalLatchedActive()) {
             rocketGraceTicks = Math.max(rocketGraceTicks, 2);
             attachedTicks = Math.max(attachedTicks, 2);
+        }
+
+        // Auto-Rocket: автоматически поджигает следующую ракету, чтобы скорость не падала
+        if (ModConfig.fireworkHyperAutoRocket
+                && !isPortalLatchedActive()
+                && !RocketExtender.isExtending()
+                && !(ModConfig.fireworkHyperBrake && shiftDown)
+                && !screenOpen
+                && autoRocketCooldown <= 0
+                && mc.gameMode != null) {
+            boolean rocketEnding = rocketGraceTicks <= 1;
+            if (rocketEnding) {
+                InteractionHand fwHand = LavaSpoofState.findFireworkHand(player);
+                if (fwHand != null) {
+                    mc.gameMode.useItem(player, fwHand);
+                    autoRocketCooldown = 12;
+                }
+            }
         }
 
         if (rocketGraceTicks <= 0) {
@@ -211,16 +296,12 @@ public final class FireworkHyperSpeed {
             return;
         }
 
-        Minecraft mc = Minecraft.getInstance();
-        boolean screenOpen = mc.gui != null && mc.gui.screen() != null;
-        boolean shiftDown = !screenOpen && mc.options != null && mc.options.keyShift.isDown();
-
         if (ModConfig.fireworkHyperBrake && shiftDown) {
             RotationManager.clearOwner(ROT_OWNER);
             return;
         }
 
-        if (!ModConfig.fireworkHyperStrafe || screenOpen || mc.options == null) {
+        if (screenOpen || mc.options == null) {
             RotationManager.clearOwner(ROT_OWNER);
             return;
         }
@@ -233,32 +314,77 @@ public final class FireworkHyperSpeed {
 
         int fwd = (up ? 1 : 0) - (down ? 1 : 0);
         int side = (left ? 1 : 0) - (right ? 1 : 0);
-        boolean wantStrafe = (side != 0) || (fwd < 0) || jump;
+        boolean wantStrafe = ModConfig.fireworkHyperStrafe && ((side != 0) || (fwd < 0) || jump);
 
-        if (!wantStrafe) {
+        if (wantStrafe) {
+            float camYaw = player.getYRot();
+            float camPitch = player.getXRot();
+            float targetYaw = camYaw;
+            if (fwd != 0 || side != 0) {
+                double angleRad = Math.atan2(-side, fwd);
+                targetYaw = camYaw + (float) Math.toDegrees(angleRad);
+            }
+            float targetPitch;
+            if (jump) {
+                targetPitch = (fwd != 0 || side != 0) ? -38.0F : -82.0F;
+            } else if (ModConfig.fireworkHyperLevelLock && Math.abs(camPitch) < 12.0F) {
+                targetPitch = 0.0F;
+            } else {
+                targetPitch = camPitch;
+            }
+            RotationManager.request(ROT_OWNER, ROT_PRIORITY, targetYaw, targetPitch, 2, false);
+            strafingNow = true;
+        } else if (ModConfig.fireworkHyperAutoDiag) {
+            // Auto-45°: выравниваем серверный yaw на ближайшую диагональ (45°, 135°, -135°, -45°) -> ~46.7 бл/с
+            float camYaw = player.getYRot();
+            float camPitch = player.getXRot();
+            float diagYaw = Math.round((camYaw - 45.0F) / 90.0F) * 90.0F + 45.0F;
+            float targetPitch = (ModConfig.fireworkHyperLevelLock && Math.abs(camPitch) < 12.0F) ? 0.0F : camPitch;
+            RotationManager.request(ROT_OWNER, ROT_PRIORITY, diagYaw, targetPitch, 2, false);
+        } else {
             RotationManager.clearOwner(ROT_OWNER);
+        }
+    }
+
+    private static void tickAutoPortalLatch(LocalPlayer player) {
+        if (!ModConfig.fireworkHyperAutoPortal || !ModConfig.fireworkHyperPortal || portalLatched) {
+            portalInsideTicks = 0;
+            portalRocketFired = false;
+            return;
+        }
+        Level level = player.level();
+        BlockPos feet = player.blockPosition();
+        boolean inPortal = level.getBlockState(feet).getBlock() instanceof NetherPortalBlock
+                || level.getBlockState(feet.above()).getBlock() instanceof NetherPortalBlock;
+        if (!inPortal) {
+            portalInsideTicks = 0;
+            portalRocketFired = false;
             return;
         }
 
-        float camYaw = player.getYRot();
-        float camPitch = player.getXRot();
-        float targetYaw = camYaw;
-        if (fwd != 0 || side != 0) {
-            // Переводим локальный WASD в мировой yaw (Minecraft: 0=+Z, 90=-X, -90=+X)
-            double angleRad = Math.atan2(-side, fwd);
-            targetYaw = camYaw + (float) Math.toDegrees(angleRad);
-        }
-        float targetPitch;
-        if (jump) {
-            targetPitch = (fwd != 0 || side != 0) ? -38.0F : -82.0F;
-        } else if (ModConfig.fireworkHyperLevelLock && Math.abs(camPitch) < 12.0F) {
-            targetPitch = 0.0F;
-        } else {
-            targetPitch = camPitch;
+        portalInsideTicks++;
+        if (portalRocketFired || portalInsideTicks < 66) {
+            return;
         }
 
-        RotationManager.request(ROT_OWNER, ROT_PRIORITY, targetYaw, targetPitch, 2, false);
-        strafingNow = true;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.gameMode == null || !LavaSpoofState.hasUsableElytra(player)) {
+            return;
+        }
+        InteractionHand fwHand = LavaSpoofState.findFireworkHand(player);
+        if (fwHand == null) {
+            return;
+        }
+
+        if (player.isFallFlying()) {
+            mc.gameMode.useItem(player, fwHand);
+            portalRocketFired = true;
+            autoRocketCooldown = 15;
+        } else if (player.onGround()) {
+            player.jumpFromGround();
+        } else {
+            ElytraRecast.requestSafeDeploy(player);
+        }
     }
 
     /**
@@ -335,7 +461,6 @@ public final class FireworkHyperSpeed {
             brakingNow = true;
         } else {
             double maxBpt = ModConfig.clamp(ModConfig.fireworkHyperMaxBps, 30, 58) / 20.0;
-            // Защита от кика при активном «Без MW»
             if (ModConfig.antiMovedWronglyEnabled) {
                 maxBpt = Math.min(maxBpt, 36.0 / 20.0);
             }
@@ -353,7 +478,6 @@ public final class FireworkHyperSpeed {
                 targetY = curLook.y > 0.04 ? sMaxY : (curLook.y < -0.04 ? sMinY : clamp(0.0, sMinY, sMaxY));
             }
 
-            // Ограничиваем итоговую скорость настроенным лимитом maxBpt
             double mag = Math.sqrt(targetX * targetX + targetY * targetY + targetZ * targetZ);
             if (mag > maxBpt && mag > 1.0e-5) {
                 double scale = maxBpt / mag;
@@ -362,7 +486,6 @@ public final class FireworkHyperSpeed {
                 targetZ = clamp(targetZ * scale, sMinZ, sMaxZ);
             }
 
-            // Анти-столкновение: если впереди твёрдая стена, мягко гасим скорость до безопасной
             if (ModConfig.fireworkHyperWallSafe) {
                 double checkMag = Math.sqrt(targetX * targetX + targetY * targetY + targetZ * targetZ);
                 if (checkMag > 0.5) {
@@ -393,9 +516,6 @@ public final class FireworkHyperSpeed {
         return new Vec3(-xz * Math.sin(ry), -Math.sin(rp), xz * Math.cos(ry));
     }
 
-    /**
-     * Точная копия ванильной 26.3 / GrimAC PredictionEngineElytra.getElytraMovement() + трение (0.99, 0.98, 0.99).
-     */
     private static Vec3 simulateElytraMove(Vec3 v, float yawDeg, float pitchDeg) {
         double vx = v.x;
         double vy = v.y;
@@ -429,9 +549,6 @@ public final class FireworkHyperSpeed {
         return new Vec3(vx * 0.99, vy * 0.98, vz * 0.99);
     }
 
-    /**
-     * Находит входной вектор dmPre такой, что simulateElytraMove(dmPre, clientYaw, clientPitch) == desiredActual.
-     */
     private static Vec3 solvePreTravel(Vec3 desiredActual, float clientYaw, float clientPitch) {
         double vx = desiredActual.x;
         double vy = desiredActual.y;

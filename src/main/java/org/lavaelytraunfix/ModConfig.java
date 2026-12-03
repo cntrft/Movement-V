@@ -128,6 +128,9 @@ public final class ModConfig {
     public static boolean fireworkHyperLevelLock = true;
     public static boolean fireworkHyperWallSafe = true;
     public static boolean fireworkHyperPortal = true;
+    public static boolean fireworkHyperAutoRocket = true;
+    public static boolean fireworkHyperAutoDiag = false;
+    public static boolean fireworkHyperAutoPortal = true;
     public static int maxFireworkSpeedBps = 50;
     public static boolean rocketExtenderEnabled = false;
     public static int rocketExtenderTimeoutSec = 15;
@@ -941,6 +944,9 @@ public final class ModConfig {
         fireworkHyperLevelLock = getBool(p, "fireworkHyperLevelLock", true);
         fireworkHyperWallSafe = getBool(p, "fireworkHyperWallSafe", true);
         fireworkHyperPortal = getBool(p, "fireworkHyperPortal", true);
+        fireworkHyperAutoRocket = getBool(p, "fireworkHyperAutoRocket", true);
+        fireworkHyperAutoDiag = getBool(p, "fireworkHyperAutoDiag", false);
+        fireworkHyperAutoPortal = getBool(p, "fireworkHyperAutoPortal", true);
         int fw = getInt(p, "maxFireworkSpeedBps", 50);
         maxFireworkSpeedBps = fw <= 0 ? 0 : clamp(fw, MIN_FIREWORK_BPS, MAX_FIREWORK_BPS);
         rocketExtenderEnabled = getBool(p, "rocketExtenderEnabled", false);
@@ -1311,6 +1317,9 @@ public final class ModConfig {
         setBool(p, "fireworkHyperLevelLock", fireworkHyperLevelLock);
         setBool(p, "fireworkHyperWallSafe", fireworkHyperWallSafe);
         setBool(p, "fireworkHyperPortal", fireworkHyperPortal);
+        setBool(p, "fireworkHyperAutoRocket", fireworkHyperAutoRocket);
+        setBool(p, "fireworkHyperAutoDiag", fireworkHyperAutoDiag);
+        setBool(p, "fireworkHyperAutoPortal", fireworkHyperAutoPortal);
         setInt(p, "maxFireworkSpeedBps", maxFireworkSpeedBps);
         setBool(p, "rocketExtenderEnabled", rocketExtenderEnabled);
         setInt(p, "rocketExtenderTimeoutSec", rocketExtenderTimeoutSec);
@@ -1712,7 +1721,7 @@ public final class ModConfig {
         try {
             Files.createDirectories(CONFIG_PATH.getParent());
             try (OutputStream out = Files.newOutputStream(CONFIG_PATH)) {
-                p.store(out, "VVVariousTweaks 4.7.15 Config");
+                p.store(out, "VVVariousTweaks 4.7.16 Config");
             }
         } catch (IOException ignored) {
         }

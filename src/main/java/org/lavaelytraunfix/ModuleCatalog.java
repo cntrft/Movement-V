@@ -346,8 +346,14 @@ public final class ModuleCatalog {
                 "Удерживает dy = 0 при горизонтальном взгляде (|pitch| < 12°) для ровного полёта.");
         fwh.toggle("Анти-столкновение", () -> ModConfig.fireworkHyperWallSafe, () -> ModConfig.fireworkHyperWallSafe = !ModConfig.fireworkHyperWallSafe,
                 "Автоматически сбрасывает скорость перед препятствием на траектории.");
+        fwh.toggle("Авто-ракета", () -> ModConfig.fireworkHyperAutoRocket, () -> ModConfig.fireworkHyperAutoRocket = !ModConfig.fireworkHyperAutoRocket,
+                "Автоматически поджигает следующую ракету из руки/оффхенда без просадки скорости.");
+        fwh.toggle("Авто-диагональ 45°", () -> ModConfig.fireworkHyperAutoDiag, () -> ModConfig.fireworkHyperAutoDiag = !ModConfig.fireworkHyperAutoDiag,
+                "Скрыто выравнивает курс по ближайшей диагонали 45° для постоянных ~46.7 бл/с.");
         fwh.toggle("Портал ∞ (EXP-18)", () -> ModConfig.fireworkHyperPortal, () -> ModConfig.fireworkHyperPortal = !ModConfig.fireworkHyperPortal,
                 "После влёта в портал Незера/Энда на ракете включает бесконечный полёт без фейерверков (.fwh inf).");
+        fwh.toggle("Авто-запуск в портале", () -> ModConfig.fireworkHyperAutoPortal, () -> ModConfig.fireworkHyperAutoPortal = !ModConfig.fireworkHyperAutoPortal,
+                "На 66-м тике в портале Незера сам прыгает, раскрывает элитры и запускает ракету для 100% EXP-18.");
 
         ModuleEntry re = c.add("rocketextender", "RocketExtender", "Продлевает полёт одной ракеты удержанием ping-пакетов (Open-Zio / .rocket).", ModuleCatalog::isRiskyBlocked,
                 () -> ModConfig.rocketExtenderEnabled, RocketExtender::toggle);
