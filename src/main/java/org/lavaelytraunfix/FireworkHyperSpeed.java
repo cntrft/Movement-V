@@ -40,9 +40,12 @@ public final class FireworkHyperSpeed {
     private static int portalSetbackStreak = 0;
     private static int portalCleanFlightTicks = 0;
 
-    // Auto-Portal Latch (внутри портала Незера)
+    // Auto-Portal Latch (внутри портала Незера): 4-тиковая легитная последовательность через keyJump
+    // step 0=ждём, 1=нажали Space (прыжок), 2=отпустили Space (сброс lastOnGround/ElytraB),
+    // 3=нажали Space (ванильное раскрытие элитр), 4=отпустили Space + пуск ракеты
     private static int portalInsideTicks = 0;
-    private static int portalAirTicks = 0;
+    private static int portalSeqStep = 0;
+    private static boolean portalHoldingJump = false;
     private static boolean portalRocketFired = false;
     private static boolean portalHoldBrake = false;
 
@@ -60,8 +63,9 @@ public final class FireworkHyperSpeed {
         attachedTicks = 0;
         rocketGraceTicks = 0;
         autoRocketCooldown = 0;
+        releasePortalJumpKey();
         portalInsideTicks = 0;
-        portalAirTicks = 0;
+        portalSeqStep = 0;
         portalRocketFired = false;
         portalHoldBrake = false;
         controllingNow = false;
@@ -186,7 +190,7 @@ public final class FireworkHyperSpeed {
         if (ModConfig.fireworkHyperAutoPortal && portalInsideTicks > 0 && !portalLatched) {
             int targetTick = ModConfig.clamp(ModConfig.fireworkHyperPortalTick, 5, 75);
             String stage = portalRocketFired ? "§a(Ракета!)"
-                    : (portalInsideTicks >= targetTick ? (portalAirTicks >= 2 ? "§b(Элитры)" : "§e(Прыжок)") : "");
+                    : (portalSeqStep >= 3 ? "§b(Элитры)" : (portalSeqStep >= 1 ? "§e(Прыжок)" : ""));
             return String.format(Locale.US, "§d§l[FW-HYPER] §fПортал: §e%d/%dт %s",
                     portalInsideTicks, targetTick, stage);
         }
@@ -356,11 +360,22 @@ public final class FireworkHyperSpeed {
         }
     }
 
+    private static void releasePortalJumpKey() {
+        if (portalHoldingJump) {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc != null && mc.options != null) {
+                mc.options.keyJump.setDown(false);
+            }
+            portalHoldingJump = false;
+        }
+    }
+
     private static void tickAutoPortalLatch(LocalPlayer player) {
         portalHoldBrake = false;
         if (!ModConfig.fireworkHyperAutoPortal || !ModConfig.fireworkHyperPortal || portalLatched) {
+            releasePortalJumpKey();
             portalInsideTicks = 0;
-            portalAirTicks = 0;
+            portalSeqStep = 0;
             portalRocketFired = false;
             return;
         }
@@ -369,20 +384,16 @@ public final class FireworkHyperSpeed {
         boolean inPortal = level.getBlockState(feet).getBlock() instanceof NetherPortalBlock
                 || level.getBlockState(feet.above()).getBlock() instanceof NetherPortalBlock;
         if (!inPortal) {
+            releasePortalJumpKey();
             portalInsideTicks = 0;
-            portalAirTicks = 0;
+            portalSeqStep = 0;
             portalRocketFired = false;
             return;
         }
 
         portalInsideTicks++;
-        if (player.onGround()) {
-            portalAirTicks = 0;
-        } else {
-            portalAirTicks++;
-        }
-
         if (portalRocketFired) {
+            releasePortalJumpKey();
             // Удерживаем игрока внутри рамки портала (0.0 бл/с внутри fireworksBox), чтобы ракета не вынесла наружу до RESPAWN
             portalHoldBrake = true;
             return;
@@ -390,30 +401,63 @@ public final class FireworkHyperSpeed {
 
         int triggerTick = ModConfig.clamp(ModConfig.fireworkHyperPortalTick, 5, 75);
         if (portalInsideTicks < triggerTick) {
+            releasePortalJumpKey();
+            portalSeqStep = 0;
             return;
         }
 
         Minecraft mc = Minecraft.getInstance();
-        if (mc.gameMode == null || !LavaSpoofState.hasUsableElytra(player)) {
+        if (mc.gameMode == null || mc.options == null || !LavaSpoofState.hasUsableElytra(player)) {
+            releasePortalJumpKey();
             return;
         }
         InteractionHand fwHand = ensureFireworkHand(player);
         if (fwHand == null) {
+            releasePortalJumpKey();
             return;
         }
 
+        // Если элитры уже раскрыты — сразу запускаем ракету
         if (player.isFallFlying()) {
+            releasePortalJumpKey();
             useFireworkInternal(mc, player, fwHand);
             portalRocketFired = true;
             portalHoldBrake = true;
             autoRocketCooldown = 15;
-        } else if (player.onGround()) {
-            player.jumpFromGround();
-            portalAirTicks = 0;
-        } else if (portalAirTicks >= 2) {
-            // Ждём 2-й тик в воздухе, чтобы GrimAC сбросил player.lastOnGround=false (PacketEntityAction.java:58),
-            // иначе START_FALL_FLYING отменяется античитом и ракета не может быть запущена.
-            MovementFeatures.sendStartGlide(player);
+            return;
+        }
+
+        // Легитная 4-тиковая последовательность через реальный keyJump (0 откатов Simulation и ElytraB/F):
+        // 0 -> 1: зажимаем Space на земле (PLAYER_INPUT jump=true + ванильный прыжок)
+        // 1 -> 2: отпускаем Space в воздухе (PLAYER_INPUT jump=false + сброс lastOnGround)
+        // 2 -> 3: зажимаем Space в воздухе (PLAYER_INPUT jump=true + ванильное раскрытие элитр)
+        // 3 -> 4: отпускаем Space (на этом тике isFallFlying() уже true -> сработает ветка выше)
+        if (portalSeqStep == 0) {
+            if (player.onGround()) {
+                mc.options.keyJump.setDown(true);
+                portalHoldingJump = true;
+                portalSeqStep = 1;
+            } else {
+                releasePortalJumpKey();
+                portalSeqStep = 2;
+            }
+        } else if (portalSeqStep == 1) {
+            releasePortalJumpKey();
+            portalSeqStep = 2;
+        } else if (portalSeqStep == 2) {
+            if (!player.onGround()) {
+                mc.options.keyJump.setDown(true);
+                portalHoldingJump = true;
+                portalSeqStep = 3;
+            } else {
+                // Если не успели оторваться — повторяем прыжок
+                mc.options.keyJump.setDown(true);
+                portalHoldingJump = true;
+                portalSeqStep = 1;
+            }
+        } else {
+            releasePortalJumpKey();
+            portalSeqStep = 0;
         }
     }
 
