@@ -346,6 +346,8 @@ public final class ModuleCatalog {
                 "Удерживает dy = 0 при горизонтальном взгляде (|pitch| < 12°) для ровного полёта.");
         fwh.toggle("Анти-столкновение", () -> ModConfig.fireworkHyperWallSafe, () -> ModConfig.fireworkHyperWallSafe = !ModConfig.fireworkHyperWallSafe,
                 "Автоматически сбрасывает скорость перед препятствием на траектории.");
+        fwh.toggle("Портал ∞ (EXP-18)", () -> ModConfig.fireworkHyperPortal, () -> ModConfig.fireworkHyperPortal = !ModConfig.fireworkHyperPortal,
+                "После влёта в портал Незера/Энда на ракете включает бесконечный полёт без фейерверков (.fwh inf).");
 
         ModuleEntry re = c.add("rocketextender", "RocketExtender", "Продлевает полёт одной ракеты удержанием ping-пакетов (Open-Zio / .rocket).", ModuleCatalog::isRiskyBlocked,
                 () -> ModConfig.rocketExtenderEnabled, RocketExtender::toggle);

@@ -245,6 +245,18 @@ public final class ChatCommands {
             }
 
             case ".fwh", ".fireworkhyper", ".fwhyper" -> {
+                if (parts.length >= 2) {
+                    String sub = parts[1].toLowerCase(Locale.ROOT);
+                    if ("inf".equals(sub) || "latch".equals(sub) || "portal".equals(sub)) {
+                        FireworkHyperSpeed.togglePortalLatchManual();
+                        return true;
+                    }
+                    if ("clear".equals(sub) || "reset".equals(sub)) {
+                        FireworkHyperSpeed.clearPortalLatch();
+                        feedback("§7[FW-HYPER ∞] Портал-фиксация сброшена.");
+                        return true;
+                    }
+                }
                 FireworkHyperSpeed.toggle();
                 return true;
             }

@@ -11,23 +11,26 @@ import org.lavaelytraunfix.core.SetbackTracker;
 import java.util.Locale;
 
 /**
- * Firework HyperSpeed & Control (EXP-09 для GrimAC 2.3.75 / Minecraft 26.3):
- * Использует независимый поосевой зажим fireworksBox в UncertaintyHandler.java:155-180
- * и PredictionEngine.java:532-541 ([-1.7, +1.7] по каждой оси X/Y/Z):
- * - Разгон по прямой до ~33 бл/с, по диагонали 45° до ~46.7 бл/с, по 3D-диагонали до ~58 бл/с
- *   с offset = 0.000000 (при 1-тиковом прогреве после спавна ракеты для подтверждения ENTITY_METADATA).
- * - Мгновенный бесфлаговый тормоз до 0 бл/с по Shift (0.0 всегда лежит внутри fireworksBox).
- * - Скрытый WASD-стрейф и набор высоты (Space) через RotationManager (приоритет 55, уступает PvP-аурам):
- *   камера игрока остаётся свободной, а серверный взгляд раскрывает fireworksBox в нужном направлении.
- * - Удержание высоты (Level Lock) при горизонтальном взгляде (|pitch| < 12°) без сноса по Y.
+ * Firework HyperSpeed & Control (EXP-09 + EXP-18 для GrimAC 2.3.75 / Minecraft 26.3):
+ * - EXP-09: Независимый поосевой зажим fireworksBox ([-1.7, +1.7] по X/Y/Z) даёт до ~33 бл/с прямо,
+ *   ~46.7 бл/с по диагонали 45° и до ~58 бл/с по 3D-диагонали с offset = 0, плюс мгновенный тормоз
+ *   по Shift и скрытый WASD-стрейф через RotationManager.
+ * - EXP-18 (Portal Rocketless ∞): PacketPlayerRespawn.java:171-181 очищает entityMap/chunks при смене
+ *   измерения, но не очищает player.fireworks. Запуск 1 ракеты перед порталом Незера/Энда оставляет
+ *   fireworksBox активным до конца сессии -> бесконечный полёт без ракет (33–58 бл/с, 0 флагов).
  */
 public final class FireworkHyperSpeed {
     private static final String ROT_OWNER = "fireworkhyper";
     private static final int ROT_PRIORITY = RotationManager.PRIO_SCAFFOLD + 5;
     private static final double BOX_SAFETY_MARGIN = 0.04;
+    private static final long PORTAL_LATCH_WINDOW_MS = 2500L;
 
     private static int attachedTicks = 0;
     private static int rocketGraceTicks = 0;
+    private static long lastAttachedRocketMs = 0L;
+    private static Object lastSessionConnection = null;
+    private static boolean portalLatched = false;
+
     private static boolean controllingNow = false;
     private static boolean brakingNow = false;
     private static boolean strafingNow = false;
@@ -35,6 +38,9 @@ public final class FireworkHyperSpeed {
 
     private FireworkHyperSpeed() {}
 
+    /**
+     * Мягкий сброс при приземлении/переходе (сохраняет EXP-18 portalLatched в пределах той же сессии).
+     */
     public static void reset() {
         attachedTicks = 0;
         rocketGraceTicks = 0;
@@ -43,6 +49,13 @@ public final class FireworkHyperSpeed {
         strafingNow = false;
         lastSpeedBps = 0.0;
         RotationManager.clearOwner(ROT_OWNER);
+    }
+
+    public static void clearPortalLatch() {
+        portalLatched = false;
+        lastAttachedRocketMs = 0L;
+        lastSessionConnection = null;
+        reset();
     }
 
     public static void toggle() {
@@ -54,15 +67,59 @@ public final class FireworkHyperSpeed {
         ChatCommands.sendChat("§b[VVVariousTweaks] §fFirework HyperSpeed: " + (ModConfig.fireworkHyperEnabled ? "§aВКЛ" : "§7ВЫКЛ"));
     }
 
+    public static void togglePortalLatchManual() {
+        portalLatched = !portalLatched;
+        if (portalLatched) {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc != null && mc.player != null) {
+                lastSessionConnection = mc.player.connection;
+            }
+            ChatCommands.sendChat("§b[VVVariousTweaks] §a[FW-HYPER ∞] §fРежим без ракет включён вручную (убедитесь, что влетели в портал на ракете).");
+        } else {
+            reset();
+            ChatCommands.sendChat("§b[VVVariousTweaks] §7[FW-HYPER ∞] Режим без ракет сброшен.");
+        }
+    }
+
+    /**
+     * Вызывается из LocalPlayerMixin.handlePacketEngine() при смене измерения (oldLevel != player.level()).
+     */
+    public static void onDimensionChange(LocalPlayer player) {
+        if (player == null) {
+            clearPortalLatch();
+            return;
+        }
+        Object conn = player.connection;
+        if (lastSessionConnection != null && conn != lastSessionConnection) {
+            clearPortalLatch();
+            lastSessionConnection = conn;
+            return;
+        }
+        lastSessionConnection = conn;
+
+        long dt = System.currentTimeMillis() - lastAttachedRocketMs;
+        if (ModConfig.fireworkHyperPortal && dt >= 0L && dt <= PORTAL_LATCH_WINDOW_MS) {
+            boolean wasLatched = portalLatched;
+            portalLatched = true;
+            if (!wasLatched) {
+                ChatCommands.sendChat("§b[VVVariousTweaks] §a[FW-HYPER ∞] §fПортал-баг (EXP-18) активирован! Полёт без ракет активен до перезахода.");
+            }
+        }
+    }
+
     /**
      * Вызывается из FireworkRocketEntityMixin.adjustFireworkVelocity() на каждом тике прикреплённой ракеты.
-     * Возвращает true, если нужно подавить ванильный лимит 1.5 бл/т (управление берёт applyPreTravelVelocity).
+     * Всегда фиксирует время ракеты (для EXP-18 даже если модуль включат позже).
+     * Возвращает true, если нужно подавить ванильный лимит 1.5 бл/т.
      */
     public static boolean onRocketTick(LocalPlayer player) {
+        if (player == null || !player.isAlive() || !player.isFallFlying()) {
+            return false;
+        }
+        lastAttachedRocketMs = System.currentTimeMillis();
+        lastSessionConnection = player.connection;
+
         if (!ModConfig.fireworkHyperEnabled
-                || player == null
-                || !player.isAlive()
-                || !player.isFallFlying()
                 || LavaSpoofState.isActive()
                 || ModConfig.elytraControlEnabled) {
             return false;
@@ -73,7 +130,11 @@ public final class FireworkHyperSpeed {
             return false;
         }
         // 1-тиковый прогрев: даём GrimAC подтвердить ENTITY_METADATA (attachedEntityId) до первого буста
-        return attachedTicks >= 2 || RocketExtender.isExtending();
+        return attachedTicks >= 2 || RocketExtender.isExtending() || isPortalLatchedActive();
+    }
+
+    public static boolean isPortalLatchedActive() {
+        return ModConfig.fireworkHyperEnabled && ModConfig.fireworkHyperPortal && portalLatched;
     }
 
     public static boolean isControllingNow() {
@@ -85,17 +146,21 @@ public final class FireworkHyperSpeed {
     }
 
     public static boolean isHudVisible() {
-        return ModConfig.fireworkHyperEnabled && controllingNow;
+        return ModConfig.fireworkHyperEnabled && (controllingNow || (ModConfig.fireworkHyperPortal && portalLatched));
     }
 
     public static String getHudStatusLine() {
+        String tag = (ModConfig.fireworkHyperPortal && portalLatched) ? "FW-HYPER ∞" : "FW-HYPER";
+        if (!controllingNow) {
+            return "§b§l[" + tag + "] §aГотов §7(без ракет)";
+        }
         if (brakingNow) {
-            return "§b§l[FW-HYPER] §eТормоз (0.0 бл/с)";
+            return "§b§l[" + tag + "] §eТормоз (0.0 бл/с)";
         }
         if (strafingNow) {
-            return String.format(Locale.US, "§b§l[FW-HYPER] §dСтрейф §7| §f%.1f бл/с", lastSpeedBps);
+            return String.format(Locale.US, "§b§l[%s] §dСтрейф §7| §f%.1f бл/с", tag, lastSpeedBps);
         }
-        return String.format(Locale.US, "§b§l[FW-HYPER] §a%.1f бл/с", lastSpeedBps);
+        return String.format(Locale.US, "§b§l[%s] §a%.1f бл/с", tag, lastSpeedBps);
     }
 
     /**
@@ -107,20 +172,29 @@ public final class FireworkHyperSpeed {
         brakingNow = false;
         strafingNow = false;
 
+        if (player == null || player.level() == null) {
+            clearPortalLatch();
+            return;
+        }
+        if (lastSessionConnection != null && player.connection != lastSessionConnection) {
+            clearPortalLatch();
+        }
+        lastSessionConnection = player.connection;
+
         if (!ModConfig.fireworkHyperEnabled
-                || player == null
                 || !player.isAlive()
-                || player.level() == null
                 || !player.isFallFlying()
                 || LavaSpoofState.isActive()
                 || ModConfig.elytraControlEnabled) {
             if (attachedTicks > 0 || rocketGraceTicks > 0) {
                 reset();
+            } else {
+                RotationManager.clearOwner(ROT_OWNER);
             }
             return;
         }
 
-        if (RocketExtender.isExtending()) {
+        if (RocketExtender.isExtending() || isPortalLatchedActive()) {
             rocketGraceTicks = Math.max(rocketGraceTicks, 2);
             attachedTicks = Math.max(attachedTicks, 2);
         }

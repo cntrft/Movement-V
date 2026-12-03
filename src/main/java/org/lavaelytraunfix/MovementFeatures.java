@@ -1134,6 +1134,7 @@ public final class MovementFeatures {
                 && !ModConfig.elytraPitchEnabled
                 && !(ModConfig.airBrakeEnabled && shiftDown)
                 && !FireworkHyperSpeed.isBrakingNow()
+                && !FireworkHyperSpeed.isPortalLatchedActive()
                 && !isElytraBouncing(player)
                 && autoBoostCooldown <= 0 && !screenOpen) {
             double speedBps = player.getDeltaMovement().length() * 20.0;
