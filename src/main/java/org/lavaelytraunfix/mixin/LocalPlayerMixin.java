@@ -65,6 +65,14 @@ public abstract class LocalPlayerMixin {
         LocalPlayer player = (LocalPlayer) (Object) this;
 
         if (LavaSpoofState.lastLevel != player.level() || !player.isAlive()) {
+            boolean worldChanged = LavaSpoofState.lastLevel != null
+                    && player.level() != null
+                    && LavaSpoofState.lastLevel != player.level();
+            if (worldChanged && player.isAlive()) {
+                org.lavaelytraunfix.FireworkHyperSpeed.onDimensionChange(player);
+            } else if (player.level() == null) {
+                org.lavaelytraunfix.FireworkHyperSpeed.clearPortalLatch();
+            }
             LavaSpoofState.lastLevel = player.level();
             LavaSpoofState.reset();
             LavaSpoofState.resetNoHungerTracking();
