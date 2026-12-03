@@ -421,9 +421,7 @@ public final class HudRenderer {
                     : (ModConfig.rocketExtenderTimeoutSec + "с");
             case "spearkill" -> ModConfig.spearBoostMode ? "Boost" : (ModConfig.spearMaxRange + "м");
             case "fireworkspeed" -> ModConfig.maxFireworkSpeedBps <= 0 ? "MAX" : (ModConfig.maxFireworkSpeedBps + " бл/с");
-            case "striderfly" -> String.format(Locale.US, "%s | %dt",
-                    ModConfig.striderFlyMomentum ? ("Boost+" + ModConfig.striderFlyMaxMomentum) : String.format(Locale.US, "%.2f", ModConfig.striderFlyStepHundredths / 100.0),
-                    ModConfig.striderFlyDummyTicks);
+            case "striderfly" -> String.format(Locale.US, "%.2f | %dt", ModConfig.striderFlyStepHundredths / 100.0, ModConfig.striderFlyDummyTicks);
             default -> null;
         };
     }

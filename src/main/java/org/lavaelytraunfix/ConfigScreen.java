@@ -2200,30 +2200,18 @@ public class ConfigScreen extends Screen {
         c.add("boatfly", "Полёт на лодке", "Свободный полёт на лодке (Пробел / Shift).", ConfigScreen::isRiskyBlocked,
                 () -> ModConfig.boatFlyEnabled, () -> ModConfig.boatFlyEnabled = !ModConfig.boatFlyEnabled);
 
-        ModuleEntry spf = c.add("striderfly", "Strider/Pig Fly", "GrimAC 2.3.75 v3 полёт на Страйдере/Свинье (удочка в руке): прогрев при посадке, Smart Ground, Adaptive Boost, Water Skim (.sf).",
+        ModuleEntry spf = c.add("striderfly", "Strider/Pig Fly", "GrimAC 2.3.75 стабильный обход на Страйдере/Свинье (удочка в руке): прогрев при посадке, Hover + ребейз ±0.43 + безопасный спуск (.sf).",
                 () -> false, () -> ModConfig.striderPigFlyEnabled, StriderPigFly::toggle);
-        spf.toggle("Только воздух/вода", () -> ModConfig.striderFlySmartGround, () -> ModConfig.striderFlySmartGround = !ModConfig.striderFlySmartGround,
-                "На земле (и лаве у страйдера) едет ванильно (0 откатов и ступеньки), при сходе с края/на воде — полёт.");
         spf.slider("Шаг X/Z", 15, 43, () -> ModConfig.striderFlyStepHundredths, v -> ModConfig.striderFlyStepHundredths = v,
-                v -> String.format("Шаг: %.2f бл.", v / 100.0), "Квадратный шаг ребейза за цикл (0.42 — стабильный максимум без флагов GrimAC).");
+                v -> String.format("Шаг: %.2f бл.", v / 100.0), "Чистый шаг ребейза за цикл (0.42 — 0 флагов GrimAC).");
         spf.slider("Пауза (Dummy)", 1, 5, () -> ModConfig.striderFlyDummyTicks, v -> ModConfig.striderFlyDummyTicks = v,
-                v -> "Dummy: " + v + "т", "1т — быстрый цикл 1:1 (в Climb автоматически ≥2т под 3-тиковый трекер).");
-        spf.toggle("Импульс (Boost)", () -> ModConfig.striderFlyMomentum, () -> ModConfig.striderFlyMomentum = !ModConfig.striderFlyMomentum,
-                "Адаптивный разгон в коридоре Grim (сброс на земле/при резких поворотах и после откатов).");
-        spf.slider("Макс. разгон", 0, 50, () -> ModConfig.striderFlyMaxMomentum, v -> ModConfig.striderFlyMaxMomentum = v,
-                v -> String.format("Разгон: +%.2f", v / 100.0), "Добавка к шагу за счёт импульса (0.22 — стабильные ~6.4–9.0 бл/с без откатов).");
-        spf.toggle("Не топить (Water Skim)", () -> ModConfig.striderFlyWaterSkim, () -> ModConfig.striderFlyWaterSkim = !ModConfig.striderFlyWaterSkim,
-                "Держит моба по реальной высоте воды (не скидывает со свиньи) + держит SwimHop наготове.");
-        spf.toggle("Плавная камера", () -> ModConfig.striderFlySmoothVisual, () -> ModConfig.striderFlySmoothVisual = !ModConfig.striderFlySmoothVisual,
-                "Интерполяция позиции на dummy-тиках — убирает рывки и дёрганье картинки.");
-        spf.toggle("Авто-шаг 1.0", () -> ModConfig.striderFlyAutoStep, () -> ModConfig.striderFlyAutoStep = !ModConfig.striderFlyAutoStep,
-                "Ванильная передача на 2 тика при упоре в ступеньку ≤1.0 бл. (без телепорт-отката).");
+                v -> "Dummy: " + v + "т", "2т — стабильный цикл в такт с 3-тиковым трекером сервера 26.3.");
         spf.toggle("Набор высоты", () -> ModConfig.striderFlyClimb, () -> ModConfig.striderFlyClimb = !ModConfig.striderFlyClimb,
-                "Взлёт по пробелу: подтверждённый Auto-SwimHop у воды/лавы, лестницы/лианы/подмостки, слизь.");
+                "Разгон вверх по пробелу при стартовом импульсе (слизь / вода / лава).");
         spf.toggle("Спуск взглядом", () -> ModConfig.striderFlyPitchDescend, () -> ModConfig.striderFlyPitchDescend = !ModConfig.striderFlyPitchDescend,
-                "Бесфлаговый плавный спуск при взгляде вниз (>35°) на W — без нажатия Shift.");
+                "Бесфлаговый спуск -0.06 за цикл при взгляде вниз (>35°) на W — без нажатия Shift.");
         spf.toggle("Анти-кик", () -> ModConfig.striderFlyAntiKick, () -> ModConfig.striderFlyAntiKick = !ModConfig.striderFlyAntiKick,
-                "Микроспуск -0.04 каждые 35 тиков в воздухе против кика за allow-flight: false.");
+                "Микроспуск -0.04 каждые 35 тиков в воздухе (не опускает ниже поверхности воды).");
         return c;
     }
 
