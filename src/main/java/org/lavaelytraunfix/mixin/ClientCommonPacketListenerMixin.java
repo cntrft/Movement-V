@@ -18,6 +18,7 @@ import org.lavaelytraunfix.LavaSpoofState;
 import org.lavaelytraunfix.ModConfig;
 import org.lavaelytraunfix.MovementFeatures;
 import org.lavaelytraunfix.RocketExtender;
+import org.lavaelytraunfix.StriderPigFly;
 import org.lavaelytraunfix.UtilityModules;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -65,6 +66,12 @@ public abstract class ClientCommonPacketListenerMixin {
         }
 
         if (LavaSpoofState.isActive()) {
+            return;
+        }
+
+        // Strider/Pig Fly (EXP-02): на dummy-тиках отменяем VEHICLE_MOVE, оставляя PLAYER_ROTATION и CLIENT_TICK_END
+        if (StriderPigFly.shouldCancelOutgoing(packet)) {
+            ci.cancel();
             return;
         }
 

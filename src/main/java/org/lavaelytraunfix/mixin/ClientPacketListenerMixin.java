@@ -8,6 +8,7 @@ import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundExplodePacket;
 import net.minecraft.network.protocol.game.ClientboundLevelEventPacket;
+import net.minecraft.network.protocol.game.ClientboundMoveVehiclePacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerRotationPacket;
 import net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket;
@@ -21,6 +22,7 @@ import org.lavaelytraunfix.GrimModules;
 import org.lavaelytraunfix.ModConfig;
 import org.lavaelytraunfix.RocketExtender;
 import org.lavaelytraunfix.SpeedMine;
+import org.lavaelytraunfix.StriderPigFly;
 import org.lavaelytraunfix.Surround;
 import org.lavaelytraunfix.TacticalTrap;
 import org.lavaelytraunfix.core.RotationManager;
@@ -124,6 +126,14 @@ public abstract class ClientPacketListenerMixin {
         this.mv$noRotateYaw = Float.NaN;
         if (player != null && ModConfig.noRotateEnabled) {
             restoreNoRotateGcdSafe(player, yaw, pitch, serverYaw, serverPitch);
+        }
+    }
+
+    @Inject(method = "handleMoveVehicle", at = @At("TAIL"), require = 0)
+    private void onHandleMoveVehicleTail(ClientboundMoveVehiclePacket packet, CallbackInfo ci) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.isSameThread()) {
+            StriderPigFly.onServerVehicleTeleport();
         }
     }
 
