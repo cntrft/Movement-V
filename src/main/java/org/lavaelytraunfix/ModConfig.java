@@ -397,8 +397,13 @@ public final class ModConfig {
     public static boolean maxHorseJumpEnabled = false;
     public static boolean boatFlyEnabled = false;
     public static boolean striderPigFlyEnabled = false;
-    public static int striderFlyStepHundredths = 42;
-    public static int striderFlyDummyTicks = 2;
+    public static int striderFlyStepHundredths = 43;
+    public static int striderFlyDummyTicks = 1;
+    public static boolean striderFlyMomentum = true;
+    public static int striderFlyMaxMomentum = 42;
+    public static boolean striderFlyWaterSkim = true;
+    public static boolean striderFlyAutoStep = true;
+    public static boolean striderFlySmoothVisual = true;
     public static boolean striderFlyClimb = true;
     public static boolean striderFlyPitchDescend = true;
     public static boolean striderFlyAntiKick = true;
@@ -1188,8 +1193,13 @@ public final class ModConfig {
         maxHorseJumpEnabled = getBool(p, "maxHorseJumpEnabled", false);
         boatFlyEnabled = getBool(p, "boatFlyEnabled", false);
         striderPigFlyEnabled = getBool(p, "striderPigFlyEnabled", false);
-        striderFlyStepHundredths = clamp(getInt(p, "striderFlyStepHundredths", 42), 15, 44);
-        striderFlyDummyTicks = clamp(getInt(p, "striderFlyDummyTicks", 2), 1, 5);
+        striderFlyStepHundredths = clamp(getInt(p, "striderFlyStepHundredths", 43), 15, 44);
+        striderFlyDummyTicks = clamp(getInt(p, "striderFlyDummyTicks", 1), 1, 5);
+        striderFlyMomentum = getBool(p, "striderFlyMomentum", true);
+        striderFlyMaxMomentum = clamp(getInt(p, "striderFlyMaxMomentum", 42), 0, 55);
+        striderFlyWaterSkim = getBool(p, "striderFlyWaterSkim", true);
+        striderFlyAutoStep = getBool(p, "striderFlyAutoStep", true);
+        striderFlySmoothVisual = getBool(p, "striderFlySmoothVisual", true);
         striderFlyClimb = getBool(p, "striderFlyClimb", true);
         striderFlyPitchDescend = getBool(p, "striderFlyPitchDescend", true);
         striderFlyAntiKick = getBool(p, "striderFlyAntiKick", true);
@@ -1549,6 +1559,11 @@ public final class ModConfig {
         setBool(p, "striderPigFlyEnabled", striderPigFlyEnabled);
         setInt(p, "striderFlyStepHundredths", striderFlyStepHundredths);
         setInt(p, "striderFlyDummyTicks", striderFlyDummyTicks);
+        setBool(p, "striderFlyMomentum", striderFlyMomentum);
+        setInt(p, "striderFlyMaxMomentum", striderFlyMaxMomentum);
+        setBool(p, "striderFlyWaterSkim", striderFlyWaterSkim);
+        setBool(p, "striderFlyAutoStep", striderFlyAutoStep);
+        setBool(p, "striderFlySmoothVisual", striderFlySmoothVisual);
         setBool(p, "striderFlyClimb", striderFlyClimb);
         setBool(p, "striderFlyPitchDescend", striderFlyPitchDescend);
         setBool(p, "striderFlyAntiKick", striderFlyAntiKick);
@@ -1688,7 +1703,7 @@ public final class ModConfig {
         try {
             Files.createDirectories(CONFIG_PATH.getParent());
             try (OutputStream out = Files.newOutputStream(CONFIG_PATH)) {
-                p.store(out, "VVVariousTweaks 4.7.9 Config");
+                p.store(out, "VVVariousTweaks 4.7.10 Config");
             }
         } catch (IOException ignored) {
         }
