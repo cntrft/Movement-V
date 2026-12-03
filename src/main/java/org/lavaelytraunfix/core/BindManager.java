@@ -15,6 +15,7 @@ import org.lavaelytraunfix.BedrockBreaker;
 import org.lavaelytraunfix.BlinkState;
 import org.lavaelytraunfix.ChatCommands;
 import org.lavaelytraunfix.CrystalAura;
+import org.lavaelytraunfix.FireworkHyperSpeed;
 import org.lavaelytraunfix.FreeCameraState;
 import org.lavaelytraunfix.GhostBlockFixer;
 import org.lavaelytraunfix.KillAura;
@@ -373,6 +374,8 @@ public final class BindManager {
                 () -> ModConfig.elytraPitchEnabled = !ModConfig.elytraPitchEnabled, false, false);
         reg("fireworkspeed", "Ракеты", () -> false, () -> ModConfig.uncapFireworkSpeed,
                 () -> ModConfig.uncapFireworkSpeed = !ModConfig.uncapFireworkSpeed, false, false);
+        reg("fireworkhyper", "Firework Hyper", () -> false, () -> ModConfig.fireworkHyperEnabled,
+                FireworkHyperSpeed::toggle, true, false);
         reg("rocketextender", "RocketExtender", BindManager::isRiskyBlocked, () -> ModConfig.rocketExtenderEnabled, RocketExtender::toggle, true, false);
         reg("elytrarecast", "ElytraRecast", () -> false, () -> ModConfig.elytraRecastEnabled,
                 () -> ModConfig.elytraRecastEnabled = !ModConfig.elytraRecastEnabled, false, false);

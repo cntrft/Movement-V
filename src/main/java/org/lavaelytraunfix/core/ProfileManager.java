@@ -15,6 +15,7 @@ import org.lavaelytraunfix.Backtrack;
 import org.lavaelytraunfix.BedrockBreaker;
 import org.lavaelytraunfix.BlinkState;
 import org.lavaelytraunfix.CrystalAura;
+import org.lavaelytraunfix.FireworkHyperSpeed;
 import org.lavaelytraunfix.FreeCameraState;
 import org.lavaelytraunfix.GhostBlockFixer;
 import org.lavaelytraunfix.GrimModules;
@@ -165,6 +166,7 @@ public final class ProfileManager {
         StriderPigFly.reset();
         AutoWindCharge.reset();
         RocketExtender.endExtension();
+        FireworkHyperSpeed.reset();
         AnchorAura.reset();
         HoleSnap.reset();
         TacticalTrap.reset();
