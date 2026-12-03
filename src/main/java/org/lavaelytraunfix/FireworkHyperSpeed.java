@@ -5,6 +5,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.NetherPortalBlock;
 import net.minecraft.world.phys.AABB;
@@ -120,8 +121,10 @@ public final class FireworkHyperSpeed {
         }
         lastSessionConnection = conn;
 
-        long dt = System.currentTimeMillis() - lastAttachedRocketMs;
-        if (ModConfig.fireworkHyperPortal && dt >= 0L && dt <= PORTAL_LATCH_WINDOW_MS) {
+        // Проверяем тиковое состояние ДО экрана загрузки мира (wall-clock 250мс ломался на Loading terrain):
+        // rocketGraceTicks > 0 означает, что ракета была жива на последнем тике перед выгрузкой старого мира.
+        boolean rocketWasAliveAtTeleport = rocketGraceTicks > 0 || portalRocketFired;
+        if (ModConfig.fireworkHyperPortal && rocketWasAliveAtTeleport) {
             boolean wasLatched = portalLatched;
             portalLatched = true;
             portalSetbackStreak = 0;
@@ -143,6 +146,7 @@ public final class FireworkHyperSpeed {
         }
         lastAttachedRocketMs = System.currentTimeMillis();
         lastSessionConnection = player.connection;
+        rocketGraceTicks = 2;
 
         if (!ModConfig.fireworkHyperEnabled
                 || LavaSpoofState.isActive()
@@ -150,7 +154,6 @@ public final class FireworkHyperSpeed {
             return false;
         }
         attachedTicks = Math.min(attachedTicks + 1, 1000);
-        rocketGraceTicks = 2;
         if (!SetbackTracker.hasPassed(250L)) {
             return false;
         }
@@ -394,7 +397,7 @@ public final class FireworkHyperSpeed {
         if (mc.gameMode == null || !LavaSpoofState.hasUsableElytra(player)) {
             return;
         }
-        InteractionHand fwHand = LavaSpoofState.findFireworkHand(player);
+        InteractionHand fwHand = ensureFireworkHand(player);
         if (fwHand == null) {
             return;
         }
@@ -609,6 +612,20 @@ public final class FireworkHyperSpeed {
 
     private static double shrinkMax(double min, double max, double margin) {
         return (min + margin < max - margin) ? (max - margin) : ((min + max) * 0.5);
+    }
+
+    private static InteractionHand ensureFireworkHand(LocalPlayer player) {
+        InteractionHand hand = LavaSpoofState.findFireworkHand(player);
+        if (hand != null) {
+            return hand;
+        }
+        for (int slot = 0; slot < 9; slot++) {
+            if (player.getInventory().getItem(slot).is(Items.FIREWORK_ROCKET)) {
+                player.getInventory().setSelectedSlot(slot);
+                return InteractionHand.MAIN_HAND;
+            }
+        }
+        return null;
     }
 
     private static void useFireworkInternal(Minecraft mc, LocalPlayer player, InteractionHand hand) {
