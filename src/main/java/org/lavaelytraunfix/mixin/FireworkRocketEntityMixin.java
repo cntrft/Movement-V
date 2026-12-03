@@ -6,6 +6,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.projectile.FireworkRocketEntity;
 import net.minecraft.world.phys.Vec3;
+import org.lavaelytraunfix.FireworkHyperSpeed;
 import org.lavaelytraunfix.ModConfig;
 import org.lavaelytraunfix.RocketExtender;
 import org.spongepowered.asm.mixin.Mixin;
@@ -40,6 +41,13 @@ public abstract class FireworkRocketEntityMixin {
     ) {
         if (!(entity instanceof LocalPlayer player) || !player.isFallFlying()) {
             original.call(entity, vanillaNewDelta);
+            return;
+        }
+
+        // GrimAC 2.3.75 Firework HyperSpeed & Control (EXP-09):
+        // При активном контроле сохраняем чистую clientVelocity, а точный шаг применяем перед travel()
+        if (FireworkHyperSpeed.onRocketTick(player)) {
+            original.call(entity, player.getDeltaMovement());
             return;
         }
 
