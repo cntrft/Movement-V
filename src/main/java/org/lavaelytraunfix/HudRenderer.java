@@ -129,7 +129,7 @@ public final class HudRenderer {
     }
 
     public static void render(Object graphics) {
-        if (!ModConfig.hudEnabled && !ModConfig.arrayListEnabled && !BlinkState.active && !AirFreezeState.active && !BedrockBreaker.isActive() && !AutoXP.isActiveNow() && !UtilityModules.isChorusHolding() && !RocketExtender.isExtending()) {
+        if (!ModConfig.hudEnabled && !ModConfig.arrayListEnabled && !BlinkState.active && !AirFreezeState.active && !BedrockBreaker.isActive() && !AutoXP.isActiveNow() && !UtilityModules.isChorusHolding() && !RocketExtender.isExtending() && !StriderPigFly.isHudVisible()) {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
@@ -189,6 +189,9 @@ public final class HudRenderer {
         }
         if (RocketExtender.isExtending()) {
             lines.add(String.format(Locale.US, "§b§l[ROCKET] §fОсталось: %.1fс", RocketExtender.getRemainingSeconds()));
+        }
+        if (StriderPigFly.isHudVisible()) {
+            lines.add(StriderPigFly.getHudStatusLine());
         }
         if (BlinkState.active) {
             double dist = player.position().distanceTo(BlinkState.startPos);
@@ -418,6 +421,7 @@ public final class HudRenderer {
                     : (ModConfig.rocketExtenderTimeoutSec + "с");
             case "spearkill" -> ModConfig.spearBoostMode ? "Boost" : (ModConfig.spearMaxRange + "м");
             case "fireworkspeed" -> ModConfig.maxFireworkSpeedBps <= 0 ? "MAX" : (ModConfig.maxFireworkSpeedBps + " бл/с");
+            case "striderfly" -> String.format(Locale.US, "%.2f | %dt", ModConfig.striderFlyStepHundredths / 100.0, ModConfig.striderFlyDummyTicks);
             default -> null;
         };
     }

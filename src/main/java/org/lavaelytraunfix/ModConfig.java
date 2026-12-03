@@ -396,6 +396,12 @@ public final class ModConfig {
     public static boolean entityStepEnabled = false;
     public static boolean maxHorseJumpEnabled = false;
     public static boolean boatFlyEnabled = false;
+    public static boolean striderPigFlyEnabled = false;
+    public static int striderFlyStepHundredths = 42;
+    public static int striderFlyDummyTicks = 2;
+    public static boolean striderFlyClimb = true;
+    public static boolean striderFlyPitchDescend = true;
+    public static boolean striderFlyAntiKick = true;
     public static boolean middleClickExtraEnabled = false;
     public static int middleClickMode = 0;
     public static boolean portalGuiEnabled = false;
@@ -698,6 +704,7 @@ public final class ModConfig {
         entityStepEnabled = false;
         maxHorseJumpEnabled = false;
         boatFlyEnabled = false;
+        striderPigFlyEnabled = false;
         middleClickExtraEnabled = false;
         portalGuiEnabled = false;
         globalEventsEnabled = false;
@@ -752,6 +759,7 @@ public final class ModConfig {
         ToolHelper.reset();
         ElytraRecast.reset();
         ElytraReplace.reset();
+        StriderPigFly.reset();
         InventoryActionManager.reset();
         GhostBlockFixer.reset();
         GrimModules.reset();
@@ -856,6 +864,7 @@ public final class ModConfig {
         if (entityStepEnabled) c++;
         if (maxHorseJumpEnabled) c++;
         if (boatFlyEnabled) c++;
+        if (striderPigFlyEnabled) c++;
         if (middleClickExtraEnabled) c++;
         if (portalGuiEnabled) c++;
         if (globalEventsEnabled) c++;
@@ -1178,6 +1187,12 @@ public final class ModConfig {
         entityStepEnabled = getBool(p, "entityStepEnabled", false);
         maxHorseJumpEnabled = getBool(p, "maxHorseJumpEnabled", false);
         boatFlyEnabled = getBool(p, "boatFlyEnabled", false);
+        striderPigFlyEnabled = getBool(p, "striderPigFlyEnabled", false);
+        striderFlyStepHundredths = clamp(getInt(p, "striderFlyStepHundredths", 42), 15, 44);
+        striderFlyDummyTicks = clamp(getInt(p, "striderFlyDummyTicks", 2), 1, 5);
+        striderFlyClimb = getBool(p, "striderFlyClimb", true);
+        striderFlyPitchDescend = getBool(p, "striderFlyPitchDescend", true);
+        striderFlyAntiKick = getBool(p, "striderFlyAntiKick", true);
         middleClickExtraEnabled = getBool(p, "middleClickExtraEnabled", false);
         middleClickMode = clamp(getInt(p, "middleClickMode", 0), 0, MCE_MODE_NAMES.length - 1);
         portalGuiEnabled = getBool(p, "portalGuiEnabled", false);
@@ -1531,6 +1546,12 @@ public final class ModConfig {
         setBool(p, "entityStepEnabled", entityStepEnabled);
         setBool(p, "maxHorseJumpEnabled", maxHorseJumpEnabled);
         setBool(p, "boatFlyEnabled", boatFlyEnabled);
+        setBool(p, "striderPigFlyEnabled", striderPigFlyEnabled);
+        setInt(p, "striderFlyStepHundredths", striderFlyStepHundredths);
+        setInt(p, "striderFlyDummyTicks", striderFlyDummyTicks);
+        setBool(p, "striderFlyClimb", striderFlyClimb);
+        setBool(p, "striderFlyPitchDescend", striderFlyPitchDescend);
+        setBool(p, "striderFlyAntiKick", striderFlyAntiKick);
         setBool(p, "middleClickExtraEnabled", middleClickExtraEnabled);
         setInt(p, "middleClickMode", middleClickMode);
         setBool(p, "portalGuiEnabled", portalGuiEnabled);
@@ -1667,7 +1688,7 @@ public final class ModConfig {
         try {
             Files.createDirectories(CONFIG_PATH.getParent());
             try (OutputStream out = Files.newOutputStream(CONFIG_PATH)) {
-                p.store(out, "VVVariousTweaks 4.7.8 Config");
+                p.store(out, "VVVariousTweaks 4.7.9 Config");
             }
         } catch (IOException ignored) {
         }

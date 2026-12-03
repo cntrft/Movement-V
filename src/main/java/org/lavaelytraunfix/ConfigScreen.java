@@ -2199,6 +2199,19 @@ public class ConfigScreen extends Screen {
                 () -> ModConfig.entityStepEnabled, () -> ModConfig.entityStepEnabled = !ModConfig.entityStepEnabled);
         c.add("boatfly", "Полёт на лодке", "Свободный полёт на лодке (Пробел / Shift).", ConfigScreen::isRiskyBlocked,
                 () -> ModConfig.boatFlyEnabled, () -> ModConfig.boatFlyEnabled = !ModConfig.boatFlyEnabled);
+
+        ModuleEntry spf = c.add("striderfly", "Strider/Pig Fly", "GrimAC 2.3.75 обход на Страйдере/Свинье (удочка в руке): Hover + WASD ребейз ±0.45 + Climb (.sf).",
+                () -> false, () -> ModConfig.striderPigFlyEnabled, StriderPigFly::toggle);
+        spf.slider("Шаг X/Z", 15, 44, () -> ModConfig.striderFlyStepHundredths, v -> ModConfig.striderFlyStepHundredths = v,
+                v -> String.format("Шаг: %.2f бл.", v / 100.0), "Горизонтальный шаг ребейза за цикл (макс. 0.44 под GrimAC).");
+        spf.slider("Пауза (Dummy)", 1, 5, () -> ModConfig.striderFlyDummyTicks, v -> ModConfig.striderFlyDummyTicks = v,
+                v -> "Dummy: " + v + "т", "Число dummy-тиков между шагами (1 — быстрее, 2–3 — под 3-тиковый трекер сервера).");
+        spf.toggle("Набор высоты", () -> ModConfig.striderFlyClimb, () -> ModConfig.striderFlyClimb = !ModConfig.striderFlyClimb,
+                "Разгон вверх по пробелу при стартовом импульсе (слизь / вода / лава).");
+        spf.toggle("Спуск взглядом", () -> ModConfig.striderFlyPitchDescend, () -> ModConfig.striderFlyPitchDescend = !ModConfig.striderFlyPitchDescend,
+                "Плавный спуск при взгляде вниз (>35°) на W — без нажатия Shift, чтобы не слезть с моба.");
+        spf.toggle("Анти-кик", () -> ModConfig.striderFlyAntiKick, () -> ModConfig.striderFlyAntiKick = !ModConfig.striderFlyAntiKick,
+                "Микроспуск -0.04 каждые 35 тиков в воздухе против кика за allow-flight: false.");
         return c;
     }
 

@@ -103,6 +103,7 @@ public final class MovementFeatures {
         TriggerBot.reset();
         KeepSprint.reset();
         SpearKill.reset();
+        StriderPigFly.reset();
         AutoWindCharge.reset();
         RocketExtender.reset();
         AnchorAura.reset();
@@ -1365,6 +1366,11 @@ public final class MovementFeatures {
     }
 
     private static void handleVehicleFeatures(LocalPlayer player, boolean jumpDown) {
+        StriderPigFly.tick(player, jumpDown);
+        if (StriderPigFly.isControllingVehicle()) {
+            boatAntiKickTicks = 0;
+            return;
+        }
         if (!player.isPassenger()) {
             boatAntiKickTicks = 0;
             return;
