@@ -32,6 +32,7 @@ import org.lavaelytraunfix.AutoWindCharge;
 import org.lavaelytraunfix.HoleSnap;
 import org.lavaelytraunfix.RocketExtender;
 import org.lavaelytraunfix.SpearKill;
+import org.lavaelytraunfix.StriderPigFly;
 import org.lavaelytraunfix.TacticalTrap;
 import org.lavaelytraunfix.TriggerBot;
 import org.lavaelytraunfix.UtilityModules;
@@ -591,6 +592,8 @@ public final class BindManager {
                 () -> ModConfig.entityStepEnabled = !ModConfig.entityStepEnabled, false, false);
         reg("boatfly", "Полёт на лодке", BindManager::isRiskyBlocked, () -> ModConfig.boatFlyEnabled,
                 () -> ModConfig.boatFlyEnabled = !ModConfig.boatFlyEnabled, false, false);
+        reg("striderfly", "Strider/Pig Fly", () -> false, () -> ModConfig.striderPigFlyEnabled,
+                StriderPigFly::toggle, true, false);
     }
 
     private static void reg(

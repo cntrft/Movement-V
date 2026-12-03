@@ -34,6 +34,7 @@ import org.lavaelytraunfix.AutoWindCharge;
 import org.lavaelytraunfix.HoleSnap;
 import org.lavaelytraunfix.RocketExtender;
 import org.lavaelytraunfix.SpearKill;
+import org.lavaelytraunfix.StriderPigFly;
 import org.lavaelytraunfix.TacticalTrap;
 import org.lavaelytraunfix.TriggerBot;
 import org.lavaelytraunfix.UtilityModules;
@@ -161,6 +162,7 @@ public final class ProfileManager {
         TriggerBot.reset();
         KeepSprint.reset();
         SpearKill.reset();
+        StriderPigFly.reset();
         AutoWindCharge.reset();
         RocketExtender.endExtension();
         AnchorAura.reset();
