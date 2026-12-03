@@ -279,7 +279,7 @@ public final class FireworkHyperSpeed {
             if (rocketEnding) {
                 InteractionHand fwHand = LavaSpoofState.findFireworkHand(player);
                 if (fwHand != null) {
-                    mc.gameMode.useItem(player, fwHand);
+                    useFireworkInternal(mc, player, fwHand);
                     autoRocketCooldown = 12;
                 }
             }
@@ -379,7 +379,7 @@ public final class FireworkHyperSpeed {
         }
 
         if (player.isFallFlying()) {
-            mc.gameMode.useItem(player, fwHand);
+            useFireworkInternal(mc, player, fwHand);
             portalRocketFired = true;
             autoRocketCooldown = 15;
         } else if (player.onGround()) {
@@ -584,6 +584,18 @@ public final class FireworkHyperSpeed {
 
     private static double shrinkMax(double min, double max, double margin) {
         return (min + margin < max - margin) ? (max - margin) : ((min + max) * 0.5);
+    }
+
+    private static void useFireworkInternal(Minecraft mc, LocalPlayer player, InteractionHand hand) {
+        if (mc == null || mc.gameMode == null || player == null || hand == null) {
+            return;
+        }
+        LavaSpoofState.sendingInternalUseItem = true;
+        try {
+            mc.gameMode.useItem(player, hand);
+        } finally {
+            LavaSpoofState.sendingInternalUseItem = false;
+        }
     }
 
     private static double clamp(double val, double min, double max) {
