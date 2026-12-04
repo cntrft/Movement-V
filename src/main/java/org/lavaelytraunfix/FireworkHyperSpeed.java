@@ -40,6 +40,8 @@ public final class FireworkHyperSpeed {
     private static boolean portalLatched = false;
     private static int portalSetbackStreak = 0;
     private static int portalCleanFlightTicks = 0;
+    private static int portalSpawnGraceTicks = 0;
+    private static boolean wasInPortalSetbackWindow = false;
 
     // Auto-Portal Latch (внутри портала Незера): 4-тиковая легитная последовательность через keyJump
     // step 0=ждём, 1=нажали Space (прыжок), 2=отпустили Space (сброс lastOnGround/ElytraB),
@@ -80,6 +82,8 @@ public final class FireworkHyperSpeed {
         portalLatched = false;
         portalSetbackStreak = 0;
         portalCleanFlightTicks = 0;
+        portalSpawnGraceTicks = 0;
+        wasInPortalSetbackWindow = false;
         lastAttachedRocketMs = 0L;
         lastSessionConnection = null;
         lastObservedLevel = null;
@@ -99,6 +103,8 @@ public final class FireworkHyperSpeed {
         portalLatched = !portalLatched;
         portalSetbackStreak = 0;
         portalCleanFlightTicks = 0;
+        portalSpawnGraceTicks = 20;
+        wasInPortalSetbackWindow = false;
         if (portalLatched) {
             Minecraft mc = Minecraft.getInstance();
             if (mc != null && mc.player != null) {
@@ -130,14 +136,21 @@ public final class FireworkHyperSpeed {
 
         // Проверяем тиковое состояние ДО экрана загрузки мира (wall-clock 250мс ломался на Loading terrain):
         // rocketGraceTicks > 0 означает, что ракета была жива на последнем тике перед выгрузкой старого мира.
-        boolean rocketWasAliveAtTeleport = rocketGraceTicks > 0 || portalRocketFired;
+        boolean rocketConfirmedAlive = rocketGraceTicks > 0;
+        boolean rocketWasAliveAtTeleport = rocketConfirmedAlive || portalRocketFired;
         if (ModConfig.fireworkHyperPortal && rocketWasAliveAtTeleport) {
             boolean wasLatched = portalLatched;
             portalLatched = true;
             portalSetbackStreak = 0;
             portalCleanFlightTicks = 0;
+            portalSpawnGraceTicks = 25;
+            wasInPortalSetbackWindow = true;
             if (!wasLatched) {
-                ChatCommands.sendChat("§b[VVVariousTweaks] §a[FW-HYPER ∞] §fПортал-баг (EXP-18) активирован! Полёт без ракет активен до перезахода.");
+                if (rocketConfirmedAlive) {
+                    ChatCommands.sendChat("§b[VVVariousTweaks] §a[FW-HYPER ∞] §fПортал-баг (EXP-18) активирован §a(ракета подтверждена)§f! Полёт без ракет активен до перезахода.");
+                } else {
+                    ChatCommands.sendChat("§b[VVVariousTweaks] §e[FW-HYPER ∞] §fПортал-баг активирован §e(ракета в последний тик — если откатит, убавь «Тик в портале» на 2-3т)§f.");
+                }
             }
         }
     }
@@ -222,6 +235,9 @@ public final class FireworkHyperSpeed {
         if (autoRocketCooldown > 0) {
             autoRocketCooldown--;
         }
+        if (portalSpawnGraceTicks > 0) {
+            portalSpawnGraceTicks--;
+        }
 
         if (player == null || player.level() == null) {
             clearPortalLatch();
@@ -272,19 +288,27 @@ public final class FireworkHyperSpeed {
         boolean screenOpen = mc.gui != null && mc.gui.screen() != null;
         boolean shiftDown = !screenOpen && mc.options != null && mc.options.keyShift.isDown();
 
-        // Автосброс portalLatched, если Grim откатывает (например, ракета успела взорваться до RESPAWN)
+        // Автосброс portalLatched только по 3 ОТДЕЛЬНЫМ откатам после прогрева спавна (фронт события, а не каждый тик окна 250мс!)
         if (isPortalLatchedActive()) {
-            if (!SetbackTracker.hasPassed(250L)) {
-                portalSetbackStreak++;
-                portalCleanFlightTicks = 0;
-                if (portalSetbackStreak >= 2) {
-                    portalLatched = false;
-                    portalSetbackStreak = 0;
-                    ChatCommands.sendChat("§b[VVVariousTweaks] §e[FW-HYPER ∞] §fОткат — режим без ракет сброшен (ракета исчезла до портала).");
+            boolean inSetbackNow = !SetbackTracker.hasPassed(250L);
+            if (portalSpawnGraceTicks > 0) {
+                wasInPortalSetbackWindow = inSetbackNow;
+                portalSetbackStreak = 0;
+            } else if (inSetbackNow) {
+                if (!wasInPortalSetbackWindow) {
+                    portalSetbackStreak++;
+                    portalCleanFlightTicks = 0;
+                    if (portalSetbackStreak >= 3) {
+                        portalLatched = false;
+                        portalSetbackStreak = 0;
+                        ChatCommands.sendChat("§b[VVVariousTweaks] §e[FW-HYPER ∞] §fСерия откатов (3×) — режим без ракет сброшен (подкрути «Тик в портале»).");
+                    }
                 }
+                wasInPortalSetbackWindow = true;
             } else {
+                wasInPortalSetbackWindow = false;
                 portalCleanFlightTicks++;
-                if (portalCleanFlightTicks >= 12) {
+                if (portalCleanFlightTicks >= 20) {
                     portalSetbackStreak = 0;
                 }
             }
