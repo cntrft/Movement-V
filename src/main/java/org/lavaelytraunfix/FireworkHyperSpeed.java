@@ -60,7 +60,7 @@ public final class FireworkHyperSpeed {
     private FireworkHyperSpeed() {}
 
     /**
-     * Мягкий сброс при приземлении/переходе (сохраняет EXP-18 portalLatched в пределах той же сессии).
+     * Мягкий сброс при приземлении/переходе (сохраняет EXP-18 portalLatched в пределах той же сессии)
      */
     public static void reset() {
         attachedTicks = 0;
