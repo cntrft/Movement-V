@@ -36,6 +36,7 @@ public final class FireworkHyperSpeed {
     private static int autoRocketCooldown = 0;
     private static long lastAttachedRocketMs = 0L;
     private static Object lastSessionConnection = null;
+    private static Object lastObservedLevel = null;
     private static boolean portalLatched = false;
     private static int portalSetbackStreak = 0;
     private static int portalCleanFlightTicks = 0;
@@ -81,6 +82,7 @@ public final class FireworkHyperSpeed {
         portalCleanFlightTicks = 0;
         lastAttachedRocketMs = 0L;
         lastSessionConnection = null;
+        lastObservedLevel = null;
         reset();
     }
 
@@ -124,6 +126,7 @@ public final class FireworkHyperSpeed {
             return;
         }
         lastSessionConnection = conn;
+        lastObservedLevel = player.level();
 
         // Проверяем тиковое состояние ДО экрана загрузки мира (wall-clock 250мс ломался на Loading terrain):
         // rocketGraceTicks > 0 означает, что ракета была жива на последнем тике перед выгрузкой старого мира.
@@ -228,6 +231,18 @@ public final class FireworkHyperSpeed {
             clearPortalLatch();
         }
         lastSessionConnection = player.connection;
+
+        // КРИТИЧНО: проверяем смену измерения ДО tickAutoPortalLatch() и ДО проверки !player.isFallFlying(),
+        // потому что LocalPlayer.aiStep() выполняется РАНЬШЕ sendPosition() — иначе флаги rocketGraceTicks
+        // и portalRocketFired успевали сброситься до вызова onDimensionChange() из LocalPlayerMixin!
+        if (lastObservedLevel != null && player.level() != lastObservedLevel) {
+            if (player.isAlive()) {
+                onDimensionChange(player);
+            }
+            lastObservedLevel = player.level();
+        } else if (lastObservedLevel == null) {
+            lastObservedLevel = player.level();
+        }
 
         if (!ModConfig.fireworkHyperEnabled
                 || !player.isAlive()
