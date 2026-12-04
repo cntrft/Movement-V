@@ -52,7 +52,7 @@ public final class ModConfig {
     };
 
     public static final String[] MCE_MODE_NAMES = {
-            "Авто (Рак./Пёрл)",
+            "Авто (Рак./Перл)",
             "Фейерверк",
             "Эндер-жемчуг",
             "Пузырёк опыта",
